@@ -42,7 +42,8 @@ Read on 1 January 2027, from each app's code.
 2. Give an imported record an ID made from its own reference, such as the broker's number, never a random one. Then a file loaded on two devices comes in once.
 3. Work out totals, and checks across several records, after joining. Never save them.
 4. Add a format step for every new field, even if it changes no data.
-5. Keep to the steps that syncing can follow (below). The app's tests refuse any other.
+5. Changing what a new copy of the app starts with needs a format step too, or an old and a new copy ask about a value nobody changed.
+6. Keep to the steps that syncing can follow (below). The app's tests refuse any other.
 
 **What a format step may do.** Two devices can each make the same step by themselves, while both hold changes the other hasn't seen. Separate reviews kept finding lost changes there, in steps that regroup fields. So those aren't allowed. Random allowed steps, up to three in a row with devices skipping versions, then passed 12,000 runs with nothing lost or mixed.
 
@@ -63,17 +64,23 @@ Read on 1 January 2027, from each app's code.
 
 ## 3. What is in Drive
 
-1. **One file for each device,** `<repo>-SYNC-<device>.sync`, in the app's folder. Only that device writes it, so two devices saving at once can't overwrite each other. Any one file is enough to bring a new device up to date.
-2. It is compressed, then locked like a backup when `encrypt` is on.
-3. **Size:** with 20,000 made-up records of 8 fields, a compressed file is about 470 KB, against 420 KB for the records alone. Joining one takes about 0.4 seconds on a fast computer. A phone will be slower, and that isn't measured.
-4. Syncing isn't a backup. Dated backups go on as before.
+1. **Two files for each device,** in the app's folder. Only that device writes them, so two devices saving at once can't overwrite each other:
+   - **The whole copy,** `<repo>-SYNC-<device>.sync`. Any one of them is enough to bring a new device up to date.
+   - **The changes,** `<repo>-CHANGES-<device>.sync`: everything that changed since the whole copy. Usually a few KB or less.
+2. Both are compressed, then locked like a backup when `encrypt` is on.
+3. **Only changes are fetched** (Muz, 31 December 2026). The whole copy is fetched only by a device that is new, that missed the changes it goes with, or that puts itself right (below).
+4. **A missed file misses nothing.** The changes always go back to the whole copy, so the newest one has them all. It says which whole copy it goes with, and a number. A device that hasn't joined that whole copy fetches it first (`canJoinChanges`).
+5. **When the changes sent have cost as much as a whole copy,** the device sends its changes once more, and straight after that a new whole copy made from the same data. The new one says so, so a device that is up to date needn't fetch it.
+6. It also sends a new whole copy after an update or a new name, and if something changed that the changes wouldn't show (`followChanges`).
+7. **Measured** with 20,000 made-up items of 8 fields, one changed every 3 seconds for an hour: 5.7 MB fetched, against about 990 MB for whole copies. The device being used sent 10.7 MB. With one change every 30 seconds it was 0.4 MB each way. Locking and Google's own part of each message aren't counted.
+8. Syncing isn't a backup. Dated backups go on as before.
 
 ## 4. A sync, step by step
 
 1. Check this device's own file first (below).
-2. Read every other device's file that has changed. Check each one whole before using any of it.
+2. Read every other device's changes, if they are new, and its whole copy only if needed. Check each file whole before using any of it.
 3. Join it. The records and the syncing details are saved in one step, so they can't disagree. Undo ends here, or it would take back the other device's work.
-4. Send this device's file if it has something new. Google replaces a file only once all of the new one has arrived, and its checksum must match.
+4. Send this device's changes if it has something new. Google replaces a file only once all of the new one has arrived, and its checksum must match.
 5. Only then show Synced.
 
 | Cut off | What happens |
@@ -87,14 +94,36 @@ Read on 1 January 2027, from each app's code.
 
 **If the syncing details on this device can't be read,** it joins again under a new name, as a device that already has data (section 5).
 
+### If syncing goes wrong, it starts again by itself
+
+Asked for by Muz on 31 December 2026.
+
+**What it notices**
+1. **A gap:** changes that go with a whole copy it hasn't joined.
+2. **A damaged file:** the lock or the checksum doesn't match, or the contents don't make sense.
+3. **Devices that should match and don't.** Every file carries a fingerprint, a short number made from all the records. Two devices that have taken in the same changes must have the same one (`isDifferent`). Then neither joins the other as usual, because that could spread the fault.
+
+**What it does**
+1. Saves a safety copy of this device's data, listed in Restore.
+2. Fetches the other devices' whole copies. For a gap it joins them as usual. Changes on this device that were never sent are kept, because joining never replaces what it hasn't seen.
+3. For devices that don't match it uses `repairWith`: where they differ, amounts that are asked about keep both values, other fields the later one, and an item that either still has stays. So a deleted item can come back, but nothing is lost.
+4. Sends a new whole copy, and checks again.
+5. If that worked, a short message says that syncing repaired itself. If the same trouble comes back within a day, syncing stops on this device and says so. The app and its backups go on working.
+6. **Start syncing again,** under More options, does steps 1 to 4 by hand.
+
+**What it can't do**
+- **A damaged file can only be written again by its own device.** That happens by itself when the app is next open there. Until then the others say which device it is, and go on syncing with the rest.
+- If the syncing details on this device can't be read, it has no memory of what was deleted. It then joins as a device that already has data, and asks first (section 5).
+- The fingerprint finds that something differs, not why. If a fault had already spread to every device, all would match. Dated backups are for that.
+
 ### How often it checks
 
 1. **A choice: every 3, 10 or 30 seconds, 5 minutes or 1 hour,** and 30 seconds unless changed (Muz, 31 December 2026). It also checks when the app opens or comes back, and has **Sync now**. The user's own changes go about a second after they are made, whatever the choice.
 2. **Under 30 seconds the setting says:** "Checking this often uses more battery and data while the app is open."
-3. **A check asks one small question:** which sync files changed since the last one. Only those are fetched.
+3. **A check asks one small question:** which files changed since the last one. If none did, nothing is fetched.
 4. Checks stop while the app is out of sight. One never starts before the last has ended. If Google says it is busy, or doesn't answer, the wait grows up to a minute.
 5. **What it costs.** One question and its answer were about 1.7 KB when measured on 31 December 2026, with a made-up sign-in that Google refused. An hour of nothing new is then about 2 MB at 3 seconds, and 0.2 MB at 30. To be measured again with a real sign-in once it is built.
-6. **The real cost is when another device is being used,** because each change there means fetching its whole file. With 20,000 items that is about 470 KB each time. An hour of steady typing elsewhere could reach about 500 MB at 3 seconds, and 55 MB at 30. A small app's file is far smaller. If a big app needs fast checks, sending only the latest changes in a small second file has to be built first.
+6. What another device's changes cost is in section 3. Attached files are extra, and each is sent only once.
 
 ## 5. A device that already has data
 
@@ -167,7 +196,7 @@ They are stored as in the design for big backups. A record holds only a checksum
 
 ## 9. Still to build
 
-1. Reading and sending the files, and their tests: three devices, a lost answer, the app closed part way, its own file deleted, the wrong account, a new passphrase, a newer version.
+1. Reading and sending the files, and their tests: two files for each device, a gap, a damaged file, devices that don't match, three devices, a lost answer, the app closed part way, its own file deleted, the wrong account, a new passphrase, a newer version.
 2. The sync sign, the Sync screen, the question about two values, and the list of what was replaced. An answer to a question that has changed since it was shown is refused, so the screen must then show the new one.
 3. Undo that ends at a join (section 4). Today's undo puts everything back as it was, other devices' work included.
 4. Restore in an app that syncs. It must sync first, and then count as new changes.
@@ -182,7 +211,7 @@ They are stored as in the design for big backups. A record holds only a checksum
 3. A device whose clock is far ahead wins every unseen clash on a `later` field. The note says what was replaced.
 4. If a format step fails for a deleted item, only the deletion is kept. Should an edit elsewhere bring it back, an amount changed just before the deletion may not be asked about.
 5. When a device's data goes back in time, a change it hadn't sent when that copy was made, but sent later, counts twice. An item since deleted can come back, or a settled amount be asked again. Both are shown, and nothing is lost.
-6. A note from before a format change shows the value as it was then, such as dollars where the item now has cents.
+6. A note from before a format change shows the value as it was then, such as dollars where the item now has cents. If two devices joined the same change on either side of the update, both values are listed.
 7. If a step makes one name of two, such as `Home` and `home`, and two devices each took out a different one, the name stays or goes depending on which came first, the update or the sync. Every device still ends the same.
 
 ### If something ever replaces Drive
@@ -194,4 +223,5 @@ The joining rules know nothing of Drive or files: they take in another device's 
 1. `syncRandom.test.ts` makes random changes on three devices with wrong clocks, reading files late and out of order. A slow stand-in remembers every change, and exactly who had seen it. After every step, what each device shows, asks and notes must match it. The same changes must also end the same whether the devices change their data format before joining or after.
 2. `sync.test.ts` has each rule by itself: sets, lists, moving, format changes, stale answers, and a device whose data went back in time.
 3. `syncSteps.test.ts` has what a format step may and may not do.
-4. A new kind of joining rule goes into all three.
+4. `syncChanges.test.ts` has the small files: 300 random runs in which files are missed, late or replaced must end exactly as if whole copies had been read. A run that skips the check has to fail, so the test is known to notice. Another 400 runs make devices believe they have read what they haven't, and they must end the same.
+5. A new kind of joining rule goes into all of these.

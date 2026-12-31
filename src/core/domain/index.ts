@@ -7,6 +7,7 @@ export * from './files';
 export * from './installSteps';
 export * from './savedData';
 export * from './sync';
+export * from './syncChanges';
 export * from './syncFormat';
 export * from './syncMerge';
 export * from './syncParts';
