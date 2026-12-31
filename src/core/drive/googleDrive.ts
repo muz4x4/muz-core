@@ -8,6 +8,8 @@ const FIELDS = 'id,name,size,createdTime,sha256Checksum,appProperties';
 const TIMEOUT = 30_000;
 /** On top of that, for a slow connection: characters a millisecond. */
 const SLOWEST = 20;
+/** Google's own limit for a file sent in one request. A bigger one needs another way of sending, which isn't built. */
+const BIGGEST = 5 * 1024 * 1024;
 
 /** The one folder that all of Muz's apps share. Each has its own folder inside. */
 export const SHARED_FOLDER = 'MUZ-APPS';
@@ -20,12 +22,11 @@ export interface DriveFile {
   deviceId: string | null;
   /** Such as `iPad`. */
   device: string;
-  isAutomatic: boolean;
   size: number;
   createdAt: Timestamp;
 }
 
-export type DriveProblem = 'signed-out' | 'unreachable' | 'full' | 'gone' | 'busy' | 'refused' | 'damaged' | 'not-ours';
+export type DriveProblem = 'signed-out' | 'unreachable' | 'full' | 'gone' | 'busy' | 'refused' | 'damaged' | 'too-big' | 'not-ours';
 export class DriveError extends Error {
   override name = 'DriveError';
   constructor(readonly reason: DriveProblem) {
@@ -34,11 +35,12 @@ export class DriveError extends Error {
 }
 
 export interface NewFile {
+  /** From `newId`. Known before it is sent, so a file whose answer was lost can be found again. */
+  id: string;
   name: string;
   role: Exclude<DriveRole, 'folder'>;
   deviceId: string;
   device: string;
-  isAutomatic?: boolean;
   text: string;
 }
 
@@ -46,8 +48,13 @@ export interface GoogleDrive {
   /** Every file this app has made, newest first. */
   list(): Promise<DriveFile[]>;
   read(file: DriveFile): Promise<string>;
-  /** Gives it back only once Google holds exactly what was sent. */
+  newId(): Promise<string>;
+  /** Gives it back only once Google holds exactly what was sent. One that arrived damaged goes to the bin. */
   create(file: NewFile, folderId: string): Promise<DriveFile>;
+  /** A file sent earlier, if all of it is there. One that arrived damaged goes to the bin. `sum` is from `sha256`. */
+  findWhole(fileId: string, sum: string): Promise<DriveFile | null>;
+  /** Whether it is still there, and not in the bin. */
+  isThere(fileId: string): Promise<boolean>;
   /** The app's folder inside the shared one. Either is made if it is missing. */
   folder(files: readonly DriveFile[]): Promise<string>;
   /** To the Drive bin, where Google keeps it for 30 days. */
@@ -111,14 +118,38 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
   }
 
   /** The file as it is now, or null if it is gone, in the bin or another app's. */
-  async function lookUp(fileId: string, owner: string): Promise<DriveFile | null> {
+  async function lookUpRaw(fileId: string): Promise<Record<string, unknown> | null> {
     try {
       const file = await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=${FIELDS},trashed`);
-      return file['trashed'] !== true && ownerOf(file) === owner ? toFile(file) : null;
+      return file['trashed'] !== true && ownerOf(file) === app ? file : null;
     } catch (error) {
       if (error instanceof DriveError && error.reason === 'gone') return null;
       throw error;
     }
+  }
+
+  const lookUp = async (fileId: string): Promise<DriveFile | null> => {
+    const file = await lookUpRaw(fileId);
+    return file && toFile(file);
+  };
+  const fetchText = async (fileId: string, size = 0): Promise<string> =>
+    (await send(`${FILES}/${encodeURIComponent(fileId)}?alt=media`, {}, size)).text().catch(() => { throw new DriveError('unreachable'); });
+
+  async function bin(fileId: string): Promise<void> {
+    const file = await lookUp(fileId);
+    if (!file) return;
+    if (file.role === 'folder') throw new DriveError('not-ours');
+    await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=id`, sendJson('PATCH', { trashed: true }));
+  }
+
+  async function findWhole(fileId: string, sum: string): Promise<DriveFile | null> {
+    const file = await lookUpRaw(fileId);
+    if (!file) return null;
+    // Google should always say what it adds up to. If it doesn't, the only proof is to read it back.
+    const there = typeof file['sha256Checksum'] === 'string' ? file['sha256Checksum'] : await sha256(await fetchText(fileId, Number(file['size']) || 0));
+    if (there === sum) return toFile(file);
+    await bin(fileId);
+    return null;
   }
 
   const makeFolder = async (name: string, owner: string, parent?: string) =>
@@ -130,34 +161,39 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
   return {
     list: async () => (await search(app)).map(toFile).sort((one, other) => other.createdAt - one.createdAt),
     async read(file) {
-      if (!(await lookUp(file.id, app))) throw new DriveError('gone');
-      const response = await send(`${FILES}/${encodeURIComponent(file.id)}?alt=media`, {}, file.size);
-      return response.text().catch(() => { throw new DriveError('unreachable'); });
+      if (!(await lookUp(file.id))) throw new DriveError('gone');
+      return fetchText(file.id, file.size);
     },
-    async create({ name, role, deviceId, device, isAutomatic, text }, folderId) {
-      const details = { name, parents: [folderId], mimeType: 'application/octet-stream', appProperties: { app, role, device: deviceId, kind: device, ...(isAutomatic ? { automatic: 'yes' } : {}) } };
+    async newId() {
+      const { ids } = await ask(`${FILES}/generateIds?count=1&space=drive&fields=ids`);
+      const id: unknown = Array.isArray(ids) ? ids[0] : undefined;
+      if (typeof id !== 'string') throw new DriveError('refused');
+      return id;
+    },
+    findWhole,
+    isThere: async (fileId) => (await lookUp(fileId)) !== null,
+    async create({ id, name, role, deviceId, device, text }, folderId) {
+      if (new TextEncoder().encode(text).length > BIGGEST) throw new DriveError('too-big');
+      const details = { id, name, parents: [folderId], mimeType: 'application/octet-stream', appProperties: { app, role, device: deviceId, kind: device } };
       const edge = `part-${crypto.randomUUID()}`;
       const body = [
         `--${edge}`, 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(details),
         `--${edge}`, 'Content-Type: application/octet-stream', '', text, `--${edge}--`,
       ].join('\r\n');
       const made = await ask(`${UPLOADS}?uploadType=multipart&fields=${FIELDS}`, { method: 'POST', body, headers: { 'Content-Type': `multipart/related; boundary=${edge}` } }, body.length);
-      if (made['sha256Checksum'] !== (await sha256(text))) throw new DriveError('damaged');
-      return toFile(made);
+      const sum = await sha256(text);
+      const whole = made['sha256Checksum'] === sum ? toFile(made) : await findWhole(id, sum);
+      if (!whole) throw new DriveError('damaged');
+      return whole;
     },
     async folder(files) {
-      const mine = oldest(files)?.id ?? (madeFolder && (await lookUp(madeFolder, app))?.id);
+      const mine = oldest(files)?.id ?? (madeFolder && (await lookUp(madeFolder))?.id);
       if (mine) return mine;
       const shared = oldest((await search(SHARED_FOLDER)).map(toFile)) ?? (await makeFolder(SHARED_FOLDER, SHARED_FOLDER));
       madeFolder = (await makeFolder(appName, app, shared.id)).id;
       return madeFolder;
     },
-    async bin(fileId) {
-      const file = await lookUp(fileId, app);
-      if (!file) return;
-      if (file.role === 'folder') throw new DriveError('not-ours');
-      await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=id`, sendJson('PATCH', { trashed: true }));
-    },
+    bin,
     async email() {
       const { user } = await ask(ABOUT);
       const address = (user as { emailAddress?: unknown } | undefined)?.emailAddress;
@@ -172,14 +208,14 @@ const ownerOf = (file: unknown): string | undefined => propertiesOf(file)['app']
 
 function toFile(file: unknown): DriveFile {
   const { id, name, size, createdTime } = file as Record<string, unknown>;
-  const { role, device, kind, automatic } = propertiesOf(file);
+  const { role, device, kind } = propertiesOf(file);
   return {
-    id: String(id), name: String(name), role: role as DriveRole, deviceId: device ?? null, device: kind ?? '', isAutomatic: automatic === 'yes',
+    id: String(id), name: String(name), role: role as DriveRole, deviceId: device ?? null, device: kind ?? '',
     size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0,
   };
 }
 
-async function sha256(text: string): Promise<string> {
+export async function sha256(text: string): Promise<string> {
   const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   return [...sum].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }

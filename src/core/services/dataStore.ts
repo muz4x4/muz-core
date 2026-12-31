@@ -28,6 +28,8 @@ export interface DataStore extends Store<DataState> {
   redo(): Promise<string | null>;
   /** Replaces everything. It can't be undone. `backedUpAt` is set if a backup holds exactly this. */
   replaceAll(data: SavedData, backedUpAt: Timestamp | null): Promise<string | null>;
+  /** How many times everything has been replaced since the app opened. */
+  replacements: Store<number>;
   confirmBackup(madeAt: Timestamp, held: number): Promise<string | null>;
   snoozeBackupReminder(): Promise<string | null>;
   /** False once another window has saved something that this one hasn't read. */
@@ -46,6 +48,7 @@ interface Options {
 export function createDataStore(repository: Repository, initial: DataState, { isViewOnly = false, now = Date.now, check }: Options): DataStore {
   const store = createStore(initial);
   const steps = createStore(NO_STEPS);
+  const replacements = createStore(0);
   const saveProblem = createStore<string | null>(null);
   let lastSave: Promise<unknown> = Promise.resolve();
   let saving = 0;
@@ -99,10 +102,14 @@ export function createDataStore(repository: Repository, initial: DataState, { is
       const { past, undone } = steps.get();
       return { past: [...past, before], undone: undone.slice(0, -1) };
     }),
+    replacements,
     replaceAll: (data, backedUpAt) => (isViewOnly ? Promise.resolve(VIEW_ONLY) : update(
       ({ backup }) => ({ data, backup: backedUpAt === null ? recordChange(backup, now()) : { ...NEVER_CHANGED, lastBackupAt: backedUpAt, lastChangeAt: backedUpAt } }),
       () => NO_STEPS,
-    )),
+    ).then((problem) => {
+      if (problem === null) replacements.set(replacements.get() + 1);
+      return problem;
+    })),
     confirmBackup: (madeAt, held) => update((state) => ({ ...state, backup: recordBackup(state.backup, madeAt, held, now()) })),
     snoozeBackupReminder: () => update((state) => ({ ...state, backup: snoozeReminder(state.backup, now()) })),
     isCurrent: repository.isCurrent,

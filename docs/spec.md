@@ -236,12 +236,15 @@ Built in 0.4.0. The rules are in the skill, section 6. This is how the core keep
 1. **Own files only.** Google lets an app reach what any app in the same Google project made. So every file carries its app's `repoName`, and `googleDrive.ts` checks that before it reads or bins one. It never bins a folder.
 2. **Folders:** `MUZ-APPS`, marked as shared, and one for the app inside it. If two devices each make one at the same moment, all of them use the older.
 3. **When:** about 20 seconds after the last change, while the app is open and signed in. Drive has to hold everything, even what is already safe in a file. The first backup is made soon after connecting.
-4. **Counted only when whole.** Google's checksum of what arrived must match what was sent. Only then does the light turn green and an old backup go to the bin.
-5. **Seven are kept for each device,** because without syncing two devices can hold different data. A later automatic backup replaces that device's earlier one of the same day, unless it holds fewer records, which could be a mistake.
+4. **Counted only when whole.** Google's checksum of what arrived must match what was sent, and the file is read back if Google gives none. Only then does the light turn green and an old backup go to the bin. A damaged upload is binned.
+5. **Seven are kept for each device,** because without syncing two devices can hold different data. The places go in this order: the newest, those from just before a restore (up to 3), the biggest of the newest day, the last of each earlier day, then the newest of the rest. So a day of small changes or mistakes can't push out the days before it. `retention.ts` has the rule.
 6. **Never sent:** data from a window that another has overtaken, and an empty list standing in for data that can't be read.
-7. **Rollback copies** go up when the app next has a connection and a sign-in. An update never waits for them. One that keeps failing sends its copy once. The last two for each device are kept.
-8. **After a failure:** with no connection it tries again at 5 seconds, then doubles the wait up to 60. After anything else it waits 5 minutes. Coming back to the app tries at once.
+7. **Rollback copies** go up when the app next has a connection and a sign-in. An update never waits for them. One that keeps failing sends its copy once, and a copy that Google refuses never stops the backups. The last two for each device are kept.
+8. **After a failure:** with no connection it tries again at 5 seconds, then doubles the wait up to 60. After anything else it waits 5 minutes. Coming back to the app tries at once. Each upload has an ID from Google that is saved first, so if the answer is lost, the next try finds that file instead of leaving a second copy.
 9. **Renewing the sign-in** happens only when there is something to send, nothing is half done, nobody has touched the screen for 10 seconds, and no new version is waiting. If only the user can sign in, a pop-up asks. It can be put off for a day.
-10. **An app's own part:** its address must be on the Google project's list, and `connect-src` in `vite.config.ts` lets it reach Google only when `drive` is on.
+10. **Binned in Drive by the user:** the app notices when Restore lists the backups, and otherwise about once a day while it is signed in. It then makes a new backup.
+11. **Two windows** share one saved sign-in and one record. A disconnect in one ends it in the other.
+12. **Limit:** a backup over 5 MB isn't sent, and the app says so. Google needs another way of uploading for those, and it isn't built. An app with that much data needs it first.
+13. **An app's own part:** its address must be on the Google project's list, and `connect-src` in `vite.config.ts` lets it reach Google only when `drive` is on.
 
 **Tested only against a pretend Google** (`pretendGoogle.ts`). Still to try on a real iPad and iPhone: signing in from the Home Screen, a backup, a restore on the other device, the quiet renewal after an hour, closing the app part way, and a rollback copy from a test version.

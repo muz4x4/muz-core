@@ -1,4 +1,5 @@
 export * from './BareScreen';
+export { DriveProblem } from './DrivePanel';
 export * from './Frame';
 export * from './hooks';
 export * from './OwnRiskLine';

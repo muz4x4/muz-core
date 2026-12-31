@@ -54,8 +54,14 @@ export interface DriveRecord {
   /** The `lastChangeAt` of the data that the newest backup there holds. Undefined until there is one. */
   holds?: Timestamp | null;
   lastBackupAt: Timestamp | null;
-  /** The last backup the app made by itself, which a later one that day may replace. */
-  lastAutomatic: { id: string; madeAt: Timestamp; count: number } | null;
+  /** The newest backup there. */
+  newest: string | null;
+  /** The newest backup at the time of each restore on one day, so a wrong restore can't cost the good one. */
+  beforeRestores: { id: string; at: Timestamp }[];
+  /** A file being sent. If the answer is lost, it can be found by its ID and checked. */
+  attempt: { id: string; sum: string; role: 'backup' | 'rollback'; /** What it holds. */ key: string; madeAt: Timestamp; held: number } | null;
+  /** When the app last made sure that the newest backup is still there. */
+  checkedAt: Timestamp;
   /** `asked` waits for a sign-in. `started` means that one was cut off. */
   unfinished: 'asked' | 'started' | null;
   /** Which rollback copy was sent last. */

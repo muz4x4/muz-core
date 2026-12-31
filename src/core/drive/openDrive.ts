@@ -1,13 +1,13 @@
 import { countRecords, deviceKindHere, localDate, type Timestamp } from '../domain';
 import { createStore, type Drive, type DriveCopy, type DriveParts, type DriveState } from '../services';
 import type { DriveRecord, RollbackCopy } from '../storage';
-import { createGoogleDrive, DriveError, type DriveFile, type GoogleDrive } from './googleDrive';
+import { createGoogleDrive, DriveError, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
 import { openGoogleSignIn, type SignInAnswer } from './googleSignIn';
+import { backupsToBin } from './retention';
 import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
 
-/** For each device, because without syncing two devices can hold different data. */
-const KEPT_BACKUPS = 7;
 const KEPT_ROLLBACKS = 2;
+const KEPT_BEFORE_RESTORES = 3;
 /** After the last change, so one backup holds a run of them. */
 const BACK_UP_AFTER = 20_000;
 const LOOK_EVERY = 5_000;
@@ -17,6 +17,10 @@ const RETRY_LONGEST = 60_000;
 /** After any other failure, such as a full Drive, which trying again soon won't fix. */
 const RETRY_LATER = 5 * 60_000;
 const DAY = 86_400_000;
+
+const newRecord = (deviceId: string = crypto.randomUUID()): DriveRecord => ({
+  deviceId, lastBackupAt: null, newest: null, beforeRestores: [], attempt: null, checkedAt: 0, unfinished: null, rollbackSent: null, remindAfter: 0,
+});
 
 /** A reason in words for the user. */
 class JobError extends Error {
@@ -34,7 +38,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   const signIn = await openGoogleSignIn({ repoName: config.repoName, clientId: config.googleClientId ?? '', settings, answer, now, leaveFor });
   const google: GoogleDrive = createGoogleDrive(config.repoName, config.appName, signIn.token);
   const device = deviceKindHere();
-  let record: DriveRecord = (await settings.get('drive')) ?? { deviceId: crypto.randomUUID(), lastBackupAt: null, lastAutomatic: null, unfinished: null, rollbackSent: null, remindAfter: 0 };
+  let record: DriveRecord = (await settings.get('drive')) ?? newRecord();
   /** It changes only while the app is opening. */
   const rollback = await parts.rollbackCopy().catch(() => null);
   let isBusy = false;
@@ -46,10 +50,17 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   let failures = 0;
   let tryAfter = 0;
 
-  async function keep(change: Partial<DriveRecord>): Promise<void> {
-    record = { ...record, ...change };
-    await settings.set('drive', record);
+  let lastKeep: Promise<unknown> = Promise.resolve();
+  /** Another window may have changed the record, so each change is made to what is saved, one at a time. */
+  function change(make: (saved: DriveRecord) => DriveRecord): Promise<void> {
+    const keeping = lastKeep.then(async () => {
+      record = make((await settings.get('drive')) ?? record);
+      await settings.set('drive', record);
+    });
+    lastKeep = keeping.catch(() => undefined);
+    return keeping;
   }
+  const keep = (changes: Partial<DriveRecord>) => change((saved) => ({ ...saved, ...changes }));
 
   const canLock = () => !backups.isEncrypted || backups.hasPassphrase.get();
   const lastChange = () => real.get().backup.lastChangeAt;
@@ -96,7 +107,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       await signIn.dropToken(true);
       throw new JobError(`You signed in as ${email}, but this device uses ${expected}. Nothing was sent. Sign in as ${expected}, or disconnect first to change accounts.`);
     }
-    if (!expected) await signIn.setEmail(email);
+    if (!expected) {
+      await signIn.setEmail(email);
+      // It may be another account than before, which holds nothing of what this device remembers.
+      await change(({ deviceId, unfinished }) => ({ ...newRecord(deviceId), unfinished }));
+    }
     checkedToken = token;
   }
 
@@ -109,6 +124,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     try {
       const run = async (lock: unknown) => {
         if (!lock) throw new JobError('Google Drive is busy in another window.');
+        await signIn.reload();
+        if (!signIn.isOn()) throw new JobError('Google Drive was disconnected in another window.');
+        await change((saved) => saved);
         await checkAccount();
         return work();
       };
@@ -130,39 +148,61 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     }
   }
 
-  async function sendBackup(isAutomatic: boolean): Promise<void> {
+  /**
+   * Sends a file, unless an earlier try turns out to have arrived after all. Without that, each answer lost on the way
+   * back would leave another copy. `key` says what it holds.
+   */
+  async function deliver(role: 'backup' | 'rollback', key: string, make: () => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number }>) {
+    const before = record.attempt;
+    if (before) {
+      const arrived = await google.findWhole(before.id, before.sum);
+      if (arrived && before.role === role && before.key === key) return { made: arrived, files: await google.list(), madeAt: before.madeAt, held: before.held };
+    }
+    const { fileName, text, madeAt, held } = await make();
+    const files = await google.list();
+    const folder = await google.folder(files);
+    const id = await google.newId();
+    await keep({ attempt: { id, sum: await sha256(text), role, key, madeAt, held } });
+    say(role === 'backup' ? 'Sending it to Google Drive' : 'Sending the rollback copy to Google Drive', 0.45);
+    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, text }, folder);
+    return { made, files, madeAt, held };
+  }
+
+  async function sendBackup(): Promise<void> {
     if (!canLock()) throw new JobError('Choose a backup passphrase first.');
     // This window's data would be older than what is saved.
     if (!(await real.isCurrent())) throw new JobError('Your data was changed in another window. Close and reopen the app, then try again.');
     say(backups.isEncrypted ? 'Locking your data with your passphrase' : 'Getting your data ready', 0.15);
     await keep({ unfinished: 'started' });
-    const holds = lastChange();
-    const count = countRecords(real.get().data, kinds);
-    const { fileName, text, madeAt, held } = await backups.prepare(real);
-    const files = await google.list();
-    const folder = await google.folder(files);
-    say('Sending it to Google Drive', 0.45);
-    const made = await google.create({ name: fileName, role: 'backup', deviceId: record.deviceId, device, isAutomatic, text }, folder);
-
-    const before = record.lastAutomatic;
-    await keep({ unfinished: null, holds, lastBackupAt: madeAt, ...(isAutomatic ? { lastAutomatic: { id: made.id, madeAt, count } } : {}) });
+    let holds = lastChange();
+    const { made, files, madeAt, held } = await deliver('backup', JSON.stringify(holds), () => {
+      // Read in the same moment as the data itself.
+      holds = lastChange();
+      return backups.prepare(real);
+    });
+    await keep({ unfinished: null, attempt: null, holds, newest: made.id, lastBackupAt: madeAt, checkedAt: now() });
     wasInterrupted = false;
     // If it can't be noted, the light stays yellow and says so. The backup itself is safe.
     await real.confirmBackup(madeAt, held);
     say('Tidying up old backups', 0.85);
-    // One that lost records doesn't take the place of the one before, because they may have gone by mistake.
-    const replaced = isAutomatic && before && localDate(before.madeAt) === localDate(madeAt) && count >= before.count ? before.id : null;
     const mine = files.filter((file) => file.role === 'backup' && file.deviceId === record.deviceId && file.id !== made.id);
-    await tidy([...mine.filter(({ id }) => id === replaced), ...mine.filter(({ id }) => id !== replaced).slice(KEPT_BACKUPS - 1)]);
+    await tidy(backupsToBin([made, ...mine], record.beforeRestores.map(({ id }) => id)));
   }
 
   async function sendRollback(copy: RollbackCopy): Promise<void> {
-    say('Sending the rollback copy to Google Drive', 0.45);
-    const { fileName, text } = await backups.prepareRollback(copy);
-    const files = await google.list();
-    const made = await google.create({ name: fileName, role: 'rollback', deviceId: record.deviceId, device, text }, await google.folder(files));
-    await keep({ rollbackSent: nameOf(copy) });
+    const { made, files } = await deliver('rollback', nameOf(copy), async () => ({ ...(await backups.prepareRollback(copy)), madeAt: copy.madeAt, held: 0 }));
+    await keep({ rollbackSent: nameOf(copy), attempt: null });
     await tidy(files.filter((file) => file.role === 'rollback' && file.deviceId === record.deviceId && file.id !== made.id).slice(KEPT_ROLLBACKS - 1));
+  }
+
+  /** The user can bin a backup in Drive itself, and then this device needs a new one there. */
+  async function checkNewest(files: readonly DriveFile[]): Promise<void> {
+    const { newest } = record;
+    // One made a moment ago can be missing from the list, so ask for it by name before believing that.
+    if (newest && !files.some(({ id }) => id === newest) && !(await google.isThere(newest))) {
+      await change(({ holds: _holds, ...saved }) => ({ ...saved, newest: null }));
+    }
+    await keep({ checkedAt: now() });
   }
 
   /** Only once the new one is safely there. What can't be tidied now is tidied after the next one. */
@@ -172,7 +212,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   async function doWhatIsDue(): Promise<void> {
     if (isBusy || signIn.isLeaving() || document.hidden || !signIn.isOn() || !parts.mayBackUp() || !canLock()) return;
-    if (!(isBackupDue() || isRollbackDue()) || now() < tryAfter) return;
+    await signIn.reload();
+    // Not worth a trip to Google by itself, so only while there is a pass.
+    const isCheckDue = record.newest !== null && signIn.token() !== null && Math.abs(now() - record.checkedAt) >= DAY;
+    if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue) || now() < tryAfter) return;
     if (!signIn.token()) {
       const isReached = await signIn.renewQuietly(parts.mayLeave);
       if (!isReached) {
@@ -183,8 +226,17 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     }
     // The reason is on screen. It is tried again by itself.
     await job(async () => {
-      if (rollback && isRollbackDue()) await sendRollback(rollback);
-      if (isBackupDue()) await sendBackup(record.unfinished !== 'asked');
+      let refusal: unknown = null;
+      if (rollback && isRollbackDue()) {
+        await sendRollback(rollback).catch((error: unknown) => {
+          if (error instanceof DriveError && (error.reason === 'signed-out' || error.reason === 'unreachable')) throw error;
+          // Whatever is wrong with this one mustn't stop the backups.
+          refusal = error;
+        });
+      }
+      if (isCheckDue) await checkNewest(await google.list());
+      if (isBackupDue()) await sendBackup();
+      if (refusal) throw refusal;
     }).catch(() => undefined);
   }
 
@@ -207,11 +259,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       checkedToken = null;
       problem = null;
       wasInterrupted = false;
-      const { deviceId } = record;
-      await settings.remove('drive');
-      await keep({ deviceId, lastBackupAt: null, lastAutomatic: null, unfinished: null, rollbackSent: null, remindAfter: 0 });
-      delete record.holds;
-      await settings.set('drive', record);
+      await change(({ deviceId }) => newRecord(deviceId));
       refresh();
     },
     async backUpNow() {
@@ -223,10 +271,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         refresh();
         return refusal;
       }
-      return job(() => sendBackup(false)).then(() => null, textOf);
+      return job(sendBackup).then(() => null, textOf);
     },
     async list() {
-      listed = await job(() => google.list());
+      listed = await job(async () => {
+        const files = await google.list();
+        await checkNewest(files);
+        // One that was never confirmed may be damaged.
+        return files.filter(({ id }) => id !== record.attempt?.id);
+      });
       return { backups: listed.filter(({ role }) => role === 'backup').map(toCopy), rollbacks: listed.filter(({ role }) => role === 'rollback').map(toCopy) };
     },
     async read({ id }) {
@@ -255,6 +308,12 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   // Only a reason to try sooner. The device can be wrong about being offline, so nothing waits for this.
   window.addEventListener('online', cameBack);
   real.subscribe(refresh);
+  real.replacements.subscribe(() => void change((saved) => {
+    if (!saved.newest) return saved;
+    const today = saved.beforeRestores.filter(({ at }) => localDate(at) === localDate(now()));
+    // The first ones stay, because the good one is most likely from before the first restore.
+    return { ...saved, beforeRestores: [...today, { id: saved.newest, at: now() }].slice(0, KEPT_BEFORE_RESTORES) };
+  }).catch(() => undefined));
   setInterval(() => void drive.look(), LOOK_EVERY);
   return drive;
 }

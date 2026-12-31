@@ -21,6 +21,15 @@ export function createPretendGoogle(email = 'made-up') {
   const files = new Map<string, PretendFile>();
   const tokens = new Set(['good-pass']);
   let count = 0;
+  let given = 0;
+  /** What is in a binned folder is binned with it. */
+  const binInside = (folder: string) => {
+    for (const file of files.values()) {
+      if (!file.parents.includes(folder) || file.trashed) continue;
+      file.trashed = true;
+      binInside(file.id);
+    }
+  };
   let clock = Date.parse('2026-01-31T00:00:00Z');
   const google = {
     files,
@@ -30,8 +39,14 @@ export function createPretendGoogle(email = 'made-up') {
     asked: [] as string[],
     /** Answers this instead, while it is set. `drop` cuts the connection. */
     fault: null as null | 'drop' | { status: number; body: string },
+    /** Keeps this many files, but cuts the connection before saying so. */
+    loseAnswers: 0,
+    /** Leaves out what a file adds up to. */
+    hidesSums: false,
     /** Changes what arrives, as a poor connection could. */
     garble: (text: string) => text,
+    /** Time passes for Google. */
+    skip(time: number) { clock += time; },
     put(file: Partial<PretendFile>): PretendFile {
       count += 1;
       clock += 60_000;
@@ -52,16 +67,31 @@ export function createPretendGoogle(email = 'made-up') {
       const reply = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
       if (url.pathname === '/drive/v3/about') return reply({ user: { emailAddress: google.email } });
       const [, isUpload, id] = /^\/(upload\/)?drive\/v3\/files(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
+      const show = (file: PretendFile) => describe(file, google.hidesSums);
+      if (id === 'generateIds') return reply({ ids: [`given-${(given += 1)}`] });
       if (id) {
         const file = files.get(decodeURIComponent(id));
         if (!file) return { status: 404, body: '{}' };
         if (url.searchParams.get('alt') === 'media') return { status: 200, body: file.text };
-        if (method === 'PATCH') Object.assign(file, JSON.parse(body));
+        if (method === 'PATCH') {
+          Object.assign(file, JSON.parse(body));
+          if (file.trashed) binInside(file.id);
+        }
         return reply(show(file));
       }
       if (method === 'POST' && isUpload) {
         const [, details = '', contents = ''] = body.split(/--part-[\w-]+/);
-        return reply(show(google.put({ ...JSON.parse(details.slice(details.indexOf('\r\n\r\n'))), text: google.garble(contents.slice(contents.indexOf('\r\n\r\n') + 4, -2)) })));
+        const wanted = JSON.parse(details.slice(details.indexOf('\r\n\r\n'))) as Partial<PretendFile>;
+        if (wanted.id && files.has(wanted.id)) return { status: 409, body: '{}' };
+        if (!wanted.parents?.every((parent) => files.has(parent))) return { status: 404, body: '{}' };
+        const text = contents.slice(contents.indexOf('\r\n\r\n') + 4, -2);
+        if (Buffer.byteLength(text) > 5 * 1024 * 1024) return { status: 413, body: '{}' };
+        const made = google.put({ ...wanted, text: google.garble(text) });
+        if (google.loseAnswers > 0) {
+          google.loseAnswers -= 1;
+          return null;
+        }
+        return reply(show(made));
       }
       if (method === 'POST') return reply(show(google.put(JSON.parse(body))));
       const owner = /value='([^']+)'/.exec(url.searchParams.get('q') ?? '')?.[1];
@@ -79,7 +109,7 @@ export function createPretendGoogle(email = 'made-up') {
 }
 export type PretendGoogle = ReturnType<typeof createPretendGoogle>;
 
-const show = (file: PretendFile) => ({
+const describe = (file: PretendFile, hidesSums: boolean) => ({
   id: file.id, name: file.name, size: String(Buffer.byteLength(file.text)), createdTime: file.createdTime, appProperties: file.appProperties, trashed: file.trashed,
-  sha256Checksum: createHash('sha256').update(file.text).digest('hex'),
+  ...(hidesSums ? {} : { sha256Checksum: createHash('sha256').update(file.text).digest('hex') }),
 });

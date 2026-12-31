@@ -11,21 +11,23 @@ const MARGIN = 60_000;
 /** After a renewal that didn't work. Trying at once could go round for ever. */
 const RENEW_AFTER = 10 * 60_000;
 
-export type SignInProblem = 'cancelled' | 'no-permission' | 'needs-user' | 'refused';
+export type SignInProblem = 'cancelled' | 'no-permission' | 'needs-user' | 'refused' | 'lost';
 export type SignInAnswer = { token: string; lastsFor: number } | { problem: SignInProblem };
 
 const pendingKey = (repoName: string) => `${repoName}:google-sign-in`;
 
-/** Reads Google's answer and puts the address back as it was, so the pass never stays in it. Null if there is none that this app asked for. */
+/** Reads Google's answer and puts the address back as it was, so the pass never stays in it. Null if there is none. */
 export function takeAnswer(repoName: string): SignInAnswer | null {
   const answer = new URLSearchParams(location.hash.replace(/^#/, ''));
   const state = answer.get('state');
   if (!state || !(answer.has('access_token') || answer.has('error'))) return null;
   const pending = readPending(repoName);
   sessionStorage.removeItem(pendingKey(repoName));
-  history.replaceState(history.state, '', `${location.pathname}${location.search}${pending.hash ?? ''}`);
-  // An answer this app didn't ask for could be for someone else's account.
-  if (state !== pending.state) return null;
+  // An answer this app doesn't remember asking for could be for someone else's account, so it is never used. The user is
+  // shown the screen that says so, because a phone may have lost the note of a sign-in that was real.
+  const isExpected = state === pending.state;
+  history.replaceState(history.state, '', `${location.pathname}${location.search}${isExpected ? pending.hash ?? '' : '#/backup'}`);
+  if (!isExpected) return { problem: 'lost' };
   const token = answer.get('access_token');
   if (token) {
     // The user can untick the permission on Google's page and still carry on.
@@ -46,6 +48,8 @@ function readPending(repoName: string): { state?: string; hash?: string } {
 }
 
 export interface GoogleSignIn {
+  /** Notices a sign-in or a disconnect in another window. */
+  reload(): Promise<void>;
   /** Whether the user has connected Google Drive here. */
   isOn(): boolean;
   /** Null if a new pass is needed. */
@@ -82,10 +86,15 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
     session = next;
     await settings.set('googleSession', next);
   }
+  /** Never brings back a session that another window has ended. */
+  async function change(changes: Partial<GoogleSession>): Promise<void> {
+    session = await settings.get('googleSession');
+    if (session) await keep({ ...session, ...changes });
+  }
   if (answer && 'token' in answer) {
     await keep({ token: answer.token, expiresAt: now() + answer.lastsFor, email: session?.email ?? null, mustAsk: false, renewedAt: session?.renewedAt ?? 0 });
-  } else if (answer && session) {
-    await keep({ ...session, token: '', mustAsk: true });
+  } else if (answer && answer.problem !== 'lost') {
+    await change({ token: '', mustAsk: true });
   }
 
   function leave(isSilent: boolean): void {
@@ -103,12 +112,13 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
 
   const token = () => (session?.token && now() < session.expiresAt - MARGIN ? session.token : null);
   return {
+    async reload() {
+      session = await settings.get('googleSession');
+    },
     isOn: () => session !== undefined,
     token,
     email: () => session?.email ?? null,
-    async setEmail(email) {
-      if (session) await keep({ ...session, email });
-    },
+    setEmail: (email) => change({ email }),
     isLeaving: () => isLeaving,
     needsUser: () => !isLeaving && session !== undefined && token() === null && (session.mustAsk || !session.email || now() - session.renewedAt < RENEW_AFTER),
     async begin() {
@@ -123,14 +133,12 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
       if (!(await canReachGoogle())) return false;
       if (!mayLeave()) return true;
       const { renewedAt } = session;
-      await keep({ ...session, renewedAt: now() });
+      await change({ renewedAt: now() });
       if (mayLeave()) leave(true);
-      else await keep({ ...session, renewedAt });
+      else await change({ renewedAt });
       return true;
     },
-    async dropToken(isWrongAccount = false) {
-      if (session) await keep({ ...session, token: '', mustAsk: session.mustAsk || isWrongAccount });
-    },
+    dropToken: (isWrongAccount = false) => change({ token: '', ...(isWrongAccount ? { mustAsk: true } : {}) }),
     async forget() {
       session = undefined;
       await settings.remove('googleSession');

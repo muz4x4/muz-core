@@ -19,6 +19,12 @@ export function DriveProgress({ drive }: { drive: Drive }) {
   );
 }
 
+/** For a screen where a failed sign-in could otherwise pass without a word. */
+export function DriveProblem({ drive }: { drive: Drive }) {
+  const { problem } = useStore(drive.state);
+  return problem && <Message tone="problem">{problem}</Message>;
+}
+
 /** On every screen that needs Google, so the user never has to look for it. Google sends them back to the same screen. */
 export function DriveSignIn({ drive, label = 'Sign in to Google' }: { drive: Drive; label?: string }) {
   const { problem } = useStore(drive.state);

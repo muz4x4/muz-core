@@ -1,4 +1,4 @@
-import { BareScreen, go, goBack, goInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore, useRoute } from '../core';
+import { BareScreen, DriveProblem, go, goBack, goInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore, useRoute } from '../core';
 
 /** The first thing anyone sees. The line about risk shows only here and in Help. */
 export function Welcome() {
@@ -22,6 +22,7 @@ export function Welcome() {
           <h1 style={{ fontSize: 30 }}>Welcome to {config.appName}</h1>
           <p style={{ color: 'var(--muted)', fontSize: 16, lineHeight: 1.45 }}>A simple list that stays on your device, works offline and backs up when you say so.</p>
           <TestNotice />
+          {drive && <DriveProblem drive={drive} />}
           <Rows><Row title="Try the demo" detail="Look around with made-up data" onClick={enterDemo} end={<span />} /></Rows>
           <div style={{ borderRadius: 20, overflow: 'hidden', background: 'var(--brand)' }}><Row title="Set up" detail={<span style={{ color: '#dfe3ff' }}>Start your own list</span>} onClick={() => { setSetup('started'); go('setup'); }} end={<span />} /></div>
           <Rows><Row title="Restore" detail={drive ? 'From Google Drive or a file' : 'From a backup'} onClick={() => go('restore')} end={<span />} /></Rows>

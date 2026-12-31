@@ -32,7 +32,7 @@ const SECTIONS: { title: string; points: string[]; isForDrive?: boolean }[] = [
       'It’s off until you connect it. Tap Backup at the top, then Connect Google Drive.',
       'The app then backs up by itself, about 20 seconds after you change something, while it’s open and online. It can’t back up while it’s closed.',
       'Your backups are locked with your passphrase before they leave this device. They go in a folder called MUZ-APPS in your own Google Drive. Google can see their names, sizes and times, but not what’s in them.',
-      'It keeps the newest 7 backups from each device. Older ones go to the bin in your Drive, where Google keeps them for 30 days.',
+      'It keeps 7 backups from each device: the newest, and others from earlier days. The rest go to the bin in your Drive, where Google keeps them for 30 days.',
       'Google’s sign-in lasts about an hour. The app renews it by going to Google and straight back, so you may see a flicker. Sometimes only you can sign in, and then it asks you.',
       'This is backup, not syncing. Each device still has its own list.',
     ],
