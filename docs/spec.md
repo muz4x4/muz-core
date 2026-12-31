@@ -2,7 +2,7 @@
 
 One small, tested module that every Muz app copies at a pinned version. It holds the parts that must behave the same everywhere: saved data, backup, restore, updates and the top bar, with Google Drive and syncing as an optional part.
 
-Approved by Muz on 31 December 2026. **Stage one is built** and has been tried on a real iPad and iPhone (section 13). **Of stage two, Google Drive backups are built** (section 14) and have been tried with real Google Drive on both, and syncing isn't built. Section 11 has what was settled, and section 12 what stage two still has to do.
+Approved by Muz on 31 December 2026. **Stage one is built** and has been tried on a real iPad and iPhone (section 13). **Of stage two, Google Drive backups are built** (section 14) and have been tried with real Google Drive on both. Of syncing, only the joining rules are built, and nothing uses them yet ([syncing.md](syncing.md)). Section 11 has what was settled, and section 12 what stage two still has to do.
 
 ## 1. Where the rules live
 
@@ -60,7 +60,7 @@ One entry for each kind of data, such as Items:
 | Check | Says whether a saved record is valid |
 | Format changes | An ordered list, one step per change. The app's format number is the total of these steps plus one, so it is never typed by hand |
 | Saved samples | One made-up sample per older format, for the tests |
-| Joining rule | For each field: **ask**, or **later change wins**. Needed only when `sync` is on |
+| Joining rule | For each field: **ask**, **later change wins**, or **each** name in a list by itself. `together` names fields that change as one ([syncing.md](syncing.md)). Needed only when `sync` is on |
 
 A test fails if a format change has no sample or, with `sync` on, a field has no joining rule.
 

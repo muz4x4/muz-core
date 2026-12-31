@@ -17,7 +17,7 @@ export interface CoreConfig {
    * changed later. A backup file on the device follows `encrypt`.
    */
   files?: 'locked' | 'open';
-  /** Not built yet, so it must be off. */
+  /** Not finished yet, so it must be off. */
   sync: boolean;
   /** Public. Never a client secret. */
   googleClientId?: string;
