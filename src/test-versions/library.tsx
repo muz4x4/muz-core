@@ -47,7 +47,7 @@ export function MadeUpFiles() {
       <Rows>
         {count === 0
           ? <Row title={made === null ? `Add ${plural(SIZES.length, 'made-up file')}` : `Making ${made + 1 > SIZES.length ? made : made + 1} of ${SIZES.length}…`} detail="80 MB, on this device and in Google Drive" onClick={() => { if (made === null) void add(); }} />
-          : <Row title={`Remove the ${plural(count, 'made-up file')}`} detail="Drive keeps them while a backup still uses them" onClick={() => void real.edit((saved) => ({ ...saved, library: {} }))} />}
+          : <Row title={`Remove the ${plural(count, 'made-up file')}`} detail="They stay in Google Drive until you delete them there" onClick={() => void real.edit((saved) => ({ ...saved, library: {} }))} />}
       </Rows>
       {problem && <Message tone="problem">{problem}</Message>}
       <Note>Then open Backup and watch it go. Leave the app part way, come back, and it should carry on.</Note>

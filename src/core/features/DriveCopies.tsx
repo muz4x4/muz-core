@@ -2,34 +2,66 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { sayCounts } from '../domain';
 import type { Drive, DriveCopy } from '../services';
 import { Button, capitalise, formatDay, formatMoment, formatSize, Message, Note, plural, Row, Rows, SectionTitle } from '../ui';
-import { DriveSignIn } from './DrivePanel';
+import { DrivePassNeeded, DriveSignIn, useDrivePass } from './DrivePanel';
 import { useCore, useStore } from './hooks';
 
+/** How often an open list is brought up to date. */
+const LOOK_AGAIN = 30_000;
+/** After something went wrong, because looking again also clears the message about it. */
+const LOOK_LATER = 2 * 60_000;
 type Found = Awaited<ReturnType<Drive['list']>>;
 
-/** The backups in Google Drive, to choose one to restore. */
-export function DriveCopies({ drive, isWorking, said, onChoose }: { drive: Drive; isWorking: boolean; said: Said; onChoose(copy: DriveCopy, isRollback: boolean): void }) {
-  const { isOn, needsUser } = useStore(drive.state);
+/** The backups in Google Drive, read again by itself while the screen is open. `isPaused` while one of them is being opened. */
+export function useDriveList(drive: Drive, isPaused = false) {
+  const { lastBackupAt, step, problem: isFailing } = useStore(drive.state);
+  const pass = useDrivePass(drive, true);
   const [found, setFound] = useState<Found | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const canLook = isOn && !needsUser;
+  const [isLooking, setIsLooking] = useState(true);
+  const canLook = pass === 'ready';
 
   const load = useCallback(() => drive.list().then(
     (next) => { setFound(next); setProblem(null); },
     (error: unknown) => setProblem(error instanceof Error ? error.message : 'Google Drive couldn’t be read.'),
-  ), [drive]);
-  // Straight away, so the list is there when Google sends the user back.
-  useEffect(() => { if (canLook) void load(); }, [canLook, load]);
+  ).finally(() => setIsLooking(false)), [drive]);
+  const again = useCallback(() => {
+    setIsLooking(true);
+    void load();
+  }, [load]);
+  // Straight away, so the list is there when Google sends the user back. And again once this device has made another.
+  useEffect(() => { if (canLook) void load(); }, [canLook, load, lastBackupAt]);
+  // Another device's can take a while to show. It never cuts in on something that is being sent.
+  const isIdle = canLook && !isPaused && step === null;
+  const wait = isFailing === null && problem === null ? LOOK_AGAIN : LOOK_LATER;
+  useEffect(() => {
+    if (!isIdle) return;
+    const timer = setInterval(() => { if (!document.hidden) again(); }, wait);
+    return () => clearInterval(timer);
+  }, [isIdle, again, wait]);
+  return { pass, found, problem, isLooking, lookAgain: () => { setProblem(null); again(); } };
+}
+
+/** The backups in Google Drive, to choose one to restore. `wanted` is opened as soon as it's found. */
+export function DriveCopies({ drive, isWorking, said, wanted = null, onChoose }: { drive: Drive; isWorking: boolean; said: Said; wanted?: string | null; onChoose(copy: DriveCopy | null, isRollback: boolean): void }) {
+  const { isOn } = useStore(drive.state);
+  const { pass, found, problem, isLooking, lookAgain } = useDriveList(drive, isWorking);
+  const canLook = pass === 'ready';
+  useEffect(() => {
+    if (!canLook || !wanted || !found) return;
+    const [copy, rollback] = [found.backups, found.rollbacks].map((copies) => copies.find(({ id }) => id === wanted));
+    onChoose(copy ?? rollback ?? null, copy === undefined);
+  }, [canLook, wanted, found, onChoose]);
 
   return (
     <>
       <SectionTitle>Google Drive</SectionTitle>
-      {!canLook && <DriveSignIn drive={drive} label={isOn ? 'Sign in to Google' : 'Look in Google Drive'} />}
+      {isOn ? <DrivePassNeeded drive={drive} pass={pass} why={wanted ? 'Reconnect to open the backup you tapped.' : 'Reconnect to see your backups there.'} /> : <DriveSignIn drive={drive} label="Look in Google Drive" />}
       {!isOn && <Note>You sign in to Google first. After that, this device also backs up there by itself.</Note>}
       {canLook && !found && !problem && <Message tone="plain">Looking in Google Drive…</Message>}
-      {canLook && problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={() => { setProblem(null); void load(); }}>Look again</Button></>}
+      {canLook && problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={lookAgain}>Look again</Button></>}
       {canLook && found && found.backups.length === 0 && <Note>There are no backups from this app in Google Drive.</Note>}
       {canLook && found && found.backups.length > 0 && <HowItWorks />}
+      {canLook && found && !problem && <Note>{isLooking ? 'Checking for newer backups…' : 'This list updates by itself. One from another device can take a minute to show.'}</Note>}
       {canLook && found && <CopyGroups hasDates copies={found.backups} isWorking={isWorking} said={said} onChoose={(copy) => onChoose(copy, false)} />}
       {canLook && found && found.rollbacks.length > 0 && (
         <>

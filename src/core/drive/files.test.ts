@@ -45,7 +45,7 @@ afterEach(() => {
 
 const plugin: DrivePlugin = {
   takeAnswer,
-  open: (parts, answer) => openDrive({ ...parts, mayLeave: () => true }, answer as SignInAnswer | null, { now, leaveFor: (address) => void left.push(address) }),
+  open: (parts, answer) => openDrive({ ...parts, mayLeave: () => true, mayLeaveNow: () => true }, answer as SignInAnswer | null, { now, leaveFor: (address) => void left.push(address) }),
 };
 type Ready = Core & { drive: Drive };
 /** A new `name` is another device with the same app, so its database is taken from there. */

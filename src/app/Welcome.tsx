@@ -1,15 +1,16 @@
-import { BareScreen, DriveProblem, go, goBack, goInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore, useRoute } from '../core';
+import { BareScreen, DriveProblem, go, goBack, goInstead, nameInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore, useRoute } from '../core';
 
 /** The first thing anyone sees. The line about risk shows only here and in Help. */
 export function Welcome() {
   const { config, drive, enterDemo, setSetup } = useCore();
   // In the address, so that Google sends the user back to it after signing in.
-  if (useRoute().screen === 'restore') {
+  const { screen, id } = useRoute();
+  if (screen === 'restore') {
     return (
       <BareScreen>
         <div data-holds>
           <ScreenHeader title="Restore" onBack={goBack} />
-          <Page><RestoreSteps onRestored={() => { setSetup('started'); goInstead(''); }} /></Page>
+          <Page><RestoreSteps wanted={id} onTapped={(next) => nameInstead('restore', next)} onRestored={() => { setSetup('started'); goInstead(''); }} /></Page>
         </div>
       </BareScreen>
     );

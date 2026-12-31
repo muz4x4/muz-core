@@ -1,24 +1,25 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { appFormat, countRecords, describeCounts, differencesIn, filesIn, totalSize, type FileRef, UnreadableDataError, type SavedData } from '../domain';
-import { AttachError, bringFiles, makeRoom, splitBackup, type DriveCopy, type OpenedBackup } from '../services';
+import { AttachError, bringFiles, makeRoom, splitBackup, type Drive, type DriveCopy, type OpenedBackup } from '../services';
 import type { RollbackCopy } from '../storage';
 import { Button, Card, capitalise, formatMoment, formatSize, Message, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
-import { DriveProgress } from './DrivePanel';
+import { DriveProgress, DriveSignIn } from './DrivePanel';
 import { DriveCopies, sayHowLong } from './DriveCopies';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { PassphraseField } from './PassphraseField';
-import { go, goBack, goInstead } from './router';
+import { go, goBack, goInstead, nameInstead, useRoute } from './router';
 
 export function RestoreScreen() {
   const { failure } = useCore();
   const isDemo = useWorkspace().mode === 'demo';
+  const { id } = useRoute();
   return (
     <>
       <ScreenHeader title="Restore" onBack={goBack} />
       <Page>
         {isDemo ? <Note>Leave the demo before you restore, so your backup goes into your own data.</Note>
           : failure ? <Note>Your data can’t be replaced until a fixed version arrives.</Note>
-            : <RestoreSteps onRestored={() => goInstead('')} />}
+            : <RestoreSteps wanted={id} onTapped={(next) => nameInstead('restore', next)} onRestored={() => goInstead('')} />}
       </Page>
     </>
   );
@@ -26,8 +27,8 @@ export function RestoreScreen() {
 
 type Chosen = { from: 'file'; opened: OpenedBackup; isRollback: boolean; size: number; /** Where it is in Google Drive. */ copy?: DriveCopy | undefined; /** The attached files in a backup file. */ rest?: Blob | undefined } | { from: 'rollback'; copy: RollbackCopy };
 
-/** Choose a copy, look at what is in it, and only then replace what is here. */
-export function RestoreSteps({ onRestored }: { onRestored(): void }) {
+/** Choose a copy, look at what is in it, and only then replace what is here. `wanted` is one in Google Drive to open at once. */
+export function RestoreSteps({ wanted = null, onTapped, onRestored }: { wanted?: string | null; onTapped?(id: string | undefined): void; onRestored(): void }) {
   const { backups, drive, rollbackCopy, kinds } = useCore();
   const [copy, setCopy] = useState<RollbackCopy | null>(null);
   const [locked, setLocked] = useState<{ name: string; text: string; isRollback: boolean; copy?: DriveCopy | undefined; rest?: Blob | undefined } | null>(null);
@@ -37,6 +38,8 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
   const [isWorking, setIsWorking] = useState(false);
   /** The backup in Google Drive that was tapped last. Its row says what happened, because the top may be out of sight. */
   const [tapped, setTapped] = useState<string | null>(null);
+  /** One in Google Drive to open as soon as its list is there. */
+  const [toOpen, setToOpen] = useState(wanted);
   const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => void rollbackCopy().then(setCopy, () => undefined), [rollbackCopy]);
@@ -63,12 +66,26 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
     await look(file.name, text, false, undefined, undefined, rest);
   }
 
-  async function fetchCopy(copy: DriveCopy, isRollback: boolean): Promise<void> {
+  async function fetchCopy(copy: DriveCopy | null, isRollback: boolean): Promise<void> {
     if (!drive) return;
+    setToOpen(null);
+    if (!copy) {
+      onTapped?.(undefined);
+      setProblem('The backup you chose isn’t in Google Drive now. Please choose another.');
+      return;
+    }
     setTapped(copy.id);
+    // In the address, so it opens again if the page has to go to Google first.
+    onTapped?.(copy.id);
     setPassphrase('');
     setProblem(undefined);
     setIsWorking(true);
+    if ((await drive.reconnect({ isScreenFree: true })) !== 'ready') {
+      // The list gives way to what is needed first, and then this one opens.
+      setIsWorking(false);
+      setTapped(null);
+      return setToOpen(copy.id);
+    }
     try {
       await look(copy.name, await drive.read(copy), isRollback, undefined, copy);
     } catch (error) {
@@ -77,7 +94,7 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
     }
   }
 
-  if (chosen) return <Confirm chosen={chosen} onCancel={() => { setChosen(null); setLocked(null); setPassphrase(''); }} onRestored={onRestored} />;
+  if (chosen) return <Confirm chosen={chosen} onCancel={() => { setChosen(null); setLocked(null); setPassphrase(''); onTapped?.(undefined); }} onRestored={onRestored} />;
   if (locked) {
     const from = locked.copy;
     return (
@@ -95,7 +112,7 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
         </Message>
         <PassphraseField label="Passphrase for this backup" value={passphrase} problem={problem} onChange={(event) => { setPassphrase(event.target.value); setProblem(undefined); }} />
         <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and check'}</Button>
-        <Button look="link" disabled={isWorking} onClick={() => { setLocked(null); setPassphrase(''); setProblem(undefined); setTapped(null); }}>Cancel</Button>
+        <Button look="link" disabled={isWorking} onClick={() => { setLocked(null); setPassphrase(''); setProblem(undefined); setTapped(null); onTapped?.(undefined); }}>Cancel</Button>
       </form>
     );
   }
@@ -109,7 +126,7 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
       <input ref={picker} type="file" hidden aria-label="Backup file" onChange={(event) => { void pick(event.target.files?.[0]); event.target.value = ''; }} />
       {problem && tapped === null && <Message tone="problem">{problem}</Message>}
       <Note>Only for a backup you made with Back up to a file.{drive && ' Backups in Google Drive are listed below, so don’t look for them here.'}</Note>
-      {drive && <DriveCopies drive={drive} isWorking={isWorking} said={said} onChoose={(chosenCopy, isRollback) => void fetchCopy(chosenCopy, isRollback)} />}
+      {drive && <DriveCopies drive={drive} wanted={toOpen} isWorking={isWorking} said={said} onChoose={(chosenCopy, isRollback) => void fetchCopy(chosenCopy, isRollback)} />}
       {copy && (
         <>
           <SectionTitle>Rollback copy</SectionTitle>
@@ -119,6 +136,12 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
       )}
     </>
   );
+}
+
+/** Never by itself here, because a passphrase may have been typed to get this far. */
+function NeedsGoogle({ drive }: { drive: Drive }) {
+  const { hasPass } = useStore(drive.state);
+  return !hasPass && <><Note>Your Google sign-in has run out, and the attached files are still to be downloaded. Reconnect, and you’ll be back at this backup.</Note><DriveSignIn drive={drive} /></>;
 }
 
 function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel(): void; onRestored(): void }) {
@@ -209,6 +232,7 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
       {!isEmpty && <Message tone="warning"><strong>This replaces everything here now:</strong> {describeCounts(current, kinds)}. {hasUnsaved ? 'Some of it isn’t in any backup.' : 'What’s here is already backed up.'}</Message>}
       {gone && gone.length > 0 && <Message tone="warning"><strong>{plural(gone.length, 'attached file')} can’t be brought back:</strong> {nameSome(gone.map(({ name }) => name))}. {gone.length === 1 ? 'It isn’t' : 'They aren’t'} whole in this backup. Everything else in it is.</Message>}
       {problem && <Message tone="problem">{problem}</Message>}
+      {copy && drive && toBring.length > 0 && !isWorking && <NeedsGoogle drive={drive} />}
       {isWorking && copy && drive ? <DriveProgress drive={drive} /> : step && <Message tone="plain">{step}</Message>}
       {!isEmpty && hasUnsaved && <Button onClick={() => go('backup')}>Back up what’s here first</Button>}
       <Button look={isEmpty ? 'primary' : 'danger'} disabled={isWorking || gone === null} onClick={() => void replace()}>{isWorking ? 'Restoring…' : gone === null ? 'Checking the files…' : `${isEmpty ? 'Restore' : 'Replace everything'}${gone.length > 0 ? ' without them' : ''}`}</Button>

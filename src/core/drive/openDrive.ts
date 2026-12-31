@@ -3,7 +3,7 @@ import { AttachError, bringFiles, createStore, type KeptFiles, type Drive, type 
 import { MissingPieceError, StuckSaveError, type DriveRecord, type RollbackCopy } from '../storage';
 import { createFileSender } from './fileSender';
 import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
-import { openGoogleSignIn, type SignInAnswer } from './googleSignIn';
+import { openGoogleSignIn, type Renewal, type SignInAnswer } from './googleSignIn';
 import { backupsToKeep } from './retention';
 import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
 
@@ -30,6 +30,11 @@ const RETRY_LATER = 5 * 60_000;
 const DAY = 86_400_000;
 /** So few attached files go before the backup, to save making it twice. */
 const FEW_FILES = 3;
+const WAIT_FOR_TURN = 10_000;
+const SHOWN_BEFORE_LEAVING = 2_000;
+/** The page never left, so the message goes too. */
+const STILL_HERE = 20_000;
+const OFFLINE_SHOWN_FOR = 5_000;
 /** While attached files are still going, a backup says this often where the new ones are. A lost device could otherwise leave files that nothing can open. */
 const NAME_FILES_EVERY = 60 * 60_000;
 /** For a file that nothing knows, while a backup that may name it can't be read. Looking takes a request for each backup. */
@@ -55,6 +60,9 @@ export interface Outside {
 }
 const REAL: Outside = { now: () => Date.now(), leaveFor: (address) => location.replace(address) };
 
+/** Without what it shows, which a tap changes. */
+const screenNow = () => location.hash.split('/')[1] ?? '';
+
 export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, { now, leaveFor }: Outside = REAL): Promise<Drive> {
   const { config, kinds, settings, real, backups } = parts;
   const signIn = await openGoogleSignIn({ repoName: config.repoName, clientId: config.googleClientId ?? '', settings, answer, now, leaveFor });
@@ -67,6 +75,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   /** It changes only while the app is opening. */
   const rollback = await parts.rollbackCopy().catch(() => null);
   let isBusy = false;
+  let notice: DriveState['notice'] = null;
   let isNewerHere = false;
   /** Set while attached files are being sent. Anything else may cut in, because they carry on from the same place. */
   let sending: AbortController | null = null;
@@ -134,7 +143,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const isBackedUp = isOn && !record.unfinished && isUpToDate() && waiting() === 0;
     const isWaiting = !isBackedUp || isRollbackDue();
     return {
-      isOn, email: signIn.email(), step, waiting: isOn ? waiting() : 0, problem: problem ?? (waiting() > 0 ? stuck : null), needsUser, isBackedUp, lastBackupAt: record.lastBackupAt,
+      isOn, email: signIn.email(), step, waiting: isOn ? waiting() : 0, problem: problem ?? (waiting() > 0 ? stuck : null), needsUser, hasPass: isOn && signIn.token() !== null, notice, isBackedUp, lastBackupAt: record.lastBackupAt,
       space: isOn && record.space ? { own: record.space.own, left: record.space.left, limit: record.space.limit } : null,
       isNearlyFull: isOn && isRoomShort() && now() >= (record.spaceRemindAfter ?? 0), isFull: isOn && isFull,
       wasInterrupted: isOn && wasInterrupted, shouldRemind: needsUser && isWaiting && parts.mayBackUp() && now() >= record.remindAfter,
@@ -191,7 +200,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         await checkAccount();
         return work();
       };
-      const result = await ('locks' in navigator ? navigator.locks.request(`${config.repoName}-drive`, { ifAvailable: true }, run) : run(true));
+      // Another window may only be reading its list, so this waits a little for its turn.
+      let hasTurn = false;
+      const inTurn = (lock: unknown) => {
+        hasTurn = true;
+        return run(lock);
+      };
+      const result = await ('locks' in navigator
+        ? navigator.locks.request(`${config.repoName}-drive`, { signal: AbortSignal.timeout(WAIT_FOR_TURN) }, inTurn).catch((error: unknown) => (hasTurn ? Promise.reject(error) : run(null)))
+        : run(true));
       failures = 0;
       tryAfter = 0;
       return result as T;
@@ -556,8 +573,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const isCheckDue = record.newest !== null && signIn.token() !== null && Math.abs(now() - record.checkedAt) >= DAY;
     if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue || (waiting() > 0 && now() >= filesAfter)) || now() < tryAfter) return;
     if (!signIn.token()) {
-      const isReached = await signIn.renewQuietly(parts.mayLeave);
-      if (!isReached) {
+      if (['offline', 'failed'].includes(await renew(parts.mayLeave))) {
         tryAfter = now() + Math.min(RETRY_FIRST * 2 ** failures, RETRY_LONGEST);
         failures += 1;
       }
@@ -601,6 +617,35 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return end;
   }
 
+  /** Long enough to read, because the screen then changes without a tap. */
+  async function warn(): Promise<void> {
+    show('expired', SHOWN_BEFORE_LEAVING + STILL_HERE);
+    await new Promise((resolve) => setTimeout(resolve, SHOWN_BEFORE_LEAVING));
+  }
+  let lastNotice = 0;
+  function show(next: DriveState['notice'], time: number): void {
+    notice = next;
+    const own = (lastNotice += 1);
+    refresh();
+    setTimeout(() => {
+      if (own !== lastNotice) return;
+      notice = null;
+      refresh();
+    }, time);
+  }
+  let renewing: Promise<Renewal> | null = null;
+  /** One at a time, because each could leave the page. */
+  function renew(mayLeave: () => boolean): Promise<Renewal> {
+    renewing ??= signIn.renewQuietly(mayLeave, warn).catch(() => 'failed' as const).then((end) => {
+      if (end !== 'leaving') notice = null;
+      return end;
+    }).finally(() => {
+      renewing = null;
+      refresh();
+    });
+    return renewing;
+  }
+
   async function goToGoogle(): Promise<string | null> {
     problem = null;
     if (!(await signIn.begin())) problem = DRIVE_WORDS.unreachable;
@@ -640,6 +685,21 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     state,
     isBusy: () => isBusy && !sending,
     signIn: goToGoogle,
+    async reconnect({ isAgain = false, isScreenFree = false } = {}) {
+      if (!signIn.isOn()) return 'ask';
+      if (signIn.token()) {
+        refresh();
+        return 'ready';
+      }
+      if (signIn.isLeaving()) return 'leaving';
+      // One that the app began by itself stops at the first touch, which may be the tap that led here.
+      if (renewing && (await renewing) !== 'not-now') return drive.reconnect({ isAgain, isScreenFree });
+      // The user may move on during the pop-up, and another screen has said nothing about itself.
+      const asked = screenNow();
+      const end = await renew(() => parts.mayLeaveNow(isScreenFree && screenNow() === asked));
+      if (end === 'offline' && !isAgain) show('offline', OFFLINE_SHOWN_FOR);
+      return end === 'ready' || end === 'leaving' || end === 'offline' ? end : 'ask';
+    },
     async disconnect() {
       const refusal = await signIn.forget().then(() => null, textOf);
       checkedToken = null;
@@ -657,7 +717,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
           refresh();
           return stopped;
         }
+        // Says why the screen changes. Google may well ask nothing.
+        if (!signIn.needsUser()) show('expired', STILL_HERE);
         const refusal = await goToGoogle();
+        if (refusal) notice = null;
         if (refusal) await keep({ unfinished: null });
         refresh();
         return refusal;
@@ -668,6 +731,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       listed = await job(async () => {
         const files = await google.list();
         await checkNewest(files);
+        // Google's list can lag behind, and the one the user has just made is the one they look for.
+        const newest = record.newest !== null && !files.some(({ id }) => id === record.newest) ? await google.look(record.newest) : null;
+        if (newest) files.unshift(newest);
         await noteSpace(files, true);
         // One that was never confirmed may be damaged.
         return files.filter(({ id }) => id !== record.attempt?.id);
