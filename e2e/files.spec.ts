@@ -23,8 +23,11 @@ test('attaches a file, sends it in parts, and another device gets it back', asyn
   await expect(page.getByText('Attached file, 9 MB')).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save', exact: true, disabled: false })).toHaveCount(0);
-  await goTo(page, 'backup');
-  await page.getByRole('button', { name: 'Choose a passphrase first' }).click();
+  // While it is still being saved, the app keeps the user there.
+  await expect(async () => {
+    await goTo(page, 'backup');
+    await page.getByRole('button', { name: 'Choose a passphrase first' }).click({ timeout: 1_000 });
+  }).toPass();
   await choosePassphrase(page);
   await page.getByRole('button', { name: 'Connect Google Drive' }).click();
   await page.getByRole('button', { name: 'Back up to Google Drive' }).click();

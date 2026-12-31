@@ -767,9 +767,9 @@ describe('one thing that is wrong', () => {
     expect(backupsThere().map(({ id }) => id)).toContain(only?.id);
   }, 60_000);
 
-  it('such as an app that closed too soon, doesn’t cost an open file that was edited since', async () => {
+  it.each([[900], [9 * MB]])('such as an app that closed too soon, doesn’t cost an open file of %s bytes that was edited since', async (size) => {
     const core = await connected('open');
-    await attach(core, 'Plan', randomBytes(900));
+    await attach(core, 'Plan', randomBytes(size));
     ahead += MINUTE;
     // It arrives, but the answer doesn’t get back.
     const real = globalThis.fetch;

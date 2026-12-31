@@ -120,7 +120,7 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
       if (typeof far === 'object' && far.at >= size) far = 'over';
       if (typeof far === 'object') await store.sent.set(ref.file, { ...sent, session, far: far.at });
     }
-    if (!(await google.findWhole(id, sum))) throw new DriveError('damaged');
+    if (!(await findEarlier())) throw new DriveError('damaged');
   }
 
   async function send(ref: FileRef, folderId: string, stop: AbortSignal, onPart: (part: number) => void, isRetry = false): Promise<void> {

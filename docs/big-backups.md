@@ -40,7 +40,7 @@ Written before building (1 January 2027), and brought up to date with 0.5.0 as b
 
 ## 4. Clearing out
 
-**The app never clears an attached file out of Drive, even one that nothing uses.** Most of the serious faults found in the three reviews of this design came from clearing too early. The cost is some room in Drive, which the Backup screen shows. The one thing it bins is an upload that arrived damaged, and not even that if it is an open file that somebody may have edited since.
+**The app never clears an attached file out of Drive, even one that nothing uses.** Most of the serious faults found in the three reviews of this design came from clearing too early. The cost is some room in Drive, which the Backup screen shows. The one thing it bins is an upload that arrived damaged, and not an open file, because somebody may have edited that since.
 
 Clearing can come later as a step of its own, with its own review. It would need every backup of this device to be readable, the device's own storage to be working, and the file to have been unused for a long time. Each file in Drive already carries its first checksum (`was`), so that one somebody has edited can be told apart and left alone.
 
