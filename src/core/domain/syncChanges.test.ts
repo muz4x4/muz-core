@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { beginSync, noteChanges, questionsIn, recordsIn, settle, type SharedCopy, type SyncState } from './sync';
-import { canJoinChanges, changesSince, fingerprint, hasSeenTheSame, repairWith, isDifferent, wholeWith, noteFor, type FileNote, followChanges, markChanges, markRead, markWhole, needsWhole, type ReadMark, type SentMark } from './syncChanges';
+import { beginSync, noteChanges, questionsIn, recordsIn, renameDevice, settle, type SharedCopy, type SyncState } from './sync';
+import { canJoinChanges, changesSince, fingerprint, hasSeenTheSame, repairWith, isDifferent, wholeWith, noteFor, type FileNote, followChanges, markChanges, markConfirmed, markRead, markWhole, needsWhole, type ReadMark, type SentMark } from './syncChanges';
 import { mergeCopy } from './syncMerge';
 import { plainText } from './syncParts';
 import type { RecordKinds, Records, SavedRecord } from './types';
@@ -244,6 +244,54 @@ describe('sending only what changed', () => {
     for (const device of [a, b, c]) expect([device.things['x'], asked(device)]).toEqual([{ name: 'Red hat', price: 50, currency: 'AUD', labels: [] }, []]);
   });
 
+  it('lets a third device’s deletion stand, if both others agreed that the item is there', () => {
+    const { a, b, c, settleDown, repair } = three({ name: 'Red hat' });
+    const old = b.state.records['things']?.['x'];
+    c.become(mergeCopy(c.state, plainCopy(a.state), kinds, 1));
+    c.edit(Object.fromEntries(Object.entries(c.things).filter(([id]) => id !== 'x')));
+    // b has everything of it but the new name.
+    b.become({ ...b.state, records: structuredClone(a.state.records) });
+    const now = b.state.records['things']?.['x'];
+    if (!old || !now) throw new Error('No item');
+    b.become({ ...b.state, records: { things: { ...b.state.records['things'], x: { ...now, parts: { ...now.parts, name: old.parts['name'] ?? [] } } } } });
+    repair(b, a);
+    settleDown();
+    for (const device of [a, b, c]) expect(Object.keys(device.things)).toEqual(['main']);
+  });
+
+  it('tells the other device when only something from the start was missing', () => {
+    const [a, b] = [new Device('a', 1), new Device('b', 1, { things: {} })];
+    a.become(mergeCopy(a.state, plainCopy(b.state), kinds, 1));
+    b.become({ ...b.state, seen: a.state.seen });
+    expect(isDifferent(a.state, formats, b.state.seen, noteOf(b.state))).toBe(true);
+    a.become(repairWith(a.state, plainCopy(b.state), kinds, 2));
+    expect(hasSeenTheSame(b.state, a.state.seen)).toBe(false);
+    b.become(mergeCopy(b.state, plainCopy(a.state), kinds, 3));
+    expect(isDifferent(b.state, formats, a.state.seen, noteOf(a.state))).toBe(false);
+    expect(b.things).toEqual(a.things);
+  });
+
+  it('counts a change as sent only once Drive has it', () => {
+    const device = new Device('a', 1);
+    device.send();
+    const first = markConfirmed(device.sent as SentMark);
+    device.sent = first;
+    device.edit({ ...device.things, x: { name: 'Hat', price: 1, currency: 'AUD', labels: [] } });
+    device.send();
+    expect([device.sent.confirmed, device.sent.sending]).toEqual([first.confirmed, device.state.seen['a']]);
+    device.send(true);
+    expect(device.sent.confirmed).toBe(first.confirmed);
+    expect(markConfirmed(device.sent).confirmed).toBe(device.state.seen['a']);
+  });
+
+  it('sends the whole copy after a new name', () => {
+    const device = new Device('a', 1);
+    device.edit({ ...device.things, x: { name: 'Hat', price: 1, currency: 'AUD', labels: [] } });
+    device.send();
+    device.become(renameDevice(device.state, 'a2', 0));
+    expect(needsWhole(device.sent)).toBe(true);
+  });
+
   it('ends the same when both repair at once, and asks about an amount only if it differs', () => {
     const { a, b, c, settleDown, asked, repair } = three({ price: 11 });
     const [ours, theirs] = [a.state, b.state];
@@ -272,6 +320,7 @@ describe('sending only what changed', () => {
     b.edit({ ...b.things, x: { ...b.things['x'], price: 12 } });
     const joined = mergeCopy(b.state, { ...plainCopy(a.state), seen: b.state.seen }, kinds, 1);
     expect(joined.replaced.map(({ lost }) => lost)).toContain(11);
+    expect(mergeCopy(joined, { ...plainCopy(a.state), seen: b.state.seen }, kinds, 99)).toBe(joined);
   });
 
   it('needs the whole copy on a new device, or when what it goes with was never read', () => {

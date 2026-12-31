@@ -34,17 +34,21 @@ export function mergeCopy(mine: SyncState, theirs: SharedCopy, kinds: RecordKind
   const seen = { ...mine.seen };
   for (const by of Object.keys(theirs.seen)) seen[by] = Math.max(seenOf(mine, by), seenOf(theirs, by));
   const devices = { ...theirs.devices, ...mine.devices };
-  const notes = joinNotes([...replaced, ...mine.replaced, ...theirs.replaced]);
+  // One that this device already has keeps its time, so joining a file again changes nothing.
+  const known = new Set(mine.replaced.map(nameOfNote));
+  const notes = joinNotes([...replaced.filter((note) => !known.has(nameOfNote(note))), ...mine.replaced, ...theirs.replaced]);
   if (!isChanged && plainText([seen, devices, notes]) === plainText([mine.seen, mine.devices, mine.replaced])) return mine;
   return { ...mine, seen, devices, records, replaced: notes };
 }
+
+const nameOfNote = ({ kind, id, field, change, lost }: ReplacedValue): string => plainText([kind, id, field, change, lost]);
 
 /** Each lost change once, and the newest first. */
 export function joinNotes(notes: readonly ReplacedValue[]): ReplacedValue[] {
   const byChange = new Map<string, ReplacedValue>();
   const order = (one: ReplacedValue, other: ReplacedValue) => other.at - one.at || compare(plainText(one), plainText(other));
   for (const note of notes) {
-    const key = plainText([note.kind, note.id, note.field, note.change, note.lost]);
+    const key = nameOfNote(note);
     const known = byChange.get(key);
     if (!known || order(known, note) > 0) byChange.set(key, note);
   }

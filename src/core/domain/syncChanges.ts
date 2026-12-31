@@ -23,8 +23,10 @@ export interface ChangesMark extends ReadMark {
 }
 /** What this device last sent. Saved before sending, so a cut-off is noticed. */
 export interface SentMark extends ChangesMark {
-  /** The number of this device's last change that it sent, for `isBehindItself` and `renameDevice`. */
-  mine: number;
+  /** The number of this device's last change in the file being sent. */
+  sending: number;
+  /** The last one that Drive has said it has. `isBehindItself` and `renameDevice` go by this: too low only doubles a change, too high loses one. */
+  confirmed: number;
   /** `seen` as it was in the whole copy. */
   seen: Record<string, number>;
   /** How much the whole copy takes, and the small ones sent since then all together. */
@@ -65,11 +67,14 @@ export const needsWhole = (sent: SentMark | null): boolean => !sent || sent.isSh
  */
 export function markWhole(state: SyncState, whole: string, size: number, last: SentMark | null, isSame: boolean): SentMark {
   const same = last && isSame && !last.isShort ? { whole: last.whole, number: last.number } : null;
-  return { whole, number: 0, same, mine: state.seen[state.me] ?? 0, seen: state.seen, size, sentSince: 0, isShort: false };
+  return { whole, number: 0, same, sending: state.seen[state.me] ?? 0, confirmed: last?.confirmed ?? 0, seen: state.seen, size, sentSince: 0, isShort: false };
 }
 
 /** Every time something else is sent than before, also after a try that got no answer: it may have arrived. */
-export const markChanges = (sent: SentMark, state: SyncState, size: number): SentMark => ({ ...sent, mine: state.seen[state.me] ?? 0, number: sent.number + 1, sentSince: sent.sentSince + size });
+export const markChanges = (sent: SentMark, state: SyncState, size: number): SentMark => ({ ...sent, sending: state.seen[state.me] ?? 0, number: sent.number + 1, sentSince: sent.sentSince + size });
+
+/** Only once Drive has answered, and its checksum is that of what was sent. */
+export const markConfirmed = (sent: SentMark): SentMark => ({ ...sent, confirmed: sent.sending });
 
 /** Written in both files, beside the copy itself. */
 export interface FileNote {
@@ -139,7 +144,8 @@ export const hasSeenTheSame = (mine: SyncState, seen: Record<string, number>): b
  */
 export function repairWith(mine: SyncState, theirs: SharedCopy, kinds: RecordKinds, now: Timestamp): SyncState {
   const joined = mergeCopy({ ...mine, seen: {} }, { ...theirs, seen: {} }, kinds, now);
-  let count = Math.max(mine.seen[mine.me] ?? 0, theirs.seen[mine.me] ?? 0);
+  const before = Math.max(mine.seen[mine.me] ?? 0, theirs.seen[mine.me] ?? 0);
+  let count = before;
 
   function repairRecord(record: SyncedRecord, ours: SyncedRecord | undefined, other: SyncedRecord | undefined, kind: RecordKind | undefined): SyncedRecord {
     // One change to several fields stays one, so a set stays whole.
@@ -173,7 +179,8 @@ export function repairWith(mine: SyncState, theirs: SharedCopy, kinds: RecordKin
   }))]));
   const seen = { ...mine.seen };
   for (const [by, number] of Object.entries(theirs.seen)) seen[by] = Math.max(seen[by] ?? 0, number);
-  return { ...joined, records, seen: { ...seen, [mine.me]: count } };
+  // Always one more, so the other device sees that there is something to take in.
+  return { ...joined, records, seen: { ...seen, [mine.me]: Math.max(count, (seen[mine.me] ?? 0) + (count > before ? 0 : 1)) } };
 }
 
 /** Whether a small file can be joined by a device that has read this far. If not, it fetches the whole copy first. */

@@ -98,11 +98,11 @@ Read on 1 January 2027, from each app's code.
 
 The Drive code has to keep these. Each was found by a review that broke syncing without it.
 
-1. **Both files carry a note** (`noteFor`): which whole copy, the number, the fingerprint and the data formats. If a device needs both files and their notes name different whole copies (`wholeWith`), it fetches both again.
+1. **Both files carry a note** (`noteFor`): which whole copy, the number, the fingerprint and the data formats. If a device needs both files and their notes name different whole copies (`wholeWith`), it fetches both again. If they still don't, it joins the whole copy alone, as number 0. That is complete by itself.
 2. **Every new whole copy comes with a new, empty small file,** number 0: the whole copy first, then the small one. Cut off between the two, the device sends the small one next time.
 3. **A second try sends the very same bytes,** or takes a new number (`markChanges`), or a new name for a whole copy. The first may have arrived though the answer didn't.
 4. **The marks of what was sent and read are saved in the same step as the records.** The read marks are cleared whenever this device's records are replaced or all files are read again: after an update, **Use Drive's copy**, another account, or details that can't be read.
-5. **`SentMark.mine` counts only once Drive has confirmed the file.** It is what `isBehindItself` and `renameDevice` go by.
+5. **A change counts as sent only once Drive has confirmed the file** (`markConfirmed`). `isBehindItself` and `renameDevice` go by that number. If Drive's file turns out to be another device's under this one's name, it goes by the number confirmed before that.
 6. **After taking a new name, a device reads its own old files** as if they were another device's.
 
 ### If syncing goes wrong, it starts again by itself
@@ -126,7 +126,7 @@ Asked for by Muz on 31 December 2026.
 - **A damaged file can only be written again by its own device.** That happens by itself when the app is next open there. Until then the others say which device it is, and go on syncing with the rest.
 - After a repair, a question about two amounts can name the device that did the repair for both.
 - If the syncing details on this device can't be read, it has no memory of what was deleted. It then joins as a device that already has data, and asks first (section 5).
-- **A fault can go unnoticed.** Devices can be compared only when neither has anything new. If a device wrongly believes it has seen an amount, and its user then changes that same amount, the lost one looks properly replaced. Nothing in the files can tell the two apart. The rules above are there so that the first fault doesn't happen.
+- **A fault can go unnoticed.** Devices can be compared only when neither has anything new. If a device wrongly believes it has seen an amount, and its user then changes that same amount, the lost one looks properly replaced. The same goes if two devices both wrongly believe they have a third's amount, and also differ from each other on it. Nothing in the files can tell the two apart. The rules above are there so that the first fault doesn't happen.
 - The fingerprint finds that something differs, not why. If a fault had already spread to every device, all would match. Dated backups are for that.
 
 ### How often it checks
