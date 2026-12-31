@@ -23,10 +23,10 @@ export function mergeCopy(mine: SyncState, theirs: SharedCopy, kinds: RecordKind
     for (const [id, other] of Object.entries(saved)) {
       const record = Object.hasOwn(known, id) ? known[id] : undefined;
       const merged = record ? mergeRecord(mine, theirs, record, other, kinds[kind]) : { record: other, lost: [] as Lost };
+      replaced.push(...merged.lost.map((lost) => ({ kind, id, ...lost, at: now })));
       if (merged.record === record) continue;
       next[id] = merged.record;
       isChanged = true;
-      replaced.push(...merged.lost.map((lost) => ({ kind, id, ...lost, at: now })));
     }
     records[kind] = next;
   }
@@ -34,17 +34,21 @@ export function mergeCopy(mine: SyncState, theirs: SharedCopy, kinds: RecordKind
   const seen = { ...mine.seen };
   for (const by of Object.keys(theirs.seen)) seen[by] = Math.max(seenOf(mine, by), seenOf(theirs, by));
   const devices = { ...theirs.devices, ...mine.devices };
-  const notes = joinNotes([...replaced, ...mine.replaced, ...theirs.replaced]);
+  // One that this device already has keeps its time, so joining a file again changes nothing.
+  const known = new Set(mine.replaced.map(nameOfNote));
+  const notes = joinNotes([...replaced.filter((note) => !known.has(nameOfNote(note))), ...mine.replaced, ...theirs.replaced]);
   if (!isChanged && plainText([seen, devices, notes]) === plainText([mine.seen, mine.devices, mine.replaced])) return mine;
   return { ...mine, seen, devices, records, replaced: notes };
 }
+
+const nameOfNote = ({ kind, id, field, change, lost }: ReplacedValue): string => plainText([kind, id, field, change, lost]);
 
 /** Each lost change once, and the newest first. */
 export function joinNotes(notes: readonly ReplacedValue[]): ReplacedValue[] {
   const byChange = new Map<string, ReplacedValue>();
   const order = (one: ReplacedValue, other: ReplacedValue) => other.at - one.at || compare(plainText(one), plainText(other));
   for (const note of notes) {
-    const key = plainText([note.kind, note.id, note.field, note.change, note.lost]);
+    const key = nameOfNote(note);
     const known = byChange.get(key);
     if (!known || order(known, note) > 0) byChange.set(key, note);
   }
@@ -68,7 +72,10 @@ function mergeRecord(mine: SharedCopy, theirs: SharedCopy, a: SyncedRecord, b: S
       else if (!knowsNames(ours ? b : a, part)) parts[part] = ours ?? other ?? [];
       else if (kept.length > 0) parts[part] = inPartOrder(part, kept);
     } else if (kind?.joining?.[part] === 'ask') {
-      parts[part] = ours && other ? inOrder(atLeastOne(keepUnseen(mine, theirs, ours, other), [...ours, ...other])) : ours ?? other ?? [];
+      const kept = keepUnseen(mine, theirs, ours ?? [], other ?? []);
+      parts[part] = ours && other ? inOrder(atLeastOne(kept, [...ours, ...other])) : ours ?? other ?? [];
+      // Each says it replaced the other's, so one of them is wrong, and an amount goes. The user is told which.
+      if (ours && other && kept.length === 0) lost.push(...[...ours, ...other].filter((version) => !isFromStart(version) && plainText(version[3]) !== plainText(parts[part]?.[0]?.[3])).map((version) => ({ field: part, lost: version[3], change: nameOf(version) })));
     } else {
       const set = fieldsWith(kind, part).filter((field) => versionsOf(a, field) || versionsOf(b, field));
       const winner = laterSet(set, a, b);
@@ -79,7 +86,8 @@ function mergeRecord(mine: SharedCopy, theirs: SharedCopy, a: SyncedRecord, b: S
   const record = { here: inOrder(atLeastOne(keepUnseen(mine, theirs, a.here, b.here), [...a.here, ...b.here])), parts };
   const deletion = record.here.find(([, , , value]) => value === false);
   const cameBack = deletion && isHere(record) && !(isHere(a) && isHere(b));
-  return plainText(record) === plainText(a) ? { record: a, lost: [] } : { record, lost: cameBack ? [...lost, { field: null, lost: null, change: nameOf(deletion) }] : lost };
+  if (plainText(record) === plainText(a)) return { record: a, lost };
+  return { record, lost: cameBack ? [...lost, { field: null, lost: null, change: nameOf(deletion) }] : lost };
 }
 
 /**

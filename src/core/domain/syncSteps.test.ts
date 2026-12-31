@@ -72,6 +72,12 @@ describe('a format step in an app that syncs', () => {
     expect(await steps(({ cost: old }) => ({ cost: (old as SavedRecord)['net'], fee: (old as SavedRecord)['fee'] }), { cost: { net: 5, fee: 1 } }, cost, { joining: { cost: 'ask', fee: 'ask' } })).toContain('fee, from cost');
     const two = { joining: { price: 'later', cost: 'later' } } as const;
     expect(await steps(({ price, cost: old }) => ({ price: price ?? old }), { price: 1, cost: 2 }, two, { joining: { price: 'later' } }, { dropped: ['cost'] })).toContain('price, from cost');
+    const signed = { joining: { amount: 'ask' } } as const;
+    expect(await steps(({ amount }) => ({ amount: Math.abs(Number(amount)), type: Number(amount) < 0 ? 'refund' : 'purchase' }), { amount: 10 }, signed, { joining: { amount: 'ask', type: 'ask' } })).toContain('type, from amount');
+    const shared = { joining: { amount: 'ask', type: 'ask', share: 'ask' }, together: [['amount', 'type']] } as const;
+    const useShare = (record: SavedRecord) => ({ ...record, amount: record['type'] === 'split' ? record['share'] : record['amount'] });
+    expect(await steps(useShare, { amount: 50, type: 'one', share: 25 }, shared, shared, { alsoTry: { type: ['split'] } })).toContain('amount, from share');
+    expect(await steps(({ day }) => ({ day: new Date(String(day)).toISOString() }), { day: '2026-12-31' }, { joining: { day: 'later' } }, { joining: { day: 'later' } })).toBeNull();
     const picky = ({ price }: SavedRecord) => ({ price: { small: 1, large: 2 }[String(price)] ?? (() => { throw new Error('Unknown'); })() });
     const size = { joining: { price: 'later' } } as const;
     expect(await steps(picky, { price: 'small' }, size, size)).toContain('alsoTry');

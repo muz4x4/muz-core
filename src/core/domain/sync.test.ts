@@ -478,6 +478,33 @@ describe('a format change, with changes from before it', () => {
     expect(inUse(await changeEach([a, b], newer))).toEqual({ money: 'AUD 40' });
   });
 
+  it('keeps a name out of a list that was put in and taken out under two spellings', async () => {
+    const listed = { joining: { labels: 'each' } } as const;
+    const newer = kindWith({ ...listed, changes: [{ what: 'Small letters', joinedBy: listed, change: ({ labels }) => ({ labels: [...new Set((labels as string[]).map((name) => name.toLowerCase()))] }) }] });
+    const [a, b] = [new Device('a', 1_000, kindWith(listed)), new Device('b', 1_100, kindWith(listed))];
+    a.set('x', { labels: ['home'] });
+    talk(a, b);
+    b.set('x', { labels: ['Home'] });
+    talk(a, b);
+    b.set('x', { labels: [] });
+    expect(inUse(await changeEach([a, b], newer))).toEqual({ labels: [] });
+  });
+
+  it('never names a note after a field that was only added to its set', async () => {
+    const one = { joining: { price: 'later' } } as const;
+    const two = { joining: { price: 'later', currency: 'later' }, together: [['price', 'currency']] } as const;
+    const newer = kindWith({ joining: { currency: 'later' }, changes: [
+      { what: 'Add a currency', joinedBy: one, change: (record) => ({ ...record, currency: 'AUD' }) }, { what: 'Drop the price', joinedBy: two, dropped: ['price'], change: ({ currency }) => ({ currency }) },
+    ] });
+    const [a, b] = [new Device('a', 1_000, kindWith(one)), new Device('b', 50_000, kindWith(one))];
+    a.set('x', { price: 50 });
+    talk(a, b);
+    a.set('x', { price: 60 });
+    b.set('x', { price: 70 });
+    talk(a, b);
+    expect((await changeCopyFormat(a.state, { things: 1 }, newer)).replaced.map(({ field }) => field)).toEqual(['price']);
+  });
+
   it('keeps a name out of a list though it used to be another’s', async () => {
     const listed = { joining: { labels: 'each' } } as const;
     const names = (change: (names: string[]) => string[]): FormatChange => ({ what: 'Names', joinedBy: listed, change: ({ labels }) => ({ labels: change(labels as string[]) }) });

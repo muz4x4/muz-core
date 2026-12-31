@@ -56,7 +56,7 @@ export async function changeCopyFormat<T extends SharedCopy>(copy: T, formats: R
       (await changeFormat({ formats: { [name]: format }, records: { [name]: { one: record } } }, { [name]: as })).records[name]?.['one'] ?? {};
     const bring: Bring = { real: (record) => bringAs(kind, record), madeUp: (record) => bringAs({ ...kind, problem: () => null }, record) };
     const names = namesSince(kind, format);
-    replaced = replaced.map((note) => (note.kind === name && note.field !== null ? { ...note, field: names.after(note.field)[0] ?? note.field } : note));
+    replaced = replaced.map((note) => (note.kind === name && note.field !== null ? { ...note, field: names.nameNow(note.field) } : note));
     const changed: [string, SyncedRecord][] = [];
     for (const [id, record] of Object.entries(saved)) {
       try {
@@ -78,6 +78,8 @@ interface Names {
   before(field: string): string | null;
   /** More than one if a step split it, or added a field to its set. The field itself comes first. */
   after(field: string): string[];
+  /** For a note about it. The old name if it is gone. */
+  nameNow(field: string): string;
 }
 
 /** The old field that one comes from, and whether that is only because it was added to that field's set. */
@@ -108,6 +110,7 @@ function namesSince(kind: RecordKind, format: number): Names {
       const found = [...names].filter(([, origin]) => origin?.from === old).sort(([, a], [, b]) => Number(a?.isAdded) - Number(b?.isAdded)).map(([field]) => field);
       return names.has(old) ? found : [old, ...found];
     },
+    nameNow: (old) => (names.has(old) ? [...names].find(([, origin]) => origin?.from === old && !origin.isAdded)?.[0] ?? old : old),
   };
 }
 
@@ -182,7 +185,9 @@ async function changeRecord(record: SyncedRecord, kind: RecordKind, names: Names
       const all = from.flat().filter(([, , , value]) => !isIn || value === true);
       const versions = all.length > 0 ? all : [beginningWith(undefined)];
       const read = versions.map((version) => withValue(version, isIn ? true : undefined));
-      return [part, inPartOrder(part, read.filter((version, place) => read.findIndex((other) => isSameChange(version, other)) === place))];
+      const kept = inPartOrder(part, read.filter((version, place) => read.findIndex((other) => isSameChange(version, other)) === place));
+      // Gone under every old name. The latest says so, and an older one could be taken for a name still in on another device.
+      return [part, isIn ? kept : kept.slice(0, 1)];
     }));
   }
 }

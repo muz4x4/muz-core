@@ -87,7 +87,7 @@ async function sourceProblems(step: FormatChange, sample: SavedRecord, make: (re
 
   for (const old of fields) {
     const others = fields.filter((field) => field !== old);
-    const bases = [sample, { [old]: sample[old] }, ...others.flatMap((field) => [without(sample, field), ...[null, '', 0].map((value) => ({ ...sample, [field]: value }))])];
+    const bases = [sample, { [old]: sample[old] }, ...others.flatMap((field) => [without(sample, field), ...[null, '', 0, ...(step.alsoTry?.[field] ?? [])].map((value) => ({ ...sample, [field]: value }))])];
     // Each group must have one value that the step takes, or nothing was learnt from it.
     const groups = [...othersLike(sample[old]), ...(step.alsoTry?.[old] ? [step.alsoTry[old]] : [])];
     const taken = new Set<number>();
@@ -129,10 +129,10 @@ async function sourceProblems(step: FormatChange, sample: SavedRecord, make: (re
 
 /** Values near this one, in groups: one for each thing inside it that could be used by itself. */
 function othersLike(value: unknown): unknown[][] {
-  if (typeof value === 'number') return [[value + 1, 0]];
+  if (typeof value === 'number') return [[value + 1, 0, -1, -value, value * 1000 + 1].filter((other) => other !== value)];
   if (typeof value === 'boolean') return [[!value]];
   // Another last digit makes another date or time.
-  if (typeof value === 'string') return [[`${value}x`, '', value.replace(/\d(?=\D*$)/, (digit) => (digit === '1' ? '2' : '1'))].filter((other) => other !== value)];
+  if (typeof value === 'string') return [[`${value}x`, '', value.replace(/\d(?=\D*$)/, (digit) => (digit === '1' ? '2' : '1')), value.replace(/\d\d(?=\D*$)/, '01')].filter((other) => other !== value)];
   if (Array.isArray(value)) return [[value.slice(1), [], [...(value as unknown[]), ...othersLike(value[0]).flat().slice(0, 1)]]];
   if (!isRecord(value)) return [['x', 1]];
   return Object.entries(value).flatMap(([key, inside]) => othersLike(inside).map((group) => group.map((other) => ({ ...value, [key]: other }))));
