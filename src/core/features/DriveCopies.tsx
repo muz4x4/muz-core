@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { sayCounts } from '../domain';
 import type { Drive, DriveCopy } from '../services';
 import { Button, capitalise, formatDay, formatMoment, formatSize, Message, Note, Row, Rows, SectionTitle } from '../ui';
@@ -8,7 +8,7 @@ import { useCore, useStore } from './hooks';
 type Found = Awaited<ReturnType<Drive['list']>>;
 
 /** The backups in Google Drive, to choose one to restore. */
-export function DriveCopies({ drive, isWorking, onChoose }: { drive: Drive; isWorking: boolean; onChoose(copy: DriveCopy, isRollback: boolean): void }) {
+export function DriveCopies({ drive, isWorking, said, onChoose }: { drive: Drive; isWorking: boolean; said: Said; onChoose(copy: DriveCopy, isRollback: boolean): void }) {
   const { isOn, needsUser } = useStore(drive.state);
   const [found, setFound] = useState<Found | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -30,19 +30,19 @@ export function DriveCopies({ drive, isWorking, onChoose }: { drive: Drive; isWo
       {canLook && problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={() => { setProblem(null); void load(); }}>Look again</Button></>}
       {canLook && found && found.backups.length === 0 && <Note>There are no backups from this app in Google Drive.</Note>}
       {canLook && found && found.backups.length > 0 && <HowItWorks />}
-      {canLook && found && <CopyGroups hasDates copies={found.backups} isWorking={isWorking} onChoose={(copy) => onChoose(copy, false)} />}
+      {canLook && found && <CopyGroups hasDates copies={found.backups} isWorking={isWorking} said={said} onChoose={(copy) => onChoose(copy, false)} />}
       {canLook && found && found.rollbacks.length > 0 && (
         <>
           <SectionTitle>Rollback copies in Google Drive</SectionTitle>
           <Note>Made before an update changed how data is saved. Going back loses anything newer. Each device keeps its last two.</Note>
-          <CopyGroups copies={found.rollbacks} isWorking={isWorking} onChoose={(copy) => onChoose(copy, true)} />
+          <CopyGroups copies={found.rollbacks} isWorking={isWorking} said={said} onChoose={(copy) => onChoose(copy, true)} />
         </>
       )}
     </>
   );
 }
 
-function CopyRows({ copies, isWorking, hasDates = false, onChoose }: CopyProps) {
+function CopyRows({ copies, isWorking, hasDates = false, said, onChoose }: CopyProps) {
   const { kinds } = useCore();
   if (copies.length === 0) return null;
   const minuteOf = ({ madeAt }: DriveCopy) => Math.floor(madeAt / 60_000);
@@ -52,7 +52,7 @@ function CopyRows({ copies, isWorking, hasDates = false, onChoose }: CopyProps) 
     !isFromHere && (device || 'Another device'), counts && sayCounts(counts, kinds), formatSize(size),
     isSameAsHere ? 'Same as this device now' : restoredAt !== null && `You restored ${formatMoment(restoredAt)}, after this`,
   ].filter(Boolean).join(' · ');
-  return <Rows>{copies.map((copy) => <Row key={copy.id} title={nameOf(copy)} detail={<>{detailOf(copy)}<span style={{ display: 'block' }}>{hasDates && sayHowLong(copy)}</span></>} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
+  return <Rows>{copies.map((copy) => <Row key={copy.id} title={nameOf(copy)} detail={<>{detailOf(copy)}<span style={{ display: 'block' }}>{hasDates && sayHowLong(copy)}</span><RowSays said={said?.id === copy.id ? said : null} /></>} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
 }
 
 /** Most have no date, because they go when newer ones need their place. */
@@ -64,6 +64,7 @@ export const sayHowLong = ({ keptUntil, keptAs }: DriveCopy): string => {
 
 /** Closed until it is wanted, so the list stays in view. */
 function HowItWorks() {
+  const { backups } = useCore();
   return (
     <details style={{ fontSize: 14, lineHeight: 1.45, color: 'var(--muted)' }}>
       <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontSize: 15, fontWeight: 600, color: 'var(--accent)', cursor: 'pointer' }}>How backups work</summary>
@@ -72,6 +73,7 @@ function HowItWorks() {
         <li><strong>Recent ones:</strong> each device keeps up to 7. A new one replaces one that’s needed least.</li>
         <li><strong>Which go last:</strong> the newest, the biggest one of the latest day, and the last one of each day before that.</li>
         <li><strong>Extra ones, on top of the 7:</strong> the last one of each month is kept for a year. One from just before a restore is kept for a week, so you can go back.</li>
+        {backups.isEncrypted && <li><strong>Why some ask for a passphrase:</strong> each one is locked, so nobody else can read it, not even Google. This device knows only the passphrase it uses now. A backup from another device, or from before you changed it, asks for the one it was locked with.</li>}
         <li><strong>After that:</strong> it goes to the bin in your Google Drive, and Google deletes it 30 days later.</li>
       </ol>
     </details>
@@ -91,7 +93,20 @@ function CopyGroups({ copies, ...props }: CopyProps) {
   );
 }
 
+/** Said in the row that was tapped, because anywhere else can be out of sight in a long list. */
+function RowSays({ said }: { said: Said }) {
+  const line = useRef<HTMLSpanElement>(null);
+  const problem = said?.problem;
+  useEffect(() => { if (problem) line.current?.scrollIntoView?.({ block: 'nearest' }); }, [problem]);
+  if (!said || (!said.isWorking && !problem)) return null;
+  return <span ref={line} role={said.isWorking ? 'status' : 'alert'} style={{ display: 'block', marginTop: 4, scrollMarginBottom: 24, fontWeight: 700, color: said.isWorking ? 'var(--accent)' : 'var(--problem)' }}>{said.isWorking ? 'Getting it and checking it…' : problem}</span>;
+}
+
+/** What happened to the backup that was tapped. */
+type Said = { id: string; isWorking: boolean; problem: string | undefined } | null;
+
 interface CopyProps {
+  said: Said;
   copies: DriveCopy[];
   isWorking: boolean;
   /** Whether to say how long each one stays. */
