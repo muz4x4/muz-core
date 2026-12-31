@@ -41,8 +41,9 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | nul
     if (drafts.get() === draft) drafts.keep(null);
     return true;
   }
-  async function saveAndGo(): Promise<void> {
-    if (!(await save())) return;
+  async function saveAndGo(form: HTMLFormElement): Promise<void> {
+    // What is wrong with it is said beside the box, which may be out of sight.
+    if (!(await save())) return form.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
     if (isAlone) goBack();
     else goInstead('item', id);
   }
@@ -55,7 +56,7 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | nul
   }
 
   return (
-    <form onSubmit={(event) => { event.preventDefault(); void saveAndGo(); }}>
+    <form onSubmit={(event) => { event.preventDefault(); void saveAndGo(event.currentTarget); }}>
       <ScreenHeader title={item ? (isAlone ? 'Edit item' : titleOf(item)) : 'New item'} onBack={isAlone || !item ? goBack : undefined}>
         <button type="submit" className={styles.save} disabled={!draft || isSaving}>{isSaving ? 'Saving…' : 'Save'}</button>
       </ScreenHeader>

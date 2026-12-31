@@ -85,9 +85,14 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
         <ShowTop />
         <Card>
           <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{from ? `${locked.isRollback ? 'Rollback copy' : 'Backup'} from ${formatMoment(from.madeAt)}` : locked.name}</h2>
-          {from && <p style={{ margin: '6px 0 0', color: 'var(--muted)' }}>Made on {from.isFromHere ? 'this device' : from.device || 'another device'}</p>}
+          <Facts facts={[
+            ['Made on', from && `${from.device || 'Another device'}${from.isFromHere ? ', this device' : ''}`],
+            ['Size', formatSize(from?.size ?? new Blob([locked.text]).size)],
+          ]} />
         </Card>
-        <Note>It’s locked. Type the passphrase in use {from ? `on ${from.isFromHere ? 'this' : 'that'} device at the time` : 'when it was made'}.</Note>
+        <Message tone="plain">
+          <strong>Why it asks:</strong> {from?.isFromHere ? 'this device has changed its passphrase since, and the backup needs the old one.' : `this backup was locked with the passphrase ${from ? 'that device' : 'the app'} used at the time. This device doesn’t know that one, so please type it.`} Nobody can open the backup without it, not even Google.
+        </Message>
         <PassphraseField label="Passphrase for this backup" value={passphrase} problem={problem} onChange={(event) => { setPassphrase(event.target.value); setProblem(undefined); }} />
         <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and check'}</Button>
         <Button look="link" disabled={isWorking} onClick={() => { setLocked(null); setPassphrase(''); setProblem(undefined); setTapped(null); }}>Cancel</Button>
@@ -214,8 +219,10 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
 
 /** For a step that takes the place of a long list, which may have been scrolled a long way down. */
 function ShowTop() {
-  useEffect(() => { document.querySelector('main h1')?.scrollIntoView?.(); }, []);
-  return null;
+  const top = useRef<HTMLSpanElement>(null);
+  useEffect(() => { top.current?.scrollIntoView?.(); }, []);
+  // Leaves room for the title of the screen.
+  return <span ref={top} style={{ position: 'absolute', scrollMarginTop: 90 }} />;
 }
 
 function Facts({ facts }: { facts: [string, string | false | undefined][] }) {

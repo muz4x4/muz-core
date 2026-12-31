@@ -170,7 +170,11 @@ test('a backup locked with another passphrase asks for it where it can be seen, 
   await page.getByRole('heading', { name: 'From other devices' }).locator('xpath=following-sibling::*[1]').getByRole('button').first().click();
   const box = page.getByLabel('Passphrase for this backup');
   await expect(box).toBeInViewport();
+  await expect(page.getByText('Why it asks:')).toBeInViewport();
+  await expect(page.getByRole('heading', { name: /^Backup from 2 January 2026/ })).toBeInViewport();
   await box.fill('four quite different words');
   await page.getByRole('button', { name: 'Unlock and check' }).click();
+  await expect(page.getByText('It opens, and it’s complete')).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Backup from/ })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Restore', exact: true })).toBeInViewport();
 });

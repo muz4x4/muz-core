@@ -19,9 +19,10 @@ The number is the version of the app and of the core. An app takes a new core ve
   - A backup file holds up to 100 MB of attached files, so an app with more needs `drive`.
 
 ## 0.4.3
-- **A locked backup from another device now opens when you tap it.** It did ask for its passphrase before, but at the top of the screen, out of sight above the list, so the tap seemed to do nothing. The question now takes the place of the list.
+- **A locked backup from another device now opens when you tap it.** It did ask for its passphrase before, but at the top of the screen, out of sight above the list, so the tap seemed to do nothing. The question now takes the place of the list. It says which backup it’s for, and why it needs a passphrase. How backups work explains that too.
 - **The backup you tap says what is happening to it,** or what went wrong, in its own row.
 - **Restore says which button is for a file you saved,** and that backups in Google Drive are in the list below it.
+- **Save goes to the box that needs fixing,** if there is one.
 
 ## 0.4.2
 - **The last backup of each month stays in Google Drive for a year,** on top of the 7 recent ones. Before, a mistake found a month later could be past recovering.
