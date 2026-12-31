@@ -94,8 +94,10 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
     const details = {
       id, name: isLocked ? `${repoName}-FILE-${crypto.randomUUID().slice(0, 8)}` : ref.name, role: 'file' as const, deviceId: deviceId(), device, was: sum, ...(isLocked ? {} : { type: ref.type }),
     };
+    // Somebody may have edited an open one since it arrived, and then it is their work.
+    const findEarlier = () => google.findWhole(id, sum, isLocked);
     if (size <= MOST_AT_ONCE) {
-      if (isNew || !(await google.findWhole(id, sum))) await google.create(details, await read(0, size), folderId, stop);
+      if (isNew || !(await findEarlier())) await google.create(details, await read(0, size), folderId, stop);
       return;
     }
     let { session } = sent;
@@ -103,7 +105,7 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
     for (let tries = 0; far !== 'done'; ) {
       if (far === 'over') {
         // It may have finished without the answer getting back.
-        if (!isNew && (await google.findWhole(id, sum))) return;
+        if (!isNew && (await findEarlier())) return;
         if ((tries += 1) > 2) throw new DriveError('busy');
         session = await google.begin(details, size, folderId);
         await store.sent.set(ref.file, { ...sent, session, far: 0 });

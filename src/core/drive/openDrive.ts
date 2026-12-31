@@ -274,12 +274,13 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     let replacements = real.replacements.get();
     let print: string | null = null;
     let missing = 0;
+    let isAnyLost: boolean | null = null;
     const { made, files, madeAt, held } = await deliver('backup', `${holds} ${waiting()}`, async (there) => {
       let few = await sendFew(there);
       // Something may have been attached while that was looked up, and then it would be in the data but not in the list.
       while (few.records !== real.get().data.records) few = await sendFew(there);
       const { kept } = few;
-      ({ missing } = few);
+      ({ missing, isAnyLost } = few);
       // Read in the same moment as the data itself.
       holds = whatIsHere();
       replacements = real.replacements.get();
@@ -302,7 +303,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     say('Tidying up old backups', 0.85);
     const mine = files.filter((file) => file.role === 'backup' && file.deviceId === record.deviceId && file.id !== made.id);
     const kept = planOf([made, ...mine], keptForRestores());
-    const old = mine.filter(({ id }) => !kept.has(id));
+    // An older one may be the only one that says what opens a lost file, even if it can't be read just now.
+    const mayGo = ({ uses }: DriveFile) => uses === 0 || !(isAnyLost ?? missing > 0);
+    const old = mine.filter((file) => !kept.has(file.id) && mayGo(file));
     await tidy(old);
     await noteSpace([made, ...files.filter((file) => file.id !== made.id && !old.includes(file))]);
   }
@@ -383,15 +386,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         Object.assign(carried, found);
         for (const { file } of wanted) if (!found[file]) notFound.set(file, isSure ? Infinity : now() + SEARCH_AGAIN);
       }
-      const isThere = ({ file }: FileRef) => carried[file] !== undefined && there.some(({ id }) => id === carried[file]?.id);
-      return { there: Object.fromEntries(refs.filter(isThere).map(({ file }) => [file, carried[file] as (typeof carried)[string]])), pending: refs.filter((ref) => !isThere(ref)), lost: [] };
+      const isThere = ({ file }: FileRef) => carried[file] !== undefined && there.some(({ id, sum }) => id === carried[file]?.id && (sum ?? carried[file]?.sum) === carried[file]?.sum);
+      return { there: Object.fromEntries(refs.filter(isThere).map(({ file }) => [file, carried[file] as (typeof carried)[string]])), pending: [], lost: refs.filter((ref) => !isThere(ref)) };
     }
   }
 
   /** Where the attached files are in Drive, and how many aren't there. A few small ones go now. */
   async function sendFew(there: readonly DriveFile[]) {
     let { records } = real.get().data;
-    if (!config.files) return { kept: {}, missing: 0, records };
+    if (!config.files) return { kept: {}, missing: 0, isAnyLost: false, records };
     const { pending } = await sortForBackup([...filesHere().values()], there, true);
     if (pending.length > 0 && pending.length <= FEW_FILES && totalSize(pending) <= MOST_AT_ONCE) {
       const folder = await google.filesFolder(there, record.deviceId, device);
@@ -405,7 +408,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     }
     ({ records } = real.get().data);
     const sorted = await sortForBackup([...filesHere().values()], there);
-    return { kept: sorted.there, missing: sorted.pending.length + sorted.lost.length, records };
+    return { kept: sorted.there, missing: sorted.pending.length + sorted.lost.length, isAnyLost: sorted.lost.length > 0, records };
   }
 
   /** Sends attached files one after another, until they are all there or something else wants a turn. */

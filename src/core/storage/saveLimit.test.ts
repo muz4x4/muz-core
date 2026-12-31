@@ -157,3 +157,15 @@ it('of two settings that are stuck, neither comes back late', async () => {
   await settle();
   expect(await settings.get('draft')).toBeUndefined();
 });
+
+it('a restore that is stuck doesn’t turn the light green', async () => {
+  const never = new Proxy(database, {
+    get: (target, key) => (key === 'transaction' ? () => ({ store: { get: () => new Promise(() => undefined) } }) : Reflect.get(target, key) as unknown),
+  });
+  const data = { formats: { notes: 1 }, records: { notes: {} } };
+  const store = createDataStore(createRepository(never, '1.0.0', 0), { data, backup: { ...NEVER_CHANGED, unsavedChanges: 2 } }, { check: () => undefined });
+  const restoring = store.replaceAll({ ...data, records: { notes: { a: { title: 'A' } } } }, 1);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(await restoring).toContain(STUCK);
+  expect(store.get().backup.unsavedChanges).toBe(3);
+});

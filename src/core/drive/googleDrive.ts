@@ -83,8 +83,8 @@ export interface GoogleDrive {
   /** `known` is how much it has said it has before, for a browser that isn't shown that again. */
   howFar(session: string, size: number, known?: number): Promise<Upload>;
   sendPart(session: string, bytes: Bytes, from: number, size: number, stop?: AbortSignal): Promise<Upload>;
-  /** A file sent earlier, if all of it is there. One that arrived damaged goes to the bin. `sum` is from `sha256`. */
-  findWhole(fileId: string, sum: string): Promise<DriveFile | null>;
+  /** A file sent earlier, if all of it is there. One that arrived damaged goes to the bin, unless `mayBin` is false. `sum` is from `sha256`. */
+  findWhole(fileId: string, sum: string, mayBin?: boolean): Promise<DriveFile | null>;
   /** The file as it is now. Null if it is gone, or in the bin. */
   look(fileId: string): Promise<DriveFile | null>;
   /** Whether it is still there, and not in the bin. */
@@ -221,11 +221,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=id`, sendJson('PATCH', { trashed: true }));
   }
 
-  async function findWhole(fileId: string, sum: string): Promise<DriveFile | null> {
+  async function findWhole(fileId: string, sum: string, mayBin = true): Promise<DriveFile | null> {
     const file = await lookUp(fileId);
     if (!file) return null;
     if ((await sumOf(file)) === sum) return file;
-    await bin(fileId);
+    if (mayBin) await bin(fileId);
     return null;
   }
 

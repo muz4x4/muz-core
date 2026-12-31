@@ -745,6 +745,54 @@ describe('one thing that is wrong', () => {
     expect(await contentsOf(core, ref)).toEqual(contents);
   }, 60_000);
 
+  it('such as a lost file whose only backup has an old passphrase, doesn’t cost that backup', async () => {
+    let core = await connected();
+    await attach(core, 'Film', randomBytes(3 * MB));
+    await wait(core);
+    await idle(core);
+    const [only] = backupsThere();
+    await core.backups.setPassphrase('another made up phrase');
+    indexedDB.deleteDatabase(`${app}-files`);
+    core = await start();
+    for (const title of ['A', 'B', 'C']) await attach(core, title, randomBytes(300));
+    for (let day = 0; day < 9; day += 1) {
+      ahead += DAY;
+      google.skip(DAY);
+      await signIn(core);
+      core = await start();
+      await core.real.edit(write(`Day ${day}`));
+      await wait(core);
+      await idle(core);
+    }
+    expect(backupsThere().map(({ id }) => id)).toContain(only?.id);
+  }, 60_000);
+
+  it('such as an app that closed too soon, doesn’t cost an open file that was edited since', async () => {
+    const core = await connected('open');
+    await attach(core, 'Plan', randomBytes(900));
+    ahead += MINUTE;
+    // It arrives, but the answer doesn’t get back.
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      const answer = await real(address, options);
+      if (filesThere().length > 0) throw new TypeError('Cut');
+      return answer;
+    });
+    await core.drive.look();
+    await idle(core);
+    vi.stubGlobal('fetch', real);
+    const [edited] = filesThere();
+    if (!edited) throw new Error('It never arrived');
+    edited.bytes = Buffer.from('their own work');
+    for (let tries = 0; tries < 3; tries += 1) {
+      await wait(core, 6 * MINUTE);
+      await idle(core);
+    }
+    expect(edited.trashed).toBe(false);
+    expect(filesThere()).toHaveLength(2);
+    expect(core.drive.state.get().isBackedUp).toBe(true);
+  }, 30_000);
+
   it('such as a part that went missing without a word, doesn’t send empty ones for ever', async () => {
     const core = await connected('open');
     google.hidesRange = true;

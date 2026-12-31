@@ -40,11 +40,11 @@ Written before building (1 January 2027), and brought up to date with 0.5.0 as b
 
 ## 4. Clearing out
 
-**The app never clears an attached file out of Drive, even one that nothing uses.** Most of the serious faults found in the three reviews of this design came from clearing too early. The cost is some room in Drive, which the Backup screen shows. The one thing it bins is an upload that arrived damaged.
+**The app never clears an attached file out of Drive, even one that nothing uses.** Most of the serious faults found in the three reviews of this design came from clearing too early. The cost is some room in Drive, which the Backup screen shows. The one thing it bins is an upload that arrived damaged, and not even that if it is an open file that somebody may have edited since.
 
 Clearing can come later as a step of its own, with its own review. It would need every backup of this device to be readable, the device's own storage to be working, and the file to have been unused for a long time. Each file in Drive already carries its first checksum (`was`), so that one somebody has edited can be told apart and left alone.
 
-While a backup still waits for files, the one that names the most files is kept as well as the usual ones, because a locked file can be opened only with the key in a backup that names it.
+A locked file can be opened only with the key in a backup that names it. So while a backup still waits for files, the one that names the most files is kept as well as the usual ones. While one of today's files is lost, no backup that names any files goes, because an older one may be the only one with its key.
 
 On the device, a file that nothing uses goes after 7 days, looked at only when the app opens. The rollback copy, a draft and data that couldn't be read all count as using it.
 
