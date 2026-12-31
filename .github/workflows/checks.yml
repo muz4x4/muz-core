@@ -1,0 +1,88 @@
+name: Checks
+
+on:
+  pull_request:
+    # Editing the title or description can add personal data too.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The personal-data check reads the commits, not just the files.
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Look for personal data
+        run: npm run --silent privacy
+        env:
+          PERSONAL_WORDS: ${{ secrets.PERSONAL_WORDS }}
+          PULL_REQUEST_TEXT: "${{ github.event.pull_request.title }}\n${{ github.event.pull_request.body }}"
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
+          COMMITS: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '-1' }}
+      - run: npm run check
+
+  # Decides from the files changed whether the browser tests are the fast or the full set.
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      size: ${{ steps.pick.outputs.size }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - id: pick
+        run: |
+          size=$(node scripts/pick-tests.ts "$BEFORE" "$AFTER")
+          echo "This change needs the $size browser tests."
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
+          AFTER: ${{ github.event.pull_request.head.sha || 'HEAD' }}
+
+  browser:
+    needs: pick
+    uses: ./.github/workflows/browser.yml
+    with:
+      # What reaches `main` has had its tests in its pull request, so a release gets the fast ones.
+      size: ${{ github.event_name == 'pull_request' && needs.pick.outputs.size || 'fast' }}
+
+  # The one check that `main` requires, so nothing merges unless every job above has passed.
+  test:
+    # Without this a failure above would skip this job, and GitHub counts a skipped check as passed.
+    if: always()
+    needs: [code, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: needs.code.result != 'success' || needs.browser.result != 'success'
+        run: exit 1
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    uses: ./.github/workflows/publish.yml
+    permissions:
+      contents: read
+      deployments: read
+      pages: write
+      id-token: write

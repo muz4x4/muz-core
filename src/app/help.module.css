@@ -1,0 +1,11 @@
+.help { max-width: 640px; margin: 0 auto; font-size: 16px; line-height: 1.5; outline: none; }
+.intro, .menu, .help section, .help footer { padding-left: 16px; padding-right: 16px; }
+.menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 14px 0; }
+.menu button { min-height: 48px; border-radius: 16px; background: var(--card); padding: 0 14px; font-weight: 600; text-align: left; }
+.help h2 { padding: 18px 0 8px; font-size: 22px; outline: none; }
+.help ul { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.help footer { padding-top: 24px; color: var(--muted); font-size: 14px; }
+.help summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); cursor: pointer; }
+.licences { white-space: pre-wrap; overflow-wrap: anywhere; }
+.jumps { position: sticky; bottom: calc(12px + var(--edge)); display: flex; justify-content: flex-end; gap: 8px; padding: 0 12px; pointer-events: none; }
+.jumps button { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--brand); font-weight: 700; box-shadow: 0 2px 10px rgb(0 0 0 / 50%); pointer-events: auto; }

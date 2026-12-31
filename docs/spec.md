@@ -1,0 +1,196 @@
+# Muz Core: the spec
+
+One small, tested module that every Muz app copies at a pinned version. It holds the parts that must behave the same everywhere: saved data, backup, restore, updates and the top bar, with Google Drive and syncing as an optional part.
+
+Approved by Muz on 31 December 2026. **Only stage one is built.** Section 11 has what was settled, and section 12 what stage two still has to test.
+
+## 1. Where the rules live
+
+The skills hold the rules. This document holds only what is specific to the core, so nothing is written twice.
+
+| Subject | Skill |
+| --- | --- |
+| Updates, rollback copies, syncing, backup, restore, passphrases, Google Drive, and how to test them | `version-sync-backup-muz-app` |
+| Names, repo setup, code, data, screens, help, demo, setup | `new-muz-app` |
+| Changing and releasing | `release-muz-app` |
+
+1. If this document and a skill disagree, the skill wins. An app's own `CLAUDE.md` wins over both.
+2. Existing apps change only when Muz asks.
+
+## 2. Two stages
+
+| | Stage one: every app | Stage two: only apps that need it |
+| --- | --- | --- |
+| What | Saved data, format changes with a rollback copy on the device, backup to a file, passphrase, restore, updates, top bar | Google Drive backups, syncing, the second rollback copy in Drive |
+| Folder | `src/core/` | `src/core/drive/`, left out of apps that don't use it |
+| Done when | Stage one's tests pass and it has been tried on a real iPhone and iPad | The same, with a real Google sign-in and three devices |
+
+1. The passphrase is in stage one because it changes what a backup file looks like. Adding it later would mean two kinds of file.
+2. Stage two doesn't start until stage one is approved on real devices.
+3. Syncing needs extra details saved with each item, so adding it to an app later changes that app's data format. The rollback copy covers that.
+
+## 3. What each app supplies
+
+Three files in `src/app/`. Nothing inside `src/core/` is ever edited in an app.
+
+### `config.ts`: the settings
+
+| Setting | Example | Notes |
+| --- | --- | --- |
+| `repoName` | `muz-core` | Starts the name of the database, storage keys, caches, backup files and Drive files. Never changes |
+| `appName` | Muz Core | Top bar, passphrase box, backup screen |
+| `logo` | `icon.svg` | Top bar and Home Screen icon |
+| `themeColour` | `#15161c` | Status bar |
+| `encrypt` | on or off | On for money or private data. Applies to backup files, Drive backups, synced copies and rollback copies in Drive |
+| `drive` | on or off | Stage two |
+| `sync` | on or off | Stage two. Needs `drive` on |
+| `googleClientId` | public ID | Needed when `drive` is on. Never a client secret |
+
+1. The core refuses to start if `repoName` is missing, `sync` is on without `drive`, or `drive` is on without a client ID.
+2. Turning `encrypt`, `drive` or `sync` on or off after release is a major change.
+3. The published version always comes from `version.json`, so it is no longer a setting.
+
+### `records.ts`: the app's data
+
+One entry for each kind of data, such as Items:
+
+| Part | What it does |
+| --- | --- |
+| Check | Says whether a saved record is valid |
+| Format changes | An ordered list, one step per change. The app's format number is the total of these steps plus one, so it is never typed by hand |
+| Saved samples | One made-up sample per older format, for the tests |
+| Joining rule | For each field: **ask**, or **later change wins**. Needed only when `sync` is on |
+
+A test fails if a format change has no sample or, with `sync` on, a field has no joining rule.
+
+### `unsavedScreens.ts`: screens that hold unsaved work
+
+These hold back an update while they are open. A test asks about every new screen.
+
+## 4. Top bar
+
+| | Phone | iPad and wider | Tap |
+| --- | --- | --- | --- |
+| 1 | Logo | Logo and app name | About and Help |
+| 2 | Version | Version | Update now |
+| 3 | Sync sign (only with `sync` on) | The same | Sync now, or open what needs fixing |
+| 4 | Backup light | The same | Open the backup screen |
+| 5 | Gear, always far right | The same | Settings |
+
+1. Undo and redo sit beside the content, on screens that edit data.
+2. The version is always visible, because tapping it is the way out of a stuck update.
+3. The light and the sync sign use a shape or word as well as a colour, for people who can't tell red from green.
+4. Messages, such as an update being held up, go in one strip under the bar. If there are several, the most serious shows first.
+5. In the demo, the coloured demo bar sits under the top bar, and the sync sign and backup light are hidden, because the demo is never backed up.
+
+## 5. Changing the data format
+
+The rules are in the skill. The core does it in this order:
+
+1. Pause saving, syncing and editing.
+2. Save a full copy in its own database, `<repoName>-rollback`, then read it back and compare it.
+3. With `drive` on, start sending the second copy. Never wait for it.
+4. Apply each format step in turn, then check every record and the number of records.
+5. If all is well, mark the change complete and let editing and syncing start again.
+6. If anything fails, put the copy back, record which step failed, and show the message. The app stays view-only, with backup available.
+
+The new version's own screens may not understand the old data, so view-only is a plain list built into the core that can show any format. A backup made then is in the old format, which later versions can open.
+
+A marker is saved before step 4 and cleared at step 5. If the app opens and finds it, the change was cut off, so the copy goes back first.
+
+**Limits**
+1. The app needs room for about two copies of its data.
+2. Only faults the app can detect are undone automatically. For anything else, Restore lists the rollback copy.
+
+## 6. The Muz Core app
+
+A real but tiny app in its own repo, `muz-core`. It is the working example, the test bed and the starting copy for new apps. Its only data is one table, **Items**:
+
+| Field | Kind | Changed on two devices |
+| --- | --- | --- |
+| Title | text | Later change wins, with a note of what was replaced |
+| Amount | number | **Keep both and ask** |
+| Date | plain date | Later change wins, with a note |
+| Done | yes or no | Later change wins, with a note |
+| Saved at | moment in UTC | Set by the app |
+
+1. Actions: add, edit, delete, undo, redo, and select several to delete.
+2. When only the amount clashes, the other fields are still joined. Until the question is answered, the list shows both amounts and nothing is lost.
+3. "Later" means the change that had seen the other one. The clock decides only when neither had.
+
+## 7. Test versions, for trying updates on real devices
+
+Muz makes one from any device, with no code change:
+
+1. On GitHub, open `muz-core` › Actions › **Test version** › Run workflow, and pick a kind.
+2. It builds, runs the fast tests and publishes to the normal address. Expect a few minutes.
+3. Installed copies update by themselves, as with any release.
+
+| Kind | What should happen |
+| --- | --- |
+| **Plain update** | The version number changes and the data is untouched |
+| **Data change that works** | The same, and a new rollback copy appears in Restore |
+| **Data change that fails** | The data comes back whole, the reason shows and the app is view-only. The next plain update fixes it |
+| **Slow data change** | Takes 30 seconds, so there is time to close the app part way. The data comes back whole |
+
+**How it works**
+1. The number is made when it is built, such as `0.2.0-t7`. It counts as newer than `0.2.0` and older than `0.2.1`. Nothing is committed, so the protection on `main` stays as it is.
+2. The data changes act on a small test record beside Items, never on Items itself. The rollback copy still holds everything.
+3. `version.json` also holds the number of test data changes so far. Every build, normal releases included, reads it and carries on from there. Otherwise the next release couldn't open the data. If it can't be read, the build stops.
+4. Settings shows which kind is running and what should happen.
+5. The test parts sit in `src/test-versions/`, outside the core. The script that starts a new app leaves them out, and a test checks that.
+
+**The catch:** every copy of Muz Core gets the test versions, so it can never hold real data. Its "test app" notice stays for good, even after 1.0.
+
+## 8. How apps use the core
+
+1. A script copies the core into the app at a chosen version. New apps start as a copy of `muz-core`, without its test versions.
+2. The app's `test` check fails if anything in `src/core/` differs from that version. Fixes are made once, in `muz-core`, then copied out.
+3. Taking a new core version is a major release for that app. Nothing loads live from another site.
+4. **Who has which version:** each app adds its core version to the `version.json` it already publishes. A script in `muz-core` reads them all and updates `docs/apps.md` at each core release:
+
+| App | App version | Core version | Behind? |
+| --- | --- | --- | --- |
+| Muz Core | 0.2.0 | 0.2.0 | No |
+| *(example)* Muz New App | 1.1.0 | 0.1.0 | Yes |
+
+## 9. Merging and releases
+
+1. Until the first real data, changes to `muz-core` merge by themselves once `test` passes.
+2. After that, every change to the core needs Muz's yes.
+3. **First real data** means the first time an app with real data takes the core, because Muz Core itself never holds any.
+4. Copying the core into any other app always follows that app's own rules.
+
+## 10. Tests
+
+Section 7 of `version-sync-backup-muz-app` lists what to test. The core adds:
+
+1. Settings: each wrong combination in section 3 stops the app with a clear message.
+2. Two apps with different `repoName`s in one browser never touch each other's data.
+3. Top bar: every state at 320 points wide, phone, iPad and desktop size.
+4. Stage one passes with the `drive` folder removed.
+5. The `src/core/` check notices a changed file.
+6. Each kind of test version, one after another and then a normal release, with the same data all the way through.
+
+## 11. Settled
+
+Muz, 31 December 2026:
+1. **Name:** Muz Core, repo `muz-core`. Never renamed. Public, copyright kept, no open licence.
+2. **It includes the standard starting parts** (demo, setup, help, tests), not only the core.
+3. **Is it worth building?** A shared core also spreads its faults to every app, and pays off only if several apps use it. So: build stage one, use it in one new app, then decide on stage two.
+4. **An item deleted on one device and edited on another:** the edit wins and the item comes back, with a note. Deleting it again takes one tap, while a lost edit can't be recovered.
+5. **Copied from Portfolio,** except joining field by field, where Cadence is the example. Neither can be copied as it is:
+   - Portfolio joins whole records, and a wrong clock can't bring back data it knows was replaced.
+   - Cadence joins field by field, but goes by the clock alone.
+   - Stage two needs both, so that is new code and its riskiest part.
+   - The rollback is new code too, because Portfolio keeps a copy but never puts it back by itself.
+6. **The rollback code is reviewed separately,** with the storage, backup and update code, before stage one is approved.
+
+## 12. For stage two
+
+1. **Every app's Drive files go in one folder, `MUZ-APPS`, with a folder for each app inside it** (Muz, 31 December 2026).
+2. **This may not work across all the apps, and needs a real test first.** With the `drive.file` permission an app sees only what its own Google project made. Portfolio and Spend Analyser share a project, but Page Turner and Cadence each have their own. They probably can't see a `MUZ-APPS` folder another project made, so each would make a second one. Google's documentation doesn't settle it.
+3. Portfolio's `src/services/driveFolder.ts` already finds the oldest of several folders by a mark on it, which is the place to start.
+4. Existing apps move only when Muz asks, one at a time.
+5. **How often to check for other devices' changes is a setting, 30 seconds unless changed** (Muz, 31 December 2026). Muz Core shows it, and a new app may offer it as an option. The choices suggested are 10 seconds, 30 seconds, 5 minutes and 1 hour. It never delays the user's own changes, which go about a second after they are made. The app also checks when it opens or comes back, and has **Sync now**.
+6. **Never use `navigator.onLine` to decide whether to sync or update.** It can wrongly say offline, and then nothing is tried. Spend Analyser's sync had this fault, and Portfolio's `driveSync.ts` has the same check, so don't copy it. Try, and treat no answer as offline. After reconnecting, a first try that fails is tried again soon, not a minute later. Stage one doesn't use it anywhere.

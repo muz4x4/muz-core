@@ -1,0 +1,41 @@
+import type { BackupRecord, SavedData } from '../domain';
+import type { Database } from './database';
+
+export interface DataState {
+  data: SavedData;
+  backup: BackupRecord;
+}
+
+export interface Repository {
+  save(state: DataState): Promise<void>;
+}
+
+/** A save that would lose something. The message says why, in words for the user. */
+export class SaveRefusedError extends Error {
+  override name = 'SaveRefusedError';
+}
+
+/** `opened` is the revision this window has read. `isDamaged` keeps the unreadable data aside when a good copy takes its place. */
+export function createRepository(database: Database, appVersion: string, opened: number, isDamaged = false): Repository {
+  let revision = opened;
+  let keepAside = isDamaged;
+  return {
+    async save({ data, backup }) {
+      const transaction = database.transaction('data', 'readwrite');
+      const saved = await transaction.store.get('current');
+      if (!keepAside && (saved?.revision ?? 0) !== revision) {
+        await transaction.done;
+        throw new SaveRefusedError('Your data was changed in another window. Close and reopen the app, then try again.');
+      }
+      const last = typeof saved?.revision === 'number' ? saved.revision : 0;
+      if (saved && keepAside) await transaction.store.put(saved, `unreadable-${last}`);
+      await transaction.store.put({ formats: data.formats, records: data.records, backup, revision: last + 1, savedBy: appVersion }, 'current');
+      await transaction.done;
+      revision = last + 1;
+      keepAside = false;
+    },
+  };
+}
+
+/** Keeps nothing. Used by the demo, which is gone once the app closes. */
+export const forgetful: Repository = { save: async () => undefined };
