@@ -274,7 +274,7 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     const session = await begin(file, bytes.length, folderId);
     let far: Upload = { at: 0 };
     for (let failures = 0; far !== 'done'; ) {
-      if (far === 'over') throw new DriveError('busy');
+      if (far === 'over' || far.at >= bytes.length) throw new DriveError('busy');
       const { at }: { at: number } = far;
       far = await sendPart(session, bytes.slice(at, at + PIECE), at, bytes.length, stop).catch((error: unknown) => {
         failures += 1;

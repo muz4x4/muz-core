@@ -1,7 +1,7 @@
 import { isWorthZipping, markOf, newFileKey, openPieceLock, type PieceLock } from '../backup';
 import { addGently, createChecksum, type FileRef, type Timestamp } from '../domain';
 import { PIECE, piecesIn, type Bytes, type FileStore, type KeptFile, type SentFile } from '../storage';
-import { DriveError, MOST_AT_ONCE, type DriveFile, type GoogleDrive } from './googleDrive';
+import { DriveError, MOST_AT_ONCE, type DriveFile, type GoogleDrive, type Upload } from './googleDrive';
 
 /** One made this lately may not be in Google's list yet. */
 const TOO_NEW = 10 * 60_000;
@@ -103,7 +103,7 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
       return;
     }
     let { session } = sent;
-    let far = session ? await google.howFar(session, size, sent.far) : 'over';
+    let far: Upload = session ? await google.howFar(session, size, sent.far) : 'over';
     for (let tries = 0; far !== 'done'; ) {
       if (far === 'over') {
         // It may have finished without the answer getting back.
@@ -118,6 +118,8 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
       onPart(far.at / size);
       const bytes = await read(far.at, Math.min(far.at + PIECE, size));
       far = await google.sendPart(session as string, bytes, far.at, size, stop);
+      // Google has been given all of it and still wants more, so a part went missing without a word.
+      if (typeof far === 'object' && far.at >= size) far = 'over';
       if (typeof far === 'object') await store.sent.set(ref.file, { ...sent, session, far: far.at });
     }
     if (!(await google.findWhole(id, sum))) throw new DriveError('damaged');

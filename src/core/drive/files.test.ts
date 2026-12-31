@@ -700,14 +700,145 @@ describe('small print', () => {
   });
 });
 
+const loseFile = async (file: string) => {
+  const database = await openDB(`${app}-files`);
+  await database.delete('files', file);
+  await database.delete('pieces', [file, 0]);
+  database.close();
+};
+/** Google's answer to whatever `isFor` picks. */
+function answerWith(status: number, isFor: (address: string, options: RequestInit) => boolean): void {
+  const real = globalThis.fetch;
+  vi.stubGlobal('fetch', async (address: string, options: RequestInit) => (isFor(address, options) ? new Response('{}', { status }) : real(address, options)));
+}
+async function idle(core: Ready): Promise<void> {
+  await vi.waitFor(() => expect(core.drive.state.get().step).toBeNull(), { timeout: 20_000 });
+}
+async function withRollback(core: Ready): Promise<void> {
+  const document = { ...core.real.get().data, savedBy: '0.9.0', revision: 1, backup: core.real.get().backup };
+  const rollback = await openRollback(app);
+  await rollback.put('copy', { madeAt: now(), toFormats: document.formats, document }, 'latest');
+  rollback.close();
+}
+
+describe('one thing that is wrong', () => {
+  it('such as an old backup that Google won’t hand over, doesn’t stop new ones', async () => {
+    let core = await connected();
+    await attach(core, 'First', randomBytes(900));
+    await wait(core);
+    const old = backupsThere()[0]?.id ?? '';
+    const lost = await attach(core, 'Lost', randomBytes(900));
+    await loseFile(lost.file);
+    answerWith(403, (address) => address.includes(`${old}?alt=media`));
+    core = await start();
+    await core.real.edit(write('Later'));
+    await wait(core);
+    await idle(core);
+    expect(backupsThere().length).toBeGreaterThan(1);
+    expect((await core.drive.list()).backups.length).toBeGreaterThan(1);
+  }, 30_000);
+
+  it.each([[false], [true]])('such as a place for files that can’t be opened, doesn’t stop the notes, with a file attached: %s', async (hasFile) => {
+    let core = await connected();
+    if (hasFile) await attach(core, 'Film', randomBytes(900));
+    const open = indexedDB.open.bind(indexedDB);
+    vi.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
+      if (name.endsWith('-files')) throw new DOMException('broken', 'UnknownError');
+      return open(name, version);
+    });
+    core = await start();
+    await core.real.edit(write('Plain'));
+    await wait(core);
+    await idle(core);
+    const [made] = backupsThere();
+    expect(Object.keys((await core.backups.open(made?.text ?? ''))?.data.records['notes'] ?? {})).toContain('Plain');
+    expect((await core.drive.list()).backups[0]?.waiting).toBe(hasFile ? 1 : 0);
+    expect(core.drive.state.get().isBackedUp).toBe(!hasFile);
+  }, 30_000);
+
+  it('such as a part that went missing without a word, doesn’t send empty ones for ever', async () => {
+    const core = await connected('open');
+    google.hidesRange = true;
+    google.cutParts = 1;
+    const contents = randomBytes(13 * MB);
+    await attach(core, 'Film', contents);
+    const real = globalThis.fetch;
+    const ranges: string[] = [];
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      if (!address.includes('upload_id')) return real(address, options);
+      ranges.push(new Headers(options.headers).get('Content-Range') ?? '');
+      if (ranges.length > 60) throw new TypeError('For ever');
+      const answer = await real(address, options);
+      return answer.status === 400 ? new Response('', { status: 308 }) : answer;
+    });
+    for (let tries = 0; tries < 4; tries += 1) {
+      await wait(core, 6 * MINUTE);
+      await idle(core);
+    }
+    expect(ranges.length).toBeLessThan(20);
+    expect(filesThere().map(({ bytes }) => bytes.equals(contents))).toEqual([true]);
+    expect(core.drive.state.get().isBackedUp).toBe(true);
+  }, 60_000);
+});
+
+describe('a file that only the rollback copy uses', () => {
+  async function onlyThere(size: number): Promise<[Ready, FileRef]> {
+    const core = await connected();
+    const ref = await attach(core, 'Old', randomBytes(size));
+    await withRollback(core);
+    await core.real.edit(remove('Old'));
+    return [await start(), ref];
+  }
+  const isNamed = async (core: Ready, ref: FileRef) => {
+    const [copy] = google.in(app, 'rollback');
+    const id = (await core.backups.open(copy?.text ?? ''))?.files?.[ref.file]?.id;
+    return filesThere().some((file) => file.id === id);
+  };
+
+  it('stays in Drive until the copy there names it', async () => {
+    const [core, ref] = await onlyThere(9 * MB);
+    let refusals = 1;
+    // The second copy itself, once.
+    answerWith(503, (address, options) => filesThere().length > 0 && refusals > 0 && address.includes('/upload/') && options.method === 'POST' && (refusals -= 1) === 0);
+    for (let tries = 0; tries < 5; tries += 1) {
+      await core.real.edit(write(`Note ${tries}`));
+      await wait(core, 6 * MINUTE);
+      await idle(core);
+    }
+    expect(refusals).toBe(0);
+    expect(google.in(app, 'rollback').map(({ appProperties }) => appProperties['waiting'])).toEqual([undefined]);
+    expect(await isNamed(core, ref)).toBe(true);
+  }, 60_000);
+
+  it('goes there even while one of today’s files is stuck', async () => {
+    const [core, ref] = await onlyThere(9 * MB);
+    const lost = await attach(core, 'Lost', randomBytes(900));
+    await loseFile(lost.file);
+    for (let tries = 0; tries < 5; tries += 1) {
+      await wait(core, 2 * MINUTE);
+      await idle(core);
+    }
+    expect(await isNamed(core, ref)).toBe(true);
+  }, 60_000);
+
+  it('makes way for a tap', async () => {
+    const [core] = await onlyThere(30 * MB);
+    const looking = wait(core);
+    await vi.waitFor(() => expect(google.asked.filter((asked) => asked.startsWith('PUT ')).length).toBeGreaterThan(1), { timeout: 20_000, interval: 1 });
+    await core.drive.list();
+    expect(filesThere()).toHaveLength(0);
+    await looking;
+    await wait(core);
+    await idle(core);
+    expect(filesThere()).toHaveLength(1);
+  }, 60_000);
+});
+
 describe('a rollback copy', () => {
   it('that went up before its files is sent again once they are there', async () => {
     const core = await connected();
     const ref = await attach(core, 'Film', randomBytes(9 * MB));
-    const document = { ...core.real.get().data, savedBy: '0.9.0', revision: 1, backup: core.real.get().backup };
-    const rollback = await openRollback(app);
-    await rollback.put('copy', { madeAt: now(), toFormats: document.formats, document }, 'latest');
-    rollback.close();
+    await withRollback(core);
     const again = await start();
     await wait(again);
     await wait(again);
