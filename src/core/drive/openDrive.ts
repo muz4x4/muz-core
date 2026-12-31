@@ -221,21 +221,19 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
    * Sends a file, unless an earlier try turns out to have arrived after all. Without that, each answer lost on the way
    * back would leave another copy. `key` says what it holds.
    */
-  async function deliver(role: 'backup' | 'rollback', key: string, make: (files: readonly DriveFile[]) => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number; note?: string; uses?: string[]; waiting?: number }>) {
+  async function deliver(role: 'backup' | 'rollback', key: string, make: (files: readonly DriveFile[]) => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number; note?: string; uses?: number; waiting?: number }>) {
     const before = record.attempt;
     if (before) {
       const arrived = await google.findWhole(before.id, before.sum);
       if (arrived && before.role === role && before.key === key) return { made: arrived, files: await google.list(), madeAt: before.madeAt, held: before.held };
     }
     const files = await google.list();
-    const { fileName, text, madeAt, held, note, uses = [], waiting = 0 } = await make(files);
+    const { fileName, text, madeAt, held, note, uses = 0, waiting = 0 } = await make(files);
     const folder = await google.folder(files);
     const [id = ''] = await google.newIds(1);
     await keep({ attempt: { id, sum: await sha256(text), role, key, madeAt, held } });
     say(role === 'backup' ? 'Sending it to Google Drive' : 'Sending the rollback copy to Google Drive', 0.45);
-    // Known before it is there, so nothing it uses is cleared out in between.
-    if (uses.length > 0) await parts.files.uses.set(id, uses);
-    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, uses: uses.length, waiting, ...(note ? { note } : {}) }, text, folder);
+    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, uses, waiting, ...(note ? { note } : {}) }, text, folder);
     return { made, files, madeAt, held };
   }
 
@@ -289,7 +287,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       const counts = countsIn(real.get().data, kinds);
       const prepared = await backups.prepareForDrive(real, device, kept);
       print = await printing;
-      return { ...prepared, note: await backups.sealNote(counts), uses: Object.values(kept).map(({ id }) => id), waiting: missing };
+      return { ...prepared, note: await backups.sealNote(counts), uses: Object.keys(kept).length, waiting: missing };
     });
     missing = made.waiting;
     await change((saved) => {
@@ -306,9 +304,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const kept = planOf([made, ...mine], keptForRestores());
     const old = mine.filter(({ id }) => !kept.has(id));
     await tidy(old);
-    const left = [made, ...files.filter((file) => file.id !== made.id && !old.includes(file))];
-    const cleared = config.files || files.some(({ role }) => role === 'file') ? await clearFiles() : [];
-    await noteSpace(left.filter(({ id }) => !cleared.includes(id)));
+    await noteSpace([made, ...files.filter((file) => file.id !== made.id && !old.includes(file))]);
   }
 
   /**
@@ -320,16 +316,6 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       backups.some((other) => other.waiting === 0 && other.createdAt > file.createdAt && localDate(other.createdAt) === localDate(file.createdAt));
     return backupsToKeep(backups.filter((file) => !isDone(file)), restores, now());
   };
-
-  /** Asks again what is there, because only that shows which backups still need their files. */
-  async function clearFiles(): Promise<string[]> {
-    // Until the rollback copy in Drive names its files, only this device knows that they are needed.
-    const used = new Set([...filesHere().keys(), ...(rollback ? filesIn(rollback.document.records).keys() : [])]);
-    return sender.clearOut(await google.list(), used, record.newest, async (backup) => {
-      const opened = await backups.open(await google.read(backup)).catch(() => null);
-      return opened && Object.values(opened.files ?? {}).flatMap(({ id }) => (id ? [id] : []));
-    }).catch(() => []);
-  }
 
   /** Looks in the backups for files that this device has lost track of. `mayUse` says which of those in Drive will do. */
   async function searchFor(wanted: readonly FileRef[], there: readonly DriveFile[], mayUse: (file: DriveFile) => boolean) {
@@ -362,6 +348,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   /** When it is worth looking for each again. Never, until the app is next opened, if every backup could be read. */
   const notFound = new Map<string, Timestamp>();
+  /** What was found while the place for files couldn't be opened. */
+  const carried: Awaited<ReturnType<typeof searchFor>>['found'] = {};
+  const isOwn = ({ deviceId }: DriveFile) => deviceId === record.deviceId;
   /**
    * `sort`, but it first tries to find what is neither on this device nor known to be in Drive. The browser can lose one
    * database and keep another. Only what this device sent counts, because another device clears out its own.
@@ -370,14 +359,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const sorted = await sender.sort(refs);
     const wanted = sorted.lost.filter(({ file }) => now() >= (notFound.get(file) ?? 0));
     if (wanted.length === 0) return sorted;
-    const { found, isSure } = await searchFor(wanted, there, ({ deviceId }) => deviceId === record.deviceId);
+    const { found, isSure } = await searchFor(wanted, there, isOwn);
     for (const [file, kept] of Object.entries(found)) await sender.adopt(file, kept);
     for (const { file } of wanted) if (!found[file]) notFound.set(file, isSure ? Infinity : now() + SEARCH_AGAIN);
     return sender.sort(refs);
   }
 
   /**
-   * `sortFiles` for a backup, which goes even if the place for files can't be opened. They then count as still to come.
+   * `sortFiles` for a backup, which goes even if the place for files can't be opened. It then names what this device's
+   * earlier backups name, or in time none would say where a file is and what opens it. The rest count as still to come.
    * `isFirst` also looks at what is in Drive now.
    */
   async function sortForBackup(refs: readonly FileRef[], there: readonly DriveFile[], isFirst = false): ReturnType<typeof sortFiles> {
@@ -387,7 +377,14 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       return await sortFiles(refs, there);
     } catch (error) {
       if (error instanceof DriveError) throw error;
-      return { there: {}, pending: [...refs], lost: [] };
+      const wanted = refs.filter(({ file }) => !carried[file] && now() >= (notFound.get(file) ?? 0));
+      if (wanted.length > 0) {
+        const { found, isSure } = await searchFor(wanted, there, isOwn);
+        Object.assign(carried, found);
+        for (const { file } of wanted) if (!found[file]) notFound.set(file, isSure ? Infinity : now() + SEARCH_AGAIN);
+      }
+      const isThere = ({ file }: FileRef) => carried[file] !== undefined && there.some(({ id }) => id === carried[file]?.id);
+      return { there: Object.fromEntries(refs.filter(isThere).map(({ file }) => [file, carried[file] as (typeof carried)[string]])), pending: refs.filter((ref) => !isThere(ref)), lost: [] };
     }
   }
 
@@ -519,7 +516,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       // They may have been binned since they were sent.
       const sorted = await sortForBackup(refs, there, true);
       missing = sorted.pending.length + sorted.lost.length;
-      return { ...(await backups.prepareRollback(copy, sorted.there)), madeAt: copy.madeAt, held: 0, uses: Object.values(sorted.there).map(({ id }) => id), waiting: missing };
+      return { ...(await backups.prepareRollback(copy, sorted.there)), madeAt: copy.madeAt, held: 0, uses: Object.keys(sorted.there).length, waiting: missing };
     });
     // The second one is as full as it will get.
     await keep({ rollbackSent: nameOf(copy), isRollbackPart: !isAgain && made.waiting > 0, attempt: null });

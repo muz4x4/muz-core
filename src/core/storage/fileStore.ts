@@ -55,12 +55,6 @@ export interface SentFile extends Required<Pick<KeptFile, 'id' | 'sum'>> {
   sentAt: Timestamp;
 }
 
-/** The files that a backup in Drive uses, by their IDs there, and when that was noted. */
-export interface NotedUses {
-  files: string[];
-  at: Timestamp;
-}
-
 /** Part of a file that should be here isn't. */
 export class MissingPieceError extends Error {
   override name = 'MissingPieceError';
@@ -70,8 +64,6 @@ interface FilesDatabase extends DBSchema {
   files: { key: string; value: StoredFile };
   pieces: { key: [string, number]; value: ArrayBuffer };
   sent: { key: string; value: SentFile };
-  /** The files each backup in Drive uses, by the backup's ID there. */
-  uses: { key: string; value: NotedUses };
 }
 
 /** The contents of attached files, by their SHA-256. Bytes and not a `Blob`, which Safari's engine can't always store. */
@@ -102,11 +94,6 @@ export interface FileStore {
     set(file: string, sent: SentFile): Promise<void>;
     remove(file: string): Promise<void>;
   };
-  uses: {
-    all(): Promise<Map<string, NotedUses>>;
-    set(backup: string, files: string[]): Promise<void>;
-    remove(backup: string): Promise<void>;
-  };
 }
 
 export const piecesIn = (size: number): number => Math.max(1, Math.ceil(size / PIECE));
@@ -120,7 +107,6 @@ export function openFileStore(repoName: string, now: () => Timestamp = Date.now)
       files.createObjectStore('files');
       files.createObjectStore('pieces');
       files.createObjectStore('sent');
-      files.createObjectStore('uses');
     },
     blocking: (_current, _blocked, event) => {
       forget();
@@ -261,15 +247,6 @@ export function openFileStore(repoName: string, now: () => Timestamp = Date.now)
       },
       set: async (file, sent) => void (await (await reach()).put('sent', sent, file)),
       remove: async (file) => (await reach()).delete('sent', file),
-    },
-    uses: {
-      async all() {
-        const database = await reach();
-        const [keys, values] = await Promise.all([database.getAllKeys('uses'), database.getAll('uses')]);
-        return new Map(keys.map((key, i) => [key, values[i] as NotedUses]));
-      },
-      set: async (backup, files) => void (await (await reach()).put('uses', { files, at: now() }, backup)),
-      remove: async (backup) => (await reach()).delete('uses', backup),
     },
   };
 }

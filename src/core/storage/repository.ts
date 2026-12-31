@@ -25,6 +25,8 @@ export function createRepository(database: Database, appVersion: string, opened:
   /** Kept until the app is reopened. If that save goes in late after all, the data here is older than what is saved, and must not replace it. */
   let stuck: StuckSaveError | null = null;
   const limit = createSaveLimit();
+  /** Apart, so that a slow look doesn't refuse a save. */
+  const limitLooks = createSaveLimit();
 
   async function write({ data, backup }: DataState): Promise<void> {
     const transaction = database.transaction('data', 'readwrite');
@@ -44,7 +46,7 @@ export function createRepository(database: Database, appVersion: string, opened:
   return {
     async isCurrent() {
       if (stuck) throw stuck;
-      return ((await limit(() => database.get('data', 'current')))?.revision ?? 0) === revision;
+      return ((await limitLooks(() => database.get('data', 'current')))?.revision ?? 0) === revision;
     },
     async save(state) {
       if (stuck) throw stuck;

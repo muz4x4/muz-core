@@ -5,8 +5,6 @@ import { DriveError, MOST_AT_ONCE, type DriveFile, type GoogleDrive, type Upload
 
 /** One made this lately may not be in Google's list yet. */
 const TOO_NEW = 10 * 60_000;
-/** Each takes two requests, so a big clear-out is spread over several backups. */
-const MOST_TO_CLEAR = 100;
 const IDS_AT_ONCE = 20;
 
 interface Parts {
@@ -30,8 +28,6 @@ export interface FileSender {
   adopt(file: string, kept: KeptFile & { id: string }): Promise<void>;
   /** Sends one, or the rest of one. `onPart` says how much of it is there. */
   send(ref: FileRef, folderId: string, stop: AbortSignal, onPart: (part: number) => void): Promise<void>;
-  /** Bins what no backup from this device uses. `newest` counts even if the list doesn't have it yet. `readUses` opens a backup to see, and gives null if it can't. */
-  clearOut(files: readonly DriveFile[], used: ReadonlySet<string>, newest: string | null, readUses: (backup: DriveFile) => Promise<string[] | null>): Promise<string[]>;
 }
 
 export function createFileSender({ repoName, google, store, isLocked, deviceId, device, account, now }: Parts): FileSender {
@@ -180,54 +176,7 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
     },
     adopt: (file, { id, sum, lock }) => store.sent.set(file, { id, sum, ...(lock ? { lock } : {}), size: 0, isThere: true, session: null, account: account(), sentAt: now() }),
     send,
-    async clearOut(files, used, newest, readUses) {
-      const own = files.filter((file) => file.deviceId === deviceId());
-      const backups = own.filter(({ role }) => role === 'backup' || role === 'rollback');
-      const noted = await store.uses.all();
-      const uses = new Map([...noted].map(([id, { files }]) => [id, files]));
-      for (const backup of backups) {
-        if (uses.has(backup.id)) continue;
-        if (backup.uses === 0) {
-          uses.set(backup.id, []);
-          continue;
-        }
-        const found = await readUses(backup);
-        // Without knowing what this one needs, clearing out anything could spoil it.
-        if (!found) return [];
-        await store.uses.set(backup.id, found);
-        uses.set(backup.id, found);
-      }
-      const listed = new Set(backups.map(({ id }) => id));
-      for (const [id, { at }] of noted) {
-        // Google's list can lag behind, so one that isn't in it may only be new.
-        if (listed.has(id) || id === newest || Math.abs(now() - at) < TOO_NEW) continue;
-        await store.uses.remove(id);
-        uses.delete(id);
-      }
-      // The newest is known to be there. If what it uses isn't known, nothing may go.
-      const newestFile = newest !== null && !uses.has(newest) ? await google.look(newest) : null;
-      const needed = neededBy([...uses.values(), ...(newestFile && newestFile.uses > 0 ? [null] : [])]);
-      if (!needed) return [];
-      for (const [file, sent] of await store.sent.all()) {
-        if (used.has(file) || !sent.isThere) needed.add(sent.id);
-        if (sent.before && used.has(file)) needed.add(sent.before.id);
-      }
-      // One that somebody has changed is their work now, so it stays.
-      const old = own.filter(({ role, id, sum, was }) => role === 'file' && !needed.has(id) && was !== null && sum === was).slice(0, MOST_TO_CLEAR);
-      for (const { id } of old) await google.bin(id).catch(() => undefined);
-      return old.map(({ id }) => id);
-    },
   };
-}
-
-/** Every file that something still uses, by its ID in Drive. Null if even one user can't say, and then nothing may go. */
-export function neededBy(users: readonly (readonly string[] | null)[]): Set<string> | null {
-  const needed = new Set<string>();
-  for (const files of users) {
-    if (!files) return null;
-    for (const id of files) needed.add(id);
-  }
-  return needed;
 }
 
 class LockedOtherwise extends Error {}

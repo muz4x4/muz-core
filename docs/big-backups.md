@@ -21,7 +21,7 @@ Written before building (1 January 2027), and brought up to date with 0.5.0 as b
 
 1. The records follow `encrypt`, whatever `files` says. In a backup file on the device, so do the attached files.
 2. **Every locked file has a random key of its own,** kept in the locked backup. So a new passphrase doesn't mean sending every file again, and an old passphrase never opens a newer file.
-3. **Changing the setting later:** the files go up again in the new form. The old ones stay until no backup uses them, so older backups still restore. The catch: after `open` becomes `locked`, open copies can stay in Drive for up to a year, because one backup a month is kept that long.
+3. **Changing the setting later:** the files go up again in the new form. The old ones stay, so older backups still restore. **The catch: after `open` becomes `locked`, the open copies stay in Drive until the user deletes them there** (section 4).
 4. **Someone can edit, rename or bin an open file in Drive.** The app goes by Google's ID, so a new name does no harm. Google gives a checksum of what is there now. If it isn't what was sent, the app sends a good copy again and leaves the edited one alone, because that is somebody's work. Restore checks every file against its SHA-256, and never brings back an altered one as if it were the original.
 
 ## 3. Sending
@@ -40,12 +40,11 @@ Written before building (1 January 2027), and brought up to date with 0.5.0 as b
 
 ## 4. Clearing out
 
-This is where data could be lost, so the rule is narrow. A device puts a file in the Drive bin only if **all** of these are true:
-1. It sent the file itself, and it is just as it was sent.
-2. The app knows what every one of its own backups and rollback copies in Drive uses. If it doesn't know, it reads that backup. If it can't, nothing is cleared.
-3. None of them uses the file, and neither does the data on the device. A backup made in the last 10 minutes counts even if Google's list doesn't show it yet.
+**The app never clears an attached file out of Drive, even one that nothing uses.** Most of the serious faults found in the three reviews of this design came from clearing too early. The cost is some room in Drive, which the Backup screen shows. The one thing it bins is an upload that arrived damaged.
 
-It goes to the bin, never straight away for good, so there are 30 days to get it back.
+Clearing can come later as a step of its own, with its own review. It would need every backup of this device to be readable, the device's own storage to be working, and the file to have been unused for a long time. Each file in Drive already carries its first checksum (`was`), so that one somebody has edited can be told apart and left alone.
+
+While a backup still waits for files, the one that names the most files is kept as well as the usual ones, because a locked file can be opened only with the key in a backup that names it.
 
 On the device, a file that nothing uses goes after 7 days, looked at only when the app opens. The rollback copy, a draft and data that couldn't be read all count as using it.
 
@@ -69,7 +68,7 @@ It holds everything, attached files too: the records on the first line, then the
 ## 8. Not in this version
 
 1. Copying files between two devices' folders inside Google, so a new phone needn't send again what it has just downloaded.
-2. Syncing attached files. That comes with syncing. `neededBy` in `fileSender.ts` takes a list of whoever uses files, so that syncing can add the other devices.
+2. Syncing attached files. That comes with syncing. Any later clearing has to count the other devices as users of a file too.
 3. **Records alone that come to more than 4 MB once compressed** go in parts too, but start again if the app closes part way. An app with that much text would be better off with files.
 
 ## 9. How fast

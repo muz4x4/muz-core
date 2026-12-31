@@ -10,12 +10,13 @@ The number is the version of the app and of the core. An app takes a new core ve
 - **Restore downloads the files before it replaces anything.** If it's cut off, trying again fetches only the rest. If some can't be had, it names them first.
 - **Backups are compressed,** in Google Drive and in files. Older backups still open. A version before 0.5.0 can't open a new one, and says to update.
 - A backup over 5 MB now goes to Google Drive.
+- **The app never deletes attached files from Google Drive,** even once their item is gone, so older backups can always bring them back. They take up room there until you delete them yourself.
 - **Test version** has a row that adds 80 MB of made-up files, to try all this on a real device.
 - The items' data format changes, so the first start makes a rollback copy.
 - **A save that never finishes no longer holds up updates and backups for ever.** After 15 seconds the app stops waiting, and says to close it fully, open it again and check the last change. A save that finishes late can't replace anything newer.
 
 - For apps:
-  - `files` in `config.ts` is `'locked'`, `'open'` or left out. `open` keeps attached files as ordinary PDFs and photos in Google Drive. It can be changed later.
+  - `files` in `config.ts` is `'locked'`, `'open'` or left out. `open` keeps attached files as ordinary PDFs and photos in Google Drive. It can be changed later, but after `open` becomes `locked` the open copies stay there until the user deletes them.
   - A record keeps what `core.files.add` gives back, and `AttachedFileBox` is a ready-made box for it. The core finds the files in records by itself.
   - A backup file holds up to 100 MB of attached files, so an app with more needs `drive`.
 

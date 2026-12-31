@@ -119,7 +119,7 @@ They are stored as in the design for big backups. A record holds only a checksum
 
 1. Each device's sync file lists the files it sent itself, with where they are in Drive and the key.
 2. **A record can arrive before its file.** It then says that the file is still on its way, and tapping it fetches that one first.
-3. **Clearing out:** a device bins only files it sent, and only when no backup of its own and no device's sync file uses them. A record deleted in the last 30 days still counts, because an edit elsewhere can bring it back. If any of those can't be read, nothing is cleared.
+3. **Clearing out** isn't built, so nothing is cleared yet ([why](big-backups.md)). When it is: a device bins only files it sent, and only when no backup of its own and no device's sync file uses them. A record deleted in the last 30 days still counts, because an edit elsewhere can bring it back. If any of those can't be read, nothing is cleared.
 
 ## 9. Still to build
 

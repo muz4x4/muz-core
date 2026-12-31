@@ -110,32 +110,36 @@ export function createSettings(database: Database): SettingsStore {
   const limitReads = createSaveLimit();
   /** The last wish for each setting that came while a save was stuck. */
   const owed = new Map<keyof Settings, () => Promise<unknown>>();
-  let late: Promise<unknown> | null = null;
+  const stuck = new Set<Promise<unknown>>();
 
   /**
    * One that is stuck can still go in later, and would then leave something old, such as a draft of what has been saved
-   * since. So what was wanted last goes in straight after it. Not the lock for backups: the user was told that a new
-   * passphrase wasn't set.
+   * since. So what was wanted last goes in straight after the last of them. Not the lock for backups: the user was told
+   * that a new passphrase wasn't set.
    */
   async function save(key: keyof Settings, work: () => Promise<unknown>): Promise<void> {
-    if (late) {
+    if (stuck.size > 0) {
       if (key !== 'backupLock') owed.set(key, work);
       throw new StuckSaveError();
     }
-    let under: Promise<unknown> = Promise.resolve();
+    let under: Promise<unknown> | null = null;
     try {
       await limit(() => (under = work()));
     } catch (error) {
-      if (error instanceof StuckSaveError) {
-        late ??= under.catch(() => undefined).then(async () => {
-          const wishes = [...owed.values()];
-          owed.clear();
-          late = null;
-          await Promise.all(wishes.map((wish) => wish().catch(() => undefined)));
-        });
-      }
+      if (error instanceof StuckSaveError && under) follow(under);
       throw error;
     }
+  }
+
+  function follow(under: Promise<unknown>): void {
+    stuck.add(under);
+    void under.catch(() => undefined).then(() => {
+      stuck.delete(under);
+      if (stuck.size > 0) return;
+      // All begun in this moment, so anything saved from now on goes in after them.
+      for (const wish of owed.values()) void wish().catch(() => undefined);
+      owed.clear();
+    });
   }
 
   return {

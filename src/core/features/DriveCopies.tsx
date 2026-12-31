@@ -74,9 +74,9 @@ function HowItWorks() {
         <li><strong>Recent ones:</strong> each device keeps up to 7. A new one replaces one that’s needed least.</li>
         <li><strong>Which go last:</strong> the newest, the biggest one of the latest day, and the last one of each day before that.</li>
         <li><strong>Extra ones, on top of the 7:</strong> the last one of each month is kept for a year. One from just before a restore is kept for a week, so you can go back.</li>
-        {config.files && <li><strong>Attached files:</strong> each one is sent once, and stays while any backup uses it. {config.files === 'open' ? 'They’re ordinary files in your Google Drive, so don’t delete them there.' : 'They’re locked, like the backup.'}</li>}
+        {config.files && <li><strong>Attached files:</strong> each one is sent once. It stays in Google Drive even after you delete its item, so older backups can bring it back. {config.files === 'open' ? 'They’re ordinary files in your Google Drive, so don’t delete them there.' : 'They’re locked, like the backup.'}</li>}
         {backups.isEncrypted && <li><strong>Why some ask for a passphrase:</strong> each one is locked, so nobody else can read it, not even Google. This device knows only the passphrase it uses now. A backup from another device, or from before you changed it, asks for the one it was locked with.</li>}
-        <li><strong>After that:</strong> it goes to the bin in your Google Drive, and Google deletes it 30 days later.</li>
+        <li><strong>After that:</strong> the backup goes to the bin in your Google Drive, and Google deletes it 30 days later.</li>
       </ol>
     </details>
   );

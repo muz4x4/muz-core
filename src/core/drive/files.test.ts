@@ -407,32 +407,12 @@ describe('clearing out', () => {
     }
   }, 60_000);
 
-  it('bins a file once no backup uses it', async () => {
+  it('never takes one that nothing uses', async () => {
     const core = await connected();
     await attach(core, 'Old', randomBytes(300));
     await wait(core);
     await core.real.edit(remove('Old'));
     for (let made = 0; made < 9; made += 1) {
-      await core.real.edit(write(`Note ${made}`));
-      await wait(core);
-    }
-    await checkAllCanBeRestored(core);
-    // The biggest of the day may be the one with the file, so go by what is left.
-    const uses = backupsThere().some(({ appProperties }) => appProperties['uses']);
-    expect(filesThere()).toHaveLength(uses ? 1 : 0);
-    expect([...google.files.values()].filter(({ trashed, appProperties }) => trashed && appProperties['role'] === 'folder')).toEqual([]);
-  }, 30_000);
-
-  it('clears nothing while it can’t tell what one of its own backups uses', async () => {
-    const core = await connected();
-    await attach(core, 'Old', randomBytes(300));
-    await wait(core);
-    // As if this device had forgotten, and the passphrase had been changed since.
-    const store = await openFileStore(app);
-    for (const id of (await store.uses.all()).keys()) await store.uses.remove(id);
-    await core.backups.setPassphrase('another made up phrase');
-    await core.real.edit(remove('Old'));
-    for (let made = 0; made < 4; made += 1) {
       await core.real.edit(write(`Note ${made}`));
       await wait(core);
     }
@@ -554,26 +534,6 @@ describe('in one short moment', () => {
       const waiting = Number(backupsThere().find((file) => file.text === text)?.appProperties['waiting'] ?? 0);
       expect(Object.keys(opened?.files ?? {}).length + waiting).toBe(wanted);
     }
-  }, 30_000);
-
-  it('a backup that isn’t in Google’s list yet still keeps its files', async () => {
-    const core = await connected();
-    await attach(core, 'Old', randomBytes(300));
-    ahead += MINUTE;
-    const fetching = google.fetch;
-    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
-      const answer = await fetching(address, options);
-      // The backup has just arrived. The list lags, and the file has been taken off meanwhile.
-      if (backupsThere().length > 0 && google.listsAfter === 0) {
-        google.listsAfter = 5 * MINUTE;
-        for (const file of filesThere()) file.createdTime = '2025-01-01T00:00:00Z';
-        await core.real.edit(remove('Old'));
-      }
-      return answer;
-    });
-    await core.drive.look();
-    expect(filesThere()).toHaveLength(1);
-    expect((await namesIn(core).catch(() => null))?.files ?? ['not listed']).toHaveLength(1);
   }, 30_000);
 
   it('a file that is attached again just as it would be dropped is kept', async () => {
@@ -755,6 +715,35 @@ describe('one thing that is wrong', () => {
     expect((await core.drive.list()).backups[0]?.waiting).toBe(hasFile ? 1 : 0);
     expect(core.drive.state.get().isBackedUp).toBe(!hasFile);
   }, 30_000);
+
+  it('such as a place for files that stays broken for days, doesn’t cost the way back to a file', async () => {
+    let core = await connected();
+    const contents = randomBytes(3 * MB);
+    const ref = await attach(core, 'Film', contents);
+    await wait(core);
+    await idle(core);
+    const nextDay = async (title: string) => {
+      ahead += DAY;
+      google.skip(DAY);
+      await signIn(core);
+      core = await start();
+      await core.real.edit(write(title));
+      await wait(core);
+      await idle(core);
+    };
+    const open = indexedDB.open.bind(indexedDB);
+    const spy = vi.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
+      if (name.endsWith('-files')) throw new DOMException('broken', 'UnknownError');
+      return open(name, version);
+    });
+    for (let day = 0; day < 9; day += 1) await nextDay(`Day ${day}`);
+    expect(core.drive.state.get().waiting).toBe(0);
+    spy.mockRestore();
+    indexedDB.deleteDatabase(`${app}-files`);
+    for (let day = 9; day < 12; day += 1) await nextDay(`Day ${day}`);
+    expect(await core.drive.bringBack(ref)).toBeNull();
+    expect(await contentsOf(core, ref)).toEqual(contents);
+  }, 60_000);
 
   it('such as a part that went missing without a word, doesn’t send empty ones for ever', async () => {
     const core = await connected('open');
