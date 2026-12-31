@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Drive } from '../services';
-import { Button, Card, Dialog, formatMoment, Message, Note, Row } from '../ui';
+import { Button, Card, Dialog, formatMoment, formatSize, Message, Note, Row } from '../ui';
 import { useCore, useStore } from './hooks';
 import { whenFree } from './router';
 
@@ -43,8 +43,8 @@ export function DriveSignIn({ drive, label = 'Sign in to Google' }: { drive: Dri
 
 /** Google Drive on the Backup screen: connecting it, how it is going, and a backup now. */
 export function DrivePanel({ drive }: { drive: Drive }) {
-  const { backups } = useCore();
-  const { isOn, email, step, problem, needsUser, isBackedUp, lastBackupAt } = useStore(drive.state);
+  const { backups, config } = useCore();
+  const { isOn, email, step, problem, needsUser, isBackedUp, lastBackupAt, space, isNearlyFull } = useStore(drive.state);
   const hasPassphrase = useStore(backups.hasPassphrase);
   const canLock = hasPassphrase || !backups.isEncrypted;
   const [isStarting, setIsStarting] = useState(false);
@@ -76,7 +76,13 @@ export function DrivePanel({ drive }: { drive: Drive }) {
         <p style={{ marginTop: 8, color: 'var(--muted)', overflowWrap: 'anywhere' }}>
           {email ? `Connected as ${email}. ` : ''}{lastBackupAt === null ? 'No backup there from this device yet.' : `Last backup from this device: ${formatMoment(lastBackupAt)}.`} {isBackedUp ? 'Everything here is in it.' : needsUser ? '' : 'It backs up by itself.'}
         </p>
+        {space && (
+          <p style={{ marginTop: 8, color: 'var(--muted)' }}>
+            {config.appName} takes up {formatSize(space.own)} there. {space.left === null || space.limit === null ? 'Your Google Drive has no limit of its own.' : `Your Google Drive has ${formatSize(space.left)} free of ${formatSize(space.limit)}.`}
+          </p>
+        )}
       </Card>
+      {isNearlyFull && <NearlyFull drive={drive} />}
       {step ? <DriveProgress drive={drive} /> : needsUser ? <DriveSignIn drive={drive} /> : (
         <>
           {problem && <Message tone="problem">{problem}</Message>}
@@ -84,6 +90,17 @@ export function DrivePanel({ drive }: { drive: Drive }) {
         </>
       )}
     </>
+  );
+}
+
+/** A full Drive stops the backups, so this comes while there is still time. */
+function NearlyFull({ drive }: { drive: Drive }) {
+  const { space } = useStore(drive.state);
+  return (
+    <Message tone="warning">
+      <strong>Your Google Drive is nearly full.</strong> It has {formatSize(space?.left ?? 0)} free. Once it’s full, backups there stop. Free some space in Google Drive, Gmail or Google Photos, which share it.
+      <Button look="link" onClick={() => void drive.hideSpaceWarning()}>Hide this for 30 days</Button>
+    </Message>
   );
 }
 

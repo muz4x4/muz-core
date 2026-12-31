@@ -58,7 +58,7 @@ export interface DriveRecord {
   contents?: { id: string; print: string }[];
   /** The backup that holds what is on this device, if one does. */
   newest: string | null;
-  /** The newest backup at the time of each restore on one day, so a wrong restore can't cost the good one. */
+  /** The newest backup at the time of each restore, the first few of each day for a week, so a wrong restore can't cost the good one. */
   beforeRestores: { id: string; at: Timestamp }[];
   /** A file being sent. If the answer is lost, it can be found by its ID and checked. */
   attempt: { id: string; sum: string; role: 'backup' | 'rollback'; /** What it holds. */ key: string; madeAt: Timestamp; held: number } | null;
@@ -69,6 +69,9 @@ export interface DriveRecord {
   /** Which rollback copy was sent last. */
   rollbackSent: string | null;
   remindAfter: Timestamp;
+  /** The room in Google Drive, and when that was. */
+  space?: { own: number; left: number | null; limit: number | null; at: Timestamp };
+  spaceRemindAfter?: Timestamp;
 }
 
 interface Settings {

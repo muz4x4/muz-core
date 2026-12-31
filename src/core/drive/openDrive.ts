@@ -3,17 +3,23 @@ import { createStore, type Drive, type DriveCopy, type DriveParts, type DriveSta
 import type { DriveRecord, RollbackCopy } from '../storage';
 import { createGoogleDrive, DriveError, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
 import { openGoogleSignIn, type SignInAnswer } from './googleSignIn';
-import { backupsToBin } from './retention';
+import { backupsToKeep } from './retention';
 import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
 
 const KEPT_ROLLBACKS = 2;
+/** In one day. */
 const KEPT_BEFORE_RESTORES = 3;
-/** After this long nobody is likely to be putting a wrong restore right, and earlier days need the places. */
+/** After this long nobody is likely to be putting a wrong restore right. */
 const KEPT_BEFORE_RESTORES_FOR = 7 * 86_400_000;
 /** A few more than Drive keeps. One that is gone from there is looked for and not found. */
 const KEPT_CONTENTS = 10;
 /** After the last change, so one backup holds a run of them. */
 const BACK_UP_AFTER = 20_000;
+/** Little room: this much, or a twentieth of all of it in a small account. */
+const NEARLY_FULL = 500 * 1024 * 1024;
+const NEARLY_FULL_PART = 0.05;
+const SPACE_EVERY = 60 * 60_000;
+const HIDE_SPACE_FOR = 30 * 86_400_000;
 const LOOK_EVERY = 5_000;
 /** After a failure for want of a connection, doubling each time up to the longest. */
 const RETRY_FIRST = 5_000;
@@ -51,6 +57,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   let wasInterrupted = record.unfinished === 'started';
   /** The pass already known to be for the right account. */
   let checkedToken: string | null = null;
+  let isFull = false;
   let failures = 0;
   let tryAfter = 0;
 
@@ -82,6 +89,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return !isUpToDate() && Math.abs(now() - (lastChange() ?? 0)) >= BACK_UP_AFTER;
   }
 
+  function isRoomShort(): boolean {
+    const { left = null, limit = null } = record.space ?? {};
+    return left !== null && limit !== null && left < Math.min(NEARLY_FULL, limit * NEARLY_FULL_PART);
+  }
+
   function look(): DriveState {
     const isOn = signIn.isOn();
     const needsUser = signIn.needsUser();
@@ -89,6 +101,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const isWaiting = !isBackedUp || isRollbackDue();
     return {
       isOn, email: signIn.email(), step, problem, needsUser, isBackedUp, lastBackupAt: record.lastBackupAt,
+      space: isOn && record.space ? { own: record.space.own, left: record.space.left, limit: record.space.limit } : null,
+      isNearlyFull: isOn && isRoomShort() && now() >= (record.spaceRemindAfter ?? 0), isFull: isOn && isFull,
       wasInterrupted: isOn && wasInterrupted, shouldRemind: needsUser && isWaiting && parts.mayBackUp() && now() >= record.remindAfter,
     };
   }
@@ -141,6 +155,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       return result as T;
     } catch (error) {
       const reason = error instanceof DriveError ? error.reason : null;
+      if (reason === 'full') isFull = true;
       if (reason === 'signed-out') await signIn.dropToken();
       tryAfter = now() + (reason === 'signed-out' ? 0 : reason === 'unreachable' ? Math.min(RETRY_FIRST * 2 ** failures, RETRY_LONGEST) : RETRY_LATER);
       failures += 1;
@@ -175,9 +190,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   /** Keeps a backup from before a restore. The first ones of a day stay, because the good one is most likely from before the first restore. */
   function protect(saved: DriveRecord, id: string | null): DriveRecord {
-    const today = saved.beforeRestores.filter(({ at }) => localDate(at) === localDate(now()));
-    if (id === null || today.some((one) => one.id === id)) return saved;
-    return { ...saved, beforeRestores: [...today, { id, at: now() }].slice(0, KEPT_BEFORE_RESTORES) };
+    // Those that are still kept stay in the list, because Restore gives the user their date.
+    const kept = saved.beforeRestores.filter(({ at }) => Math.abs(now() - at) < KEPT_BEFORE_RESTORES_FOR);
+    const today = kept.filter(({ at }) => localDate(at) === localDate(now()));
+    if (id === null || kept.some((one) => one.id === id) || today.length >= KEPT_BEFORE_RESTORES) return saved;
+    return { ...saved, beforeRestores: [...kept, { id, at: now() }] };
   }
 
   /** What a backup made now would hold. */
@@ -223,11 +240,27 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       return real.replacements.get() === replacements ? next : protect(next, made.id);
     });
     wasInterrupted = false;
+    isFull = false;
     // If it can't be noted, the light stays yellow and says so. The backup itself is safe.
     await real.confirmBackup(madeAt, held);
     say('Tidying up old backups', 0.85);
     const mine = files.filter((file) => file.role === 'backup' && file.deviceId === record.deviceId && file.id !== made.id);
-    await tidy(backupsToBin([made, ...mine], record.beforeRestores.filter(({ at }) => Math.abs(now() - at) < KEPT_BEFORE_RESTORES_FOR).map(({ id }) => id)));
+    const kept = backupsToKeep([made, ...mine], keptForRestores(), now());
+    const old = mine.filter(({ id }) => !kept.has(id));
+    await tidy(old);
+    await noteSpace([made, ...files.filter((file) => file.id !== made.id && !old.includes(file))]);
+  }
+
+  const keptForRestores = () => new Map(record.beforeRestores.map(({ id, at }) => [id, at + KEPT_BEFORE_RESTORES_FOR]));
+
+  /** Only to tell the user, so it never stops anything. `files` are this app's, from every device. */
+  async function noteSpace(files: readonly DriveFile[], isWanted = false): Promise<void> {
+    const own = files.reduce((total, { size }) => total + size, 0);
+    const known = record.space;
+    const isOld = !known || isRoomShort() || Math.abs(now() - known.at) >= SPACE_EVERY;
+    const found = isWanted || isOld ? await google.space().catch(() => null) : null;
+    const { limit, left, at } = found ? { ...found, at: now() } : known ?? { limit: null, left: null, at: 0 };
+    if (found || known) await keep({ space: { own, limit, left, at } });
   }
 
   async function sendRollback(copy: RollbackCopy): Promise<void> {
@@ -275,7 +308,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
           refusal = error;
         });
       }
-      if (isCheckDue) await checkNewest(await google.list());
+      if (isCheckDue) {
+        const files = await google.list();
+        await checkNewest(files);
+        await noteSpace(files);
+      }
       if (isBackupDue()) await sendBackup();
       if (refusal) throw refusal;
     }).catch(() => undefined);
@@ -288,10 +325,18 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return problem;
   }
 
-  const toCopy = async (file: DriveFile): Promise<DriveCopy> => ({
+  /** Each device clears out only its own, so each has a plan of its own. What another was restored from, only it knows. */
+  function planFor(files: readonly DriveFile[]) {
+    const made = files.filter(({ role }) => role === 'backup');
+    const devices = [...new Set(made.map(({ deviceId }) => deviceId))];
+    return new Map(devices.flatMap((device) => [...backupsToKeep(made.filter(({ deviceId }) => deviceId === device), device === record.deviceId ? keptForRestores() : new Map(), now())]));
+  }
+
+  const toCopy = async (file: DriveFile, plan: ReturnType<typeof planFor>): Promise<DriveCopy> => ({
     id: file.id, name: file.name, madeAt: file.createdAt, device: file.device, isFromHere: file.deviceId === record.deviceId,
     counts: readCounts(file.note && (await backups.openNote(file.note))), isSameAsHere: file.id === record.newest && isUpToDate(),
     restoredAt: record.beforeRestores.find(({ id }) => id === file.id)?.at ?? null,
+    size: file.size, keptUntil: plan.get(file.id)?.until ?? null, keptAs: plan.get(file.id)?.why ?? null,
   });
   let listed: DriveFile[] = [];
 
@@ -322,10 +367,12 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       listed = await job(async () => {
         const files = await google.list();
         await checkNewest(files);
+        await noteSpace(files, true);
         // One that was never confirmed may be damaged.
         return files.filter(({ id }) => id !== record.attempt?.id);
       });
-      const [made, rollbacks] = await Promise.all((['backup', 'rollback'] as const).map((wanted) => Promise.all(listed.filter(({ role }) => role === wanted).map(toCopy))));
+      const plan = planFor(listed);
+      const [made, rollbacks] = await Promise.all((['backup', 'rollback'] as const).map((wanted) => Promise.all(listed.filter(({ role }) => role === wanted).map((file) => toCopy(file, plan)))));
       return { backups: made ?? [], rollbacks: rollbacks ?? [] };
     },
     async read({ id }) {
@@ -335,6 +382,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     },
     async snooze() {
       await keep({ remindAfter: now() + DAY });
+      refresh();
+    },
+    async hideSpaceWarning() {
+      await keep({ spaceRemindAfter: now() + HIDE_SPACE_FOR });
       refresh();
     },
     async look() {

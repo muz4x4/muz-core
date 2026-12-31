@@ -19,8 +19,22 @@ export interface DriveState {
   lastBackupAt: Timestamp | null;
   /** A backup was cut off, and is still to be made again. */
   wasInterrupted: boolean;
+  /** Room in Google Drive, as it was when the app last looked. */
+  space: DriveSpace | null;
+  /** Little is left, and the user hasn't put that message away. */
+  isNearlyFull: boolean;
+  /** The last backup was refused for want of room. */
+  isFull: boolean;
   /** Whether to ask for a sign-in over whatever screen is open. */
   shouldRemind: boolean;
+}
+
+export interface DriveSpace {
+  /** What this app's files take up, from every device. */
+  own: number;
+  /** Null when the account has no limit of its own. */
+  left: number | null;
+  limit: number | null;
 }
 
 /** One backup or rollback copy in Drive. */
@@ -37,6 +51,12 @@ export interface DriveCopy {
   isSameAsHere: boolean;
   /** When this device was restored while this was its newest backup, so going back to it undoes that. */
   restoredAt: Timestamp | null;
+  /** In bytes. */
+  size: number;
+  /** It stays at least until then. Null when that depends on what comes after it. */
+  keptUntil: Timestamp | null;
+  /** Why it has a place: the newest, the last one of its month, or from just before a restore. */
+  keptAs: 'newest' | 'month' | 'restore' | null;
 }
 
 /** The optional part, in `src/core/drive`. Jobs resolve to the reason they weren't done, or null. */
@@ -52,6 +72,8 @@ export interface Drive {
   list(): Promise<{ backups: DriveCopy[]; rollbacks: DriveCopy[] }>;
   read(copy: DriveCopy): Promise<string>;
   snooze(): Promise<void>;
+  /** Puts the message about little room away for a while. */
+  hideSpaceWarning(): Promise<void>;
   /** Does whatever is due. It also runs by itself every few seconds. */
   look(): Promise<void>;
 }

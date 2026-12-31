@@ -64,13 +64,25 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   expect(page.url()).toMatch(/#\/backup$/);
   await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
   await expect(page.getByText('Everything here is in it.')).toBeVisible();
+  await expect(page.getByText('Muz Core takes up 1 KB there. Your Google Drive has 14.1 GB free of 15 GB.')).toBeVisible();
   await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
   expect(google.in('muz-core', 'backup')).toHaveLength(1);
   expect(google.in('muz-core', 'backup')[0]?.text).not.toContain('Hat');
 
   await page.getByRole('button', { name: /^Restore/ }).click();
   await expect(page.getByRole('heading', { name: 'From this device' })).toBeVisible();
-  await expect(page.getByText('1 item · Same as this device now')).toBeVisible();
+  await expect(page.getByText(/^1 item · 1 KB · Same as this device now/)).toBeVisible();
+
+  await backToList(page);
+  await backToList(page);
+  await addItem(page, 'Scarf', '5');
+  await light(page).click();
+  await page.getByRole('button', { name: /^Restore/ }).click();
+  await page.getByText('How backups work').click();
+  await expect(page.getByText('is kept for a year')).toBeVisible();
+  await page.getByRole('button', { name: /1 item/ }).click();
+  await expect(page.getByText('Removes', { exact: true })).toBeVisible();
+  await expect(page.getByRole('definition').filter({ hasText: /^Scarf$/ })).toBeVisible();
 
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
   await pretend(other, google);
@@ -83,6 +95,7 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   await expect(other.getByText('doesn’t open this backup')).toBeVisible();
   await other.getByLabel('Passphrase for this backup').fill(PASSPHRASE);
   await other.getByRole('button', { name: 'Unlock and check' }).click();
+  await expect(other.getByText('Kept until a newer one replaces it')).toBeVisible();
   await other.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(other.getByRole('button', { name: /^Hat/ })).toBeVisible();
   await other.context().close();
@@ -117,6 +130,11 @@ test('says what went wrong, and the screens fit at 320 points', async ({ page })
   await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
   await expect(page.getByText('Your Google Drive is full.')).toBeVisible();
   await expect(light(page)).toHaveAccessibleName('Backup: changes not backed up');
+  google.fault = null;
+  google.quota = { limit: '16106127360', usage: '16000000000' };
+  google.put({ name: 'Last month', createdTime: '2025-12-31T00:00:00Z', appProperties: { app: 'muz-core', role: 'backup', device: 'other', kind: 'iPad' }, text: 'x' });
+  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
+  await expect(page.getByText('Your Google Drive is nearly full.')).toBeVisible();
   await page.setViewportSize({ width: 320, height: 700 });
   for (const screen of ['backup', 'restore']) {
     await page.evaluate((name) => { location.hash = `#/${name}`; }, screen);
