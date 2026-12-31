@@ -142,8 +142,8 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
    */
   async function switchCutOff(): Promise<void> {
     if (reopened.wasFrom(version)) {
-      // Without its stored copy the app needs the internet to open, so make sure that it is there.
-      if ((await publishedVersion()) === null) {
+      // Without its stored copy the app needs the internet to open, so make sure that all of it is there.
+      if ((await publishedVersion()) === null || !(await isWholeOnline())) {
         isSwitching = false;
         isCutOff = false;
         return state.set({ stage: 'current' });
@@ -363,5 +363,21 @@ async function publishedVersion(): Promise<string | null> {
     return typeof version === 'string' ? version : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * True if the site gives a page and that page's script. Just after a release it can still give the page of the version
+ * before, whose script is gone. `start-help.js` asks the same, but can't share this, because it runs when the app can't.
+ */
+async function isWholeOnline(): Promise<boolean> {
+  // The stored files answer for the usual address, so this adds something they don't know.
+  const ask = (address: string, method: string) => fetch(`${address}?fresh=${Date.now()}`, { cache: 'no-store', method, signal: AbortSignal.timeout(ANSWER_WITHIN) });
+  try {
+    const page = await ask(import.meta.env.BASE_URL, 'GET');
+    const script = page.ok && /<script type="module"[^>]* src="([^"]+)"/.exec(await page.text())?.[1];
+    return Boolean(script) && (await ask(script || '', 'HEAD')).ok;
+  } catch {
+    return false;
   }
 }

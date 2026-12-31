@@ -85,8 +85,12 @@ function endIfStalled(work) {
   });
 }
 
-/** Gives the file only once all of it is here. */
+/**
+ * Gives the file only once all of it is here, and only if it is the one this version was built with. Given the checksum,
+ * the browser would hold back every piece until the end, and a file that is only slow would look like one gone quiet.
+ */
 async function fetchWhole(request, options) {
+  const wanted = request.integrity;
   const stop = new AbortController();
   let timer;
   const wait = () => {
@@ -96,11 +100,18 @@ async function fetchWhole(request, options) {
   };
   try {
     wait();
-    const response = await browserFetch(request, { ...options, signal: stop.signal });
+    const response = await browserFetch(wanted ? new Request(request, { integrity: '' }) : request, { ...options, signal: stop.signal });
     const reader = response.clone().body?.getReader();
-    while (reader && !(await reader.read()).done) wait();
+    const pieces = [];
+    for (let piece; reader && !(piece = await reader.read()).done; wait()) pieces.push(piece.value);
+    if (response.ok && wanted && (await checksum(pieces)) !== wanted) throw new Error(`${request.url} is of another version`);
     return response;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function checksum(pieces) {
+  const sum = new Uint8Array(await crypto.subtle.digest('SHA-384', await new Blob(pieces).arrayBuffer()));
+  return `sha384-${btoa(String.fromCharCode(...sum))}`;
 }

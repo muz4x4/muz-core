@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import { config } from '../../src/app/config';
@@ -14,6 +14,7 @@ export async function openSite(first: string) {
   let onlyNumber: string | null = null;
   let isSavingStuck = false;
   let wait = 0;
+  let trickle = 0;
   let isDown = false;
   let oldPage: Buffer | null = null;
   const server = createServer((request, response) => {
@@ -25,7 +26,10 @@ export async function openSite(first: string) {
     const file = join(folder, path === '/' ? 'index.html' : path);
     if (!existsSync(file)) return void response.writeHead(404).end();
     // The real limit is too long to sit through.
-    if (path.endsWith('worker-fetch.js')) return send('text/javascript', readFileSync(file, 'utf8').replace('GIVE_UP_AFTER = 90_000', 'GIVE_UP_AFTER = 3_000'));
+    if (path.endsWith('worker-fetch.js')) return send('text/javascript', readFileSync(file, 'utf8').replace('GIVE_UP_AFTER = 90_000', 'GIVE_UP_AFTER = 3_000').replace('QUIET_FOR = 15_000', 'QUIET_FOR = 4_000'));
+    // Not for the service worker, which refuses a file that isn't the version's own.
+    if (path.endsWith('start-help.js') && request.headers['sec-fetch-dest'] === 'script') return send('text/javascript', readFileSync(file, 'utf8').replace('SAY_SLOW_AFTER = 12_000', 'SAY_SLOW_AFTER = 2_000'));
+    if (trickle > 0 && /assets\/index-.*\.js$/.test(path)) return void sendSlowly(response, readFileSync(file), trickle);
     // The same build twice has to look new.
     if (path.endsWith('sw.js')) return send('text/javascript', `${readFileSync(file, 'utf8')}\n// Release ${releases}${isSavingStuck ? '\nCacheStorage.prototype.match = () => new Promise(() => undefined);' : ''}`);
     const isAsset = path.includes('assets/');
@@ -36,10 +40,12 @@ export async function openSite(first: string) {
     address: `http://localhost:${(server.address() as AddressInfo).port}${BASE}`,
     /** Every file of the app takes this long to arrive, as on a phone's connection. */
     slowDown(time: number) { wait = time; },
+    /** The app's script arrives piece by piece over this long, and never goes quiet. */
+    trickleScript(time: number) { trickle = time; },
     release(next: string) { folder = next; releases += 1; isSavingStuck = false; },
     /**
-     * Just after a release, GitHub can still hand out the page of the version before, with everything else new. It
-     * ignores what comes after `?`, which is how the service worker asks for the right one.
+     * Just after a release, GitHub can still hand out the page of the version before, with everything else new.
+     * The service worker asks for the plain address, so nothing in what it asks says which page it wants.
      */
     releaseWithOldPage(next: string) { oldPage = readFileSync(join(folder, 'index.html')); folder = next; releases += 1; },
     /**
@@ -53,4 +59,14 @@ export async function openSite(first: string) {
     publishNumberOnly(version: string) { onlyNumber = version; },
     close: () => server.close(),
   };
+}
+
+async function sendSlowly(response: ServerResponse, body: Buffer, time: number): Promise<void> {
+  const pieces = 20;
+  response.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' });
+  for (let piece = 0; piece < pieces; piece += 1) {
+    response.write(body.subarray((body.length * piece) / pieces, (body.length * (piece + 1)) / pieces));
+    await new Promise((resolve) => setTimeout(resolve, time / pieces));
+  }
+  response.end();
 }

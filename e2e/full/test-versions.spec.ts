@@ -125,6 +125,27 @@ test('a new copy of the app gets its first update by itself, however slowly it a
   }
 });
 
+test('a script that arrives slowly but steadily is waited for, on a first visit and in an update', async ({ page }) => {
+  test.setTimeout(60_000);
+  const site = await openSite(VERSIONS.first.folder);
+  try {
+    site.trickleScript(6_000);
+    await page.goto(site.address, { waitUntil: 'commit' });
+    await expect(page.getByRole('heading', { name: 'Still opening' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open again' })).toBeHidden();
+    await skipSetup(page);
+    await expect(page.getByRole('heading', { name: 'Still opening' })).toBeHidden();
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    // Longer than the time after which a file that has gone quiet is dropped.
+    site.trickleScript(8_000);
+    site.release(VERSIONS.plain.folder);
+    await comeBack(page);
+    await expect(pill(page, VERSIONS.plain.version)).toBeVisible({ timeout: 25_000 });
+  } finally {
+    site.close();
+  }
+});
+
 /** A copy whose stored page asks for a script that is gone. Older versions stored no `start-help.js` with it. */
 async function breakStoredPage(page: Page, hasHelp: boolean): Promise<void> {
   await page.evaluate(async (keepsHelp) => {
