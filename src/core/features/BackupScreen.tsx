@@ -64,10 +64,10 @@ function Offered({ pass, found, problem, lookAgain }: ReturnType<typeof useDrive
   const { kinds } = useCore();
   const now = useNow(60_000);
   if (pass !== 'ready') return <Note>Your backups in Google Drive show here once it’s connected again.</Note>;
-  if (problem) return <><Message tone="problem">{problem}</Message><Button look="raised" onClick={lookAgain}>Look again</Button></>;
-  if (!found) return <Note>Looking in Google Drive…</Note>;
+  const failed = problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={lookAgain}>Look again</Button></>;
+  if (!found) return failed || <Note>Looking in Google Drive…</Note>;
   const offered = backupsToOffer(found.backups, now);
-  if (offered.length === 0) return <Note>{found.backups.length === 0 ? 'There’s no backup to go back to yet.' : 'Your backups hold just what’s here now, so there’s nothing to go back to.'}</Note>;
+  if (offered.length === 0) return failed || <Note>{found.backups.length === 0 ? 'There’s no backup to go back to yet.' : 'Your backups hold just what’s here now, so there’s nothing to go back to.'}</Note>;
   const agoOf = ({ madeAt }: DriveCopy) => {
     const days = daysAgo(madeAt, now);
     return days > 1 ? `${days} days ago` : null;
@@ -76,7 +76,7 @@ function Offered({ pass, found, problem, lookAgain }: ReturnType<typeof useDrive
     !copy.isFromHere && (copy.device || 'Another device'), copy.counts && sayCounts(copy.counts, kinds), copy.waiting > 0 && `${plural(copy.waiting, 'file')} not sent yet`,
     copy.restoredAt !== null ? `You restored ${formatMoment(copy.restoredAt)}, after this` : agoOf(copy) ?? (copy.isFromHere && 'Before your last changes'),
   ].filter(Boolean).join(' · ');
-  return <Rows>{offered.map((copy) => <Row key={copy.id} title={capitalise(formatMoment(copy.madeAt))} detail={detailOf(copy)} onClick={() => go('restore', copy.id)} />)}</Rows>;
+  return <>{failed}<Rows>{offered.map((copy) => <Row key={copy.id} title={capitalise(formatMoment(copy.madeAt))} detail={detailOf(copy)} onClick={() => go('restore', copy.id)} />)}</Rows></>;
 }
 
 /** For an app without Google Drive, and a user who hasn't connected it. It never presses them to. */

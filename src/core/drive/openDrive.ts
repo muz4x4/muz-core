@@ -30,6 +30,7 @@ const RETRY_LATER = 5 * 60_000;
 const DAY = 86_400_000;
 /** So few attached files go before the backup, to save making it twice. */
 const FEW_FILES = 3;
+const WAIT_FOR_TURN = 10_000;
 const SHOWN_BEFORE_LEAVING = 2_000;
 /** The page never left, so the message goes too. */
 const STILL_HERE = 20_000;
@@ -58,6 +59,9 @@ export interface Outside {
   leaveFor(address: string): void;
 }
 const REAL: Outside = { now: () => Date.now(), leaveFor: (address) => location.replace(address) };
+
+/** Without what it shows, which a tap changes. */
+const screenNow = () => location.hash.split('/')[1] ?? '';
 
 export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, { now, leaveFor }: Outside = REAL): Promise<Drive> {
   const { config, kinds, settings, real, backups } = parts;
@@ -196,7 +200,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         await checkAccount();
         return work();
       };
-      const result = await ('locks' in navigator ? navigator.locks.request(`${config.repoName}-drive`, { ifAvailable: true }, run) : run(true));
+      // Another window may only be reading its list, so this waits a little for its turn.
+      let hasTurn = false;
+      const inTurn = (lock: unknown) => {
+        hasTurn = true;
+        return run(lock);
+      };
+      const result = await ('locks' in navigator
+        ? navigator.locks.request(`${config.repoName}-drive`, { signal: AbortSignal.timeout(WAIT_FOR_TURN) }, inTurn).catch((error: unknown) => (hasTurn ? Promise.reject(error) : run(null)))
+        : run(true));
       failures = 0;
       tryAfter = 0;
       return result as T;
@@ -561,7 +573,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const isCheckDue = record.newest !== null && signIn.token() !== null && Math.abs(now() - record.checkedAt) >= DAY;
     if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue || (waiting() > 0 && now() >= filesAfter)) || now() < tryAfter) return;
     if (!signIn.token()) {
-      if ((await renew(parts.mayLeave)) === 'offline') {
+      if (['offline', 'failed'].includes(await renew(parts.mayLeave))) {
         tryAfter = now() + Math.min(RETRY_FIRST * 2 ** failures, RETRY_LONGEST);
         failures += 1;
       }
@@ -624,7 +636,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   let renewing: Promise<Renewal> | null = null;
   /** One at a time, because each could leave the page. */
   function renew(mayLeave: () => boolean): Promise<Renewal> {
-    renewing ??= signIn.renewQuietly(mayLeave, warn).then((end) => {
+    renewing ??= signIn.renewQuietly(mayLeave, warn).catch(() => 'failed' as const).then((end) => {
       if (end !== 'leaving') notice = null;
       return end;
     }).finally(() => {
@@ -682,9 +694,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       if (signIn.isLeaving()) return 'leaving';
       // One that the app began by itself stops at the first touch, which may be the tap that led here.
       if (renewing && (await renewing) !== 'not-now') return drive.reconnect({ isAgain, isScreenFree });
-      const end = await renew(() => parts.mayLeaveNow(isScreenFree));
+      // The user may move on during the pop-up, and another screen has said nothing about itself.
+      const asked = screenNow();
+      const end = await renew(() => parts.mayLeaveNow(isScreenFree && screenNow() === asked));
       if (end === 'offline' && !isAgain) show('offline', OFFLINE_SHOWN_FOR);
-      return end === 'not-now' || end === 'needs-user' ? 'ask' : end;
+      return end === 'ready' || end === 'leaving' || end === 'offline' ? end : 'ask';
     },
     async disconnect() {
       const refusal = await signIn.forget().then(() => null, textOf);

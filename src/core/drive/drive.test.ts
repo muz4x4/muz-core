@@ -40,7 +40,7 @@ afterEach(() => vi.unstubAllGlobals());
 /** The real one, but with the tests' clock, and without going anywhere. */
 const plugin: DrivePlugin = {
   takeAnswer,
-  open: (parts, answer) => openDrive({ ...parts, mayLeave: () => isFree, mayLeaveNow: () => isFree }, answer as SignInAnswer | null, { now, leaveFor: (address) => void left.push(address) }),
+  open: (parts, answer) => openDrive({ ...parts, mayLeave: () => isFree, mayLeaveNow: (isScreenFree) => isFree || isScreenFree }, answer as SignInAnswer | null, { now, leaveFor: (address) => void left.push(address) }),
 };
 async function start(parts: Partial<CoreParts> = {}, name = app): Promise<Core & { drive: Drive }> {
   const core = await startCore({
@@ -225,6 +225,27 @@ describe('a pass that has run out', () => {
     expect(left).toHaveLength(1);
   });
 
+  it('waits its turn while another window reads its list', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    await core.real.edit(write('Second'));
+    let free = () => {};
+    const isFreeAgain = new Promise<void>((resolve) => { free = resolve; });
+    const request = async (_: string, { ifAvailable }: { ifAvailable?: boolean }, run: (lock: unknown) => unknown) => {
+      if (ifAvailable) return run(null);
+      await isFreeAgain;
+      return run({});
+    };
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+    const end = core.drive.backUpNow();
+    free();
+    expect(await end).toBeNull();
+    // One that never ends is said to be busy.
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: () => Promise.reject(new DOMException('Made up', 'TimeoutError')) } });
+    expect(await core.drive.backUpNow()).toContain('busy in another window');
+    Reflect.deleteProperty(navigator, 'locks');
+  });
+
   it('is in the list as soon as it is made, also while Google’s own list lags behind', async () => {
     const core = await connected();
     google.listsAfter = 60 * MINUTE;
@@ -266,6 +287,31 @@ describe('a pass that has run out', () => {
       // It wasn't a try, so the next one still goes.
       isFree = true;
       expect(await drive.reconnect()).toBe('leaving');
+    });
+
+    it('stays if the user moves on to another screen during the pop-up, but not for a tap on the same one', async () => {
+      const { drive } = await lapsed();
+      isFree = false;
+      location.hash = '#/restore';
+      const end = drive.reconnect({ isScreenFree: true });
+      await vi.waitFor(() => expect(drive.state.get().notice).toBe('expired'));
+      location.hash = '#/setup';
+      expect(await end).toBe('ask');
+      expect(left).toEqual([]);
+      location.hash = '#/restore';
+      const next = drive.reconnect({ isScreenFree: true });
+      await vi.waitFor(() => expect(drive.state.get().notice).toBe('expired'));
+      location.hash = '#/restore/one';
+      expect(await next).toBe('leaving');
+    });
+
+    it('asks the user if the device won’t note the try, or it could go round and round', async () => {
+      const { drive } = await lapsed();
+      vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new Error('Made up'); });
+      expect(await drive.reconnect()).toBe('ask');
+      expect(drive.state.get().notice).toBeNull();
+      vi.restoreAllMocks();
+      expect(left).toEqual([]);
     });
 
     it('stays where it is without a connection, and says so once', async () => {

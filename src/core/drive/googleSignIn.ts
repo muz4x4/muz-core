@@ -47,8 +47,9 @@ function readPending(repoName: string): { state?: string; hash?: string } {
   }
 }
 
-/** `not-now`: leaving would cost the user something. `needs-user`: Google wants them, or has just been asked in vain. */
-export type Renewal = 'ready' | 'leaving' | 'not-now' | 'offline' | 'needs-user';
+/** `not-now`: leaving would cost the user something. `needs-user`: Google wants them, or has just been asked in vain.
+ * `failed`: the device wouldn't note the try, so going would risk a loop. */
+export type Renewal = 'failed' | 'ready' | 'leaving' | 'not-now' | 'offline' | 'needs-user';
 
 export interface GoogleSignIn {
   /** Notices a sign-in or a disconnect in another window. */

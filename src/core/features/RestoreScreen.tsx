@@ -132,7 +132,7 @@ export function RestoreSteps({ part = 'everything', wanted = null, onTapped, onR
   );
   const said = tapped === null ? null : { id: tapped, isWorking, problem };
   const choose = (chosenCopy: DriveCopy | null, isRollback: boolean) => void fetchCopy(chosenCopy, isRollback);
-  if (isDirect && drive && problem === undefined) return <><Message tone="plain">Getting it and checking it…</Message><DriveCopies drive={drive} show="none" wanted={toOpen} isWorking={isWorking} said={said} onChoose={choose} /></>;
+  if (isDirect && drive && problem === undefined) return <DriveCopies drive={drive} show="none" wanted={toOpen} isWorking={isWorking} said={said} onChoose={choose} />;
   const hasFile = part === 'everything' || part === 'file';
   return (
     <>

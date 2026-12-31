@@ -183,8 +183,15 @@ test('has a button to reconnect on Restore when Google wants the user', async ({
   const [mine] = google.in('muz-core', 'backup');
   if (!mine) throw new Error('No backup');
   google.put({ ...mine, id: 'from-another', appProperties: { ...mine.appProperties, deviceId: 'another', device: 'iPad' } });
+  // Also after a time with no connection.
+  google.fault = 'drop';
   await page.clock.runFor(31_000);
+  await expect(page.getByRole('button', { name: 'Look again' })).toBeVisible();
+  await expect(page.getByText('This list updates by itself')).toBeHidden();
+  google.fault = null;
+  await page.clock.runFor(121_000);
   await expect(page.getByRole('heading', { name: 'From other devices' })).toBeVisible();
+  await expect(page.getByText('This list updates by itself')).toBeVisible();
 });
 
 test('says what went wrong, and the screens fit at 320 points', async ({ page }) => {
