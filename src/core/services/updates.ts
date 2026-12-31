@@ -15,6 +15,9 @@ const ANSWER_WITHIN = 10_000;
 const ASK_WITHIN = 2_000;
 /** Reopening by itself doesn't always help, so it waits this long before doing it again. */
 const REOPEN_AGAIN_AFTER = 10 * 60_000;
+/** Long enough for a slow connection, so that a page on its way isn't cut off. */
+const STILL_HERE_AFTER = 10_000;
+const MORE_TRIES = 3;
 
 /**
  * `hasReopened` means the app has already opened itself afresh to get the new version, and that didn't help.
@@ -39,6 +42,20 @@ export interface Updates {
 }
 
 /**
+ * Opens the page afresh, and tries again while this page is still here. Safari's engine once took on a new version and
+ * then never opened the page again, which left "Updating…" up for good (seen once in several hundred runs, 31 December 2026).
+ */
+export function reopenForSure(reload = () => location.reload()): void {
+  reload();
+  let triesLeft = MORE_TRIES;
+  const again = setInterval(() => {
+    reload();
+    triesLeft -= 1;
+    if (triesLeft === 0) clearInterval(again);
+  }, STILL_HERE_AFTER);
+}
+
+/**
  * Moves to a version that has already downloaded, before the app shows anything. True if the page is about to reopen.
  * Left alone when Google has just sent the user back, because its answer is in the address and works only once.
  */
@@ -51,7 +68,7 @@ export async function switchBeforeStart(): Promise<boolean> {
     setTimeout(() => resolve(false), SWITCH_WITHIN);
     waiting.postMessage({ type: 'SKIP_WAITING' });
   });
-  if (hasSwitched) location.reload();
+  if (hasSwitched) reopenForSure();
   return hasSwitched;
 }
 
@@ -69,7 +86,7 @@ export async function switchBeforeStart(): Promise<boolean> {
  * version held (seen in Chromium, 31 December 2026). `worker-fetch.js` ends one it can. For the rest only closing the
  * app fully is known to help, so the user is told that as soon as opening afresh hasn't.
  */
-export function createUpdates(repoName: string, version: string, mayReopen: () => boolean, reopen = () => location.reload()): Updates {
+export function createUpdates(repoName: string, version: string, mayReopen: () => boolean, reopen: () => void = reopenForSure): Updates {
   const reopened = reopenings(repoName);
   const state = createStore<UpdateState>({ stage: 'current' });
   let registration: ServiceWorkerRegistration | undefined;
@@ -84,7 +101,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   let isOutOfTouch = false;
 
   const quietMoment = createQuietMoment({
-    isWanted: () => !isSwitching && (state.get().stage === 'ready' || isStuck()) && !reopened.isRecent() && !(isCutOff && reopened.wasFrom(version)),
+    isWanted: () => !isSwitching && (state.get().stage === 'ready' || isStuck()) && !reopened.isRecentFrom(version) && !(isCutOff && reopened.wasFrom(version)),
     isAllowed: () => !document.hidden && mayReopen(),
     run: () => (isStuck() ? reopenStuck() : switchNow()),
   });
@@ -281,14 +298,16 @@ function canUpdate(): boolean {
 /** What this app remembers about opening itself afresh. Kept only until the app is closed. */
 function reopenings(repoName: string) {
   const [atKey, fromKey] = [`${repoName}:reopened-at`, `${repoName}:reopened-from`];
+  /** True if this version has already opened itself afresh, and is still here. */
+  const wasFrom = (version: string) => sessionStorage.getItem(fromKey) === version;
   return {
     note(version: string): void {
       sessionStorage.setItem(atKey, String(Date.now()));
       sessionStorage.setItem(fromKey, version);
     },
-    /** True if this version has already opened itself afresh, and is still here. */
-    wasFrom: (version: string) => sessionStorage.getItem(fromKey) === version,
-    isRecent: () => Date.now() - Number(sessionStorage.getItem(atKey)) < REOPEN_AGAIN_AFTER,
+    wasFrom,
+    /** An older version's try brought this one, so it worked, and must not delay the next version. */
+    isRecentFrom: (version: string) => wasFrom(version) && Date.now() - Number(sessionStorage.getItem(atKey)) < REOPEN_AGAIN_AFTER,
   };
 }
 

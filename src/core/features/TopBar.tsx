@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { backupStatus } from '../domain';
 import { Button, Dialog, IconButton, Light } from '../ui';
 import styles from './bar.module.css';
@@ -55,12 +55,21 @@ function VersionButton() {
 
 /** An answer can come at once. Held this long, "Checking…" is seen, so the tap doesn't look ignored. */
 const SHOW_FOR = 600;
+/** Longer than the app takes to give a second try at opening afresh. */
+const STUCK_AFTER = 15_000;
 
 export function UpdateDialog({ onClose }: { onClose(): void }) {
   const { version, updates, backups } = useCore();
   const update = useStore(updates.state);
   const { status } = useBackupStatus();
   const [step, setStep] = useState<'asking' | 'checking' | 'newest' | 'failed' | 'switching'>('asking');
+
+  const [isStuck, setIsStuck] = useState(false);
+  useEffect(() => {
+    if (step !== 'switching') return;
+    const timer = setTimeout(() => setIsStuck(true), STUCK_AFTER);
+    return () => clearTimeout(timer);
+  }, [step]);
 
   async function check(): Promise<void> {
     setStep('checking');
@@ -77,6 +86,7 @@ export function UpdateDialog({ onClose }: { onClose(): void }) {
     <Dialog label={isReady ? `Version ${update.version ?? ''} is ready`.replace('  ', ' ') : `Version ${version}`} mayClose>
       {isReady && status !== 'backed-up' && <p>Some changes aren’t backed up. Updating keeps your data, but a backup first is safer.</p>}
       {isReady && status === 'backed-up' && <p>The app reopens on the new version. Your data stays.</p>}
+      {isStuck && <p role="status">This is taking too long. Close the app fully, by swiping it away in the app switcher, then open it again. Your data stays.</p>}
       {update.stage === 'downloading' && <p role="status">Getting the new version…{update.isSlow && ' It’s taking a while. If it doesn’t arrive, close the app fully, by swiping it away in the app switcher, then open it again. Your data stays.'}</p>}
       {update.stage === 'current' && <p role="status">{{ asking: 'New versions arrive by themselves.', checking: 'Checking…', newest: 'This is the newest version.', failed: 'The app couldn’t check. Try again when you’re online.', switching: 'Updating…' }[step]}</p>}
       {isReady && status !== 'backed-up' && <Button onClick={backUp}>{backups.unfinished.get() ? 'Finish the backup' : 'Back up first'}</Button>}

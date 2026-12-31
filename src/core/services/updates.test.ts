@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createUpdates, switchBeforeStart } from './updates';
+import { createUpdates, reopenForSure, switchBeforeStart } from './updates';
 
 class PretendWorker extends EventTarget {
   state = 'installing';
@@ -200,6 +200,27 @@ it.each(['a stuck download', 'a stuck switch'])('does not keep reopening by itse
   expect(reopen).toHaveBeenCalledTimes(1);
   updates.reopen();
   expect(reopen).toHaveBeenCalledTimes(2);
+});
+
+it('switches to the next version without waiting, though an older version had to open the app afresh to get here', async () => {
+  const older = createUpdates('demo-app', '0.9.0', () => false, reopen);
+  await vi.advanceTimersByTimeAsync(0);
+  older.reopen();
+  await start(() => true);
+  finish(registration.begin());
+  await vi.advanceTimersByTimeAsync(6_000);
+  expect(registration.waiting?.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+});
+
+it('opens the page again if the first try never lands, and stops after a few', async () => {
+  const reload = vi.fn();
+  reopenForSure(reload);
+  await vi.advanceTimersByTimeAsync(9_000);
+  expect(reload).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(reload).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(reload).toHaveBeenCalledTimes(4);
 });
 
 it('gives up on a check that never answers', async () => {

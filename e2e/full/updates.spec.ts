@@ -20,8 +20,11 @@ async function check(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Check for a new version', exact: true }).click();
 }
 async function expectHat(page: Page): Promise<void> {
-  await page.evaluate(() => { location.hash = '#/'; });
-  await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
+  // A new version may open the page once more just now, which cuts off whatever was being asked of it.
+  await expect(async () => {
+    await page.evaluate(() => { location.hash = '#/'; });
+    await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
+  }).toPass({ timeout: 15_000 });
 }
 
 test('an update waits while a change can be undone, says so, and goes ahead when told', async ({ page }) => {
@@ -80,8 +83,8 @@ test('an update that never takes over is tried again by opening the app afresh',
     const opened = page.waitForEvent('load', { timeout: 25_000 });
     await check(page);
     await opened;
+    await expect(async () => expect(await isWaiting(page)).toBe(false)).toPass({ timeout: 15_000 });
     await expectHat(page);
-    await expect.poll(() => isWaiting(page)).toBe(false);
   } finally {
     site.close();
   }
