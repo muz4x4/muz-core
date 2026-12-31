@@ -2,6 +2,11 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.4.4
+- **The top of the app should no longer look blurred on an iPad or iPhone.** iOS adds that blur itself, and the app now gives it what it needs to leave it out. This can't be tested without a real device.
+- A copy added to the Home Screen before this version may stay blurred until it is removed and added again. **Removing it deletes its data, so make a backup and check it first.**
+- For apps: take the two changes in `index.html`, the `default` status bar and the `top-edge` line. Never ask a user to remove an app that holds real data only for this.
+
 ## 0.4.3
 - **A locked backup from another device now opens when you tap it.** It did ask for its passphrase before, but at the top of the screen, out of sight above the list, so the tap seemed to do nothing. The question now takes the place of the list. It says which backup it’s for, and why it needs a passphrase. How backups work explains that too.
 - **The backup you tap says what is happening to it,** or what went wrong, in its own row.
