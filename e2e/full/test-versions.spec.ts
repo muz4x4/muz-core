@@ -124,3 +124,95 @@ test('a new copy of the app gets its first update by itself, however slowly it a
     site.close();
   }
 });
+
+/** A copy whose stored page asks for a script that is gone. Older versions stored no `start-help.js` with it. */
+async function breakStoredPage(page: Page, hasHelp: boolean): Promise<void> {
+  await page.evaluate(async (keepsHelp) => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        if (!new URL(request.url).pathname.endsWith('/index.html')) continue;
+        const words = (await (await cache.match(request))?.text() ?? '').replace(/assets\/index-[^"]*\.js/, 'assets/index-gone.js');
+        await cache.put(request, new Response(keepsHelp ? words : words.replace(/<script src="[^"]*start-help.js"><\/script>/, ''), { headers: { 'Content-Type': 'text/html' } }));
+      }
+    }
+  }, hasHelp);
+}
+const isBlank = (page: Page) => page.evaluate(() => document.getElementById('root')?.childElementCount === 0);
+
+test.describe('when the page and the files of a version don’t match', () => {
+  test.setTimeout(60_000);
+  let site: Awaited<ReturnType<typeof openSite>>;
+  test.beforeEach(async ({ page }) => {
+    site = await openSite(VERSIONS.first.folder);
+    await page.goto(site.address);
+    await skipSetup(page);
+    await addItem(page, 'Hat', '10');
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await page.reload();
+    await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
+  });
+  test.afterEach(() => site.close());
+
+  test('the page of an older version is refused, and the update arrives once the right one does', async ({ page }) => {
+    site.releaseWithOldPage(VERSIONS.plain.folder);
+    await comeBack(page);
+    await page.waitForTimeout(4_000);
+    await page.reload();
+    await expect(pill(page, VERSIONS.first.version)).toBeVisible();
+    site.pageArrives();
+    await comeBack(page);
+    await expect(pill(page, VERSIONS.plain.version)).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
+  });
+
+  for (const isLeftOpen of [false, true]) {
+    test(`a copy that opens blank is repaired by the next version, ${isLeftOpen ? 'also if it was left open and blank meanwhile' : 'without a touch'}, and saved data stays`, async ({ page, context }) => {
+      await breakStoredPage(page, false);
+      await page.reload();
+      await page.waitForTimeout(1_000);
+      expect(await isBlank(page)).toBe(true);
+      site.release(VERSIONS.plain.folder);
+      if (isLeftOpen) {
+        await page.reload();
+        await page.waitForTimeout(5_000);
+      }
+      await page.close();
+      const reopened = await context.newPage();
+      await reopened.goto(site.address);
+      await expect(pill(reopened, VERSIONS.plain.version)).toBeVisible({ timeout: 25_000 });
+      await expect(reopened.getByRole('button', { name: /^Hat/ })).toBeVisible();
+    });
+  }
+
+  test('a copy that can’t start repairs itself at once, and saved data stays', async ({ page }) => {
+    await breakStoredPage(page, true);
+    await page.reload();
+    await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('a copy that can’t start or be fetched says so, and opens again when asked', async ({ page }) => {
+    await breakStoredPage(page, true);
+    site.goDown();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'The app didn’t open' })).toBeVisible({ timeout: 15_000 });
+    const again = page.getByRole('button', { name: 'Open again' });
+    await again.click();
+    await expect(page.getByText('can’t be fetched just now')).toBeVisible();
+    site.comeBackUp();
+    await again.click();
+    await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('a copy that can’t start keeps its files while the address still has the old page', async ({ page }) => {
+    await breakStoredPage(page, true);
+    site.releaseWithOldPage(VERSIONS.plain.folder);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'The app didn’t open' })).toBeVisible({ timeout: 15_000 });
+    expect(await page.evaluate(async () => (await caches.keys()).length)).toBeGreaterThan(0);
+    site.pageArrives();
+    await page.getByRole('button', { name: 'Open again' }).click();
+    await expect(pill(page, VERSIONS.plain.version)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
+  });
+});

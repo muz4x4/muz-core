@@ -1,5 +1,7 @@
 import react from '@vitejs/plugin-react';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -50,6 +52,21 @@ function releaseFiles(): Plugin {
   };
 }
 
+let outDir = 'dist';
+const rememberOutDir = (): Plugin => ({ name: 'remember-out-dir', configResolved(found) { outDir = found.build.outDir; } });
+
+/**
+ * Says what each stored file must add up to, so the browser refuses any other. Just after a release GitHub can still
+ * hand out the page of the version before. Stored with the new files, that page asks for a script that is gone, and
+ * the app opens blank from then on (an iPhone, 31 December 2026).
+ */
+const withChecksums = (entries: { url: string; revision: string | null; size: number }[]) => ({
+  manifest: entries.map((entry) => {
+    const file = resolve(root, outDir, entry.url);
+    return existsSync(file) ? { ...entry, integrity: `sha384-${createHash('sha384').update(readFileSync(file)).digest('base64')}` } : entry;
+  }),
+});
+
 export default defineConfig({
   base: `/${config.repoName}/`,
   define: { __APP_VERSION__: JSON.stringify(version), __BUILD_EXTRA__: JSON.stringify(extra) },
@@ -58,6 +75,7 @@ export default defineConfig({
     page(),
     securityPolicy(),
     releaseFiles(),
+    rememberOutDir(),
     VitePWA({
       // src/core/services/updates.ts registers the worker and decides when to switch versions.
       injectRegister: false,
@@ -80,6 +98,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'licences.txt'],
         globIgnores: ['worker-fetch.js'],
         importScripts: ['worker-fetch.js'],
+        manifestTransforms: [withChecksums],
         cleanupOutdatedCaches: true,
         // All of Muz's apps share one address, so keep this app's cache apart.
         cacheId: config.repoName,
