@@ -195,3 +195,8 @@ Muz, 31 December 2026:
 4. Existing apps move only when Muz asks, one at a time.
 5. **How often to check for other devices' changes is a setting, 30 seconds unless changed** (Muz, 31 December 2026). Muz Core shows it, and a new app may offer it as an option. The choices suggested are 10 seconds, 30 seconds, 5 minutes and 1 hour. It never delays the user's own changes, which go about a second after they are made. The app also checks when it opens or comes back, and has **Sync now**.
 6. **Never use `navigator.onLine` to decide whether to sync or update.** It can wrongly say offline, and then nothing is tried. Spend Analyser's sync had this fault, and Portfolio's `driveSync.ts` has the same check, so don't copy it. Try, and treat no answer as offline. After reconnecting, a first try that fails is tried again soon, not a minute later. Stage one doesn't use it anywhere.
+7. **Start the reconnecting code from Spend Analyser 0.19.1 and 0.19.2,** not from Portfolio:
+   - **Try again soon** (`js/sync.js`): after a failed sync it tries at 5 seconds, then doubles the wait up to 60. The sign stays offline until a sync gets through.
+   - **A sign-in renewal counts as a try only once Google can be reached** (`js/drive.js`, `renew`). Counting one made with no connection blocked the rest for 10 minutes.
+   - **An app with a lock screen renews Google's sign-in before that screen shows,** when it has under 30 minutes left (`lockedRenewal`). Unlocking quickly could otherwise cut the renewal off. What can be read while locked is only two times, never the sign-in or an email address.
+   - Its automatic Drive backup still asks `navigator.onLine` first, so leave that check out (rule 6).
