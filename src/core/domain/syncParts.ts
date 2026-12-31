@@ -1,5 +1,5 @@
 import { isRecord } from './savedData';
-import type { RecordKind, SavedRecord } from './types';
+import type { JoiningRules, RecordKind, SavedRecord } from './types';
 
 /**
  * The parts of a record that are joined one by one. Most fields are one part each. A list with the rule `each` is one
@@ -11,14 +11,14 @@ const BETWEEN = '\t';
 
 export type Parts = Map<string, unknown>;
 
-const isNames = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === 'string');
+export const isNames = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === 'string');
 
 export const partOf = (field: string, name: string | null): string => (name === null ? field : `${field}${BETWEEN}${name}`);
 export const fieldOf = (part: string): string => part.split(BETWEEN, 1)[0] ?? part;
 /** Null for a whole field. */
 export const nameIn = (part: string): string | null => (part.includes(BETWEEN) ? part.slice(part.indexOf(BETWEEN) + 1) : null);
 
-export function takeApart(record: SavedRecord, kind: RecordKind | undefined): Parts {
+export function takeApart(record: SavedRecord, kind: JoiningRules | undefined): Parts {
   const parts: Parts = new Map();
   for (const [field, value] of Object.entries(record)) {
     if (value === undefined) continue;
@@ -51,7 +51,7 @@ export function putTogether(parts: Iterable<readonly [string, unknown]>): SavedR
 }
 
 /** Every field that changes with this one, itself included. */
-export const fieldsWith = (kind: RecordKind | undefined, field: string): readonly string[] => kind?.together?.find((set) => set.includes(field)) ?? [field];
+export const fieldsWith = (kind: JoiningRules | undefined, field: string): readonly string[] => kind?.together?.find((set) => set.includes(field)) ?? [field];
 
 /** What is wrong with a kind's joining rules, or null. `fields` are the ones its records have. */
 export function joiningProblem({ many, joining = {}, together = [] }: RecordKind, fields: readonly string[]): string | null {

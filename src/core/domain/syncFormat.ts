@@ -1,7 +1,7 @@
 import { changeFormat, formatOf, isRecord, NewerVersionError, readSavedData, UnreadableDataError } from './savedData';
-import { beginningWith, inOrder, isHere, isSameChange, recordFrom, shown, versionsOf, type SharedCopy, type SyncedRecord, type SyncedRecords, type SyncState, type Version } from './sync';
+import { beginningWith, inPartOrder, isHere, isSameChange, recordFrom, shown, versionsOf, type SharedCopy, type SyncedRecord, type SyncedRecords, type SyncState, type Version } from './sync';
 import { fieldOf, fieldsWith, nameIn, partOf, plainText, takeApart, type Parts } from './syncParts';
-import type { FormatChange, RecordKind, RecordKinds, SavedRecord } from './types';
+import type { JoiningRule, RecordKind, RecordKinds, SavedRecord } from './types';
 
 /** Goes up if the core changes how copies are written. An older version then asks to be updated, instead of misreading one. */
 export const SYNC_FORMAT = 1;
@@ -18,7 +18,9 @@ export interface CopyFile {
 const rulesOf = ({ joining = {}, together = [] }: RecordKind): string => plainText([joining, together.map((set) => [...set].sort()).sort()]);
 
 export function writeCopy({ seen, devices, records, replaced }: SyncState, formats: Record<string, number>, kinds: RecordKinds): CopyFile {
-  return { syncFormat: SYNC_FORMAT, rules: Object.fromEntries(Object.entries(kinds).map(([name, kind]) => [name, rulesOf(kind)])), formats, copy: { seen, devices, records, replaced } };
+  // A kind with nothing in it yet is there too, or the others would take the file for a damaged one.
+  const nothing = Object.fromEntries(Object.keys(formats).map((name) => [name, {}]));
+  return { syncFormat: SYNC_FORMAT, rules: Object.fromEntries(Object.entries(kinds).map(([name, kind]) => [name, rulesOf(kind)])), formats, copy: { seen, devices, records: { ...nothing, ...records }, replaced } };
 }
 
 /** Another device's copy, brought to the newest format. Throws `NewerVersionError` if this version can't join it safely. */
@@ -50,8 +52,9 @@ export async function changeCopyFormat<T extends SharedCopy>(copy: T, formats: R
       records[name] = saved;
       continue;
     }
-    const bring = async (record: SavedRecord): Promise<SavedRecord> =>
-      (await changeFormat({ formats: { [name]: format }, records: { [name]: { one: record } } }, { [name]: kind })).records[name]?.['one'] ?? {};
+    const bringAs = async (as: RecordKind, record: SavedRecord): Promise<SavedRecord> =>
+      (await changeFormat({ formats: { [name]: format }, records: { [name]: { one: record } } }, { [name]: as })).records[name]?.['one'] ?? {};
+    const bring: Bring = { real: (record) => bringAs(kind, record), madeUp: (record) => bringAs({ ...kind, problem: () => null }, record) };
     const names = namesSince(kind, format);
     replaced = replaced.map((note) => (note.kind === name && note.field !== null ? { ...note, field: names.after(note.field)[0] ?? note.field } : note));
     const changed: [string, SyncedRecord][] = [];
@@ -71,32 +74,57 @@ export async function changeCopyFormat<T extends SharedCopy>(copy: T, formats: R
 
 /** Where each field of the newest format was in an older one. */
 interface Names {
-  /** Null for a field that is new, even if an older one had its name. */
+  /** Null for a field that is new, even if an older one had its name. One added to a set comes from a field of that set. */
   before(field: string): string | null;
-  /** More than one if a step split it. */
+  /** More than one if a step split it, or added a field to its set. The field itself comes first. */
   after(field: string): string[];
 }
 
+/** The old field that one comes from, and whether that is only because it was added to that field's set. */
+type Origin = { from: string; isAdded: boolean } | null;
+
 function namesSince(kind: RecordKind, format: number): Names {
-  let names = new Map<string, string | null>();
-  for (const { renamed = {} } of kind.changes.slice(format - 1)) {
-    const next = new Map(names);
-    for (const old of Object.values(renamed)) next.set(old, null);
-    for (const [field, old] of Object.entries(renamed)) next.set(field, names.has(old) ? names.get(old) ?? null : old);
-    names = next;
+  let names = new Map<string, Origin>();
+  const steps = kind.changes.slice(format - 1);
+  for (const [place, { renamed = {}, dropped = [], joinedBy }] of steps.entries()) {
+    const was = names;
+    const originOf = (field: string): Origin => (was.has(field) ? was.get(field) ?? null : { from: field, isAdded: false });
+    names = new Map(was);
+    for (const old of [...Object.values(renamed), ...dropped]) names.set(old, null);
+    for (const [field, old] of Object.entries(renamed)) names.set(field, originOf(old));
+
+    const next = steps[place + 1]?.joinedBy ?? kind;
+    if (!joinedBy || joinedBy === 'nothing' || next === 'nothing') continue;
+    const isNew = (field: string) => !Object.hasOwn(renamed, field) && (!Object.hasOwn(joinedBy.joining ?? {}, field) || dropped.includes(field));
+    for (const field of Object.keys(next.joining ?? {}).filter(isNew)) {
+      // A change to a set is a change to all of it, so what was added has every change made to the set before that.
+      const partner = fieldsWith(next, field).filter((other) => !isNew(other)).map((other) => originOf(renamed[other] ?? other)).find((origin) => origin !== null);
+      names.set(field, partner ? { from: partner.from, isAdded: true } : null);
+    }
   }
   return {
-    before: (field) => (names.has(field) ? names.get(field) ?? null : field),
-    after: (old) => [...[...names].filter(([, from]) => from === old).map(([field]) => field), ...(names.has(old) ? [] : [old])],
+    before: (field) => (names.has(field) ? names.get(field)?.from ?? null : field),
+    after: (old) => {
+      const found = [...names].filter(([, origin]) => origin?.from === old).sort(([, a], [, b]) => Number(a?.isAdded) - Number(b?.isAdded)).map(([field]) => field);
+      return names.has(old) ? found : [old, ...found];
+    },
   };
 }
 
-async function changeRecord(record: SyncedRecord, kind: RecordKind, names: Names, bring: (record: SavedRecord) => Promise<SavedRecord>): Promise<SyncedRecord> {
+interface Bring {
+  /** Must come out as one the app can use. */
+  real(record: SavedRecord): Promise<SavedRecord>;
+  /** One put together to see what a step makes of a value, which nobody has to be able to use. */
+  madeUp(record: SavedRecord): Promise<SavedRecord>;
+}
+
+async function changeRecord(record: SyncedRecord, kind: RecordKind, names: Names, bring: Bring): Promise<SyncedRecord> {
   const before = recordFrom(record);
-  const values = takeApart(await bring(before), kind);
-  const oldVersions = (field: string, name: string | null): Version[] | undefined => {
+  const values = takeApart(await bring.real(before), kind);
+  const ruleOf = (field: string): JoiningRule | undefined => kind.joining?.[field];
+  const oldVersions = (field: string): Version[] | undefined => {
     const old = names.before(field);
-    return old === null ? undefined : versionsOf(record, partOf(old, name));
+    return old === null ? undefined : versionsOf(record, old);
   };
 
   /** The record as it would be with one change in use, and everything that belongs with it, so an amount is never read with another's currency. */
@@ -105,53 +133,58 @@ async function changeRecord(record: SyncedRecord, kind: RecordKind, names: Names
     const set = fieldsWith(kind, field).flatMap((one) => names.before(one) ?? []);
     const together = Object.keys(record.parts).filter((part) => nameIn(part) === null && (set.includes(part) || record.parts[part]?.some((version) => isSameChange(version, change))));
     const key = plainText([set, change]);
-    const known = made.get(key) ?? bring({ ...before, ...Object.fromEntries(together.map((old) => {
+    const known = made.get(key) ?? bring.madeUp({ ...before, ...Object.fromEntries(together.map((old) => {
       const versions = versionsOf(record, old) ?? [];
       return [old, (versions.find((version) => version === change) ?? versions.find((version) => isSameChange(version, change)) ?? versions[0])?.[3]];
     })) }).then((other) => takeApart(other, kind));
     made.set(key, known);
     return known;
   }
-  const read = async (part: string, versions: readonly Version[]): Promise<Version[]> => {
+  const withValue = ([by, count, at]: Version, value: unknown): Version => (value === undefined ? [by, count, at] : [by, count, at, value]);
+  const read = async (field: string, versions: readonly Version[]): Promise<Version[]> => {
     const changed: Version[] = [];
-    for (const [place, version] of versions.entries()) {
-      const value = (place === 0 ? values : await withChange(fieldOf(part), version)).get(part);
-      changed.push(value === undefined ? [version[0], version[1], version[2]] : [version[0], version[1], version[2], value]);
-    }
+    for (const [place, version] of versions.entries()) changed.push(withValue(version, (place === 0 ? values : await withChange(field, version)).get(field)));
     return changed;
   };
 
-  const isList = (field: string): boolean => kind.joining?.[field] === 'each';
-  // What was taken away, or left out by a step, stays that way. Without a word on it, another device's copy would bring back an older value.
-  const known = Object.keys(record.parts).flatMap((part) => names.after(fieldOf(part))
-    .filter((field) => (nameIn(part) === null ? Object.hasOwn(kind.joining ?? {}, field) : isList(field))).map((field) => partOf(field, nameIn(part))));
   const parts: Record<string, Version[]> = {};
-  for (const part of new Set([...values.keys(), ...known])) {
-    const [field, name] = [fieldOf(part), nameIn(part)];
-    const own = oldVersions(field, name);
+  // What was taken away, or left out by a step, stays that way. Without a word on it, another device's copy would bring back an older value.
+  const known = Object.keys(record.parts).filter((part) => nameIn(part) === null).flatMap((old) => names.after(old)).filter((field) => ruleOf(field) !== undefined);
+  // A set is written whole, also the fields that this record hasn't got, so none is ever filled in from another change.
+  const fields = [...[...values.keys()].map(fieldOf), ...known].flatMap((field) => [field, ...fieldsWith(kind, field)]);
+  for (const field of new Set(fields)) {
+    const own = oldVersions(field);
     const inList = Object.entries(record.parts).filter(([old]) => nameIn(old) !== null && fieldOf(old) === names.before(field));
-    if (own) {
-      // A list that is joined as one from now on is as new as the latest change to any name in it.
-      parts[part] = await read(part, name === null && !isList(field) && inList.length > 0 ? inOrder([...own, ...inList.flatMap(([, versions]) => versions)]).slice(0, 1) : own);
-    } else if (name !== null) {
-      // In place of a name that the step took out, or from a list that used to be joined as one.
-      const [source] = inList.length > 0 ? inOrder(inList.filter(([old, versions]) => shown(versions) === true && !values.has(partOf(field, nameIn(old)))).flatMap(([, versions]) => versions)) : oldVersions(field, null) ?? [];
-      parts[part] = source ? await read(part, [source]) : [beginningWith(values.get(part))];
-    } else {
-      // New, so nobody has changed it yet, unless it joins a set that somebody has.
-      const sibling = fieldsWith(kind, field).map((other) => oldVersions(other, null)).find((versions) => versions !== undefined);
-      parts[part] = sibling ? await read(part, sibling) : [beginningWith(values.get(part))];
-    }
+    if (ruleOf(field) === 'each') Object.assign(parts, await changeNames(field, inList));
+    // One that is new, but joins a set that somebody has changed, belongs to that change.
+    const versions = own ?? fieldsWith(kind, field).map(oldVersions).find((others) => others !== undefined);
+    parts[field] = versions ? await read(field, versions) : [beginningWith(values.get(field))];
   }
   return { here: record.here, parts };
-}
 
-/** For an app's tests: a step that drops one field and adds another has to say whether that was a new name. `renamed: {}` says no. */
-export async function renamingProblem({ what, change, renamed }: FormatChange, sample: SavedRecord): Promise<string | null> {
-  const after = await change(structuredClone(sample));
-  const isGone = Object.keys(sample).some((field) => !Object.hasOwn(after, field));
-  const isNew = Object.keys(after).some((field) => !Object.hasOwn(sample, field));
-  return isGone && isNew && !renamed ? `“${what}” drops a field and adds one, so it must say in \`renamed\` which is which.` : null;
+  /** Each name on its own, because a step can change names, and make one of two. */
+  async function changeNames(field: string, inList: readonly [string, Version[]][]): Promise<Record<string, Version[]>> {
+    const sources = new Map<string, Version[][]>();
+    const gone: [string, Version[]][] = [];
+    for (const [old, versions] of inList) {
+      const alone = takeApart(await bring.madeUp({ ...before, [fieldOf(old)]: [nameIn(old)] }), kind);
+      const becomes = [...alone.keys()].filter((part) => nameIn(part) !== null && fieldOf(part) === field);
+      for (const part of becomes) sources.set(part, [...(sources.get(part) ?? []), versions]);
+      if (becomes.length === 0) gone.push([partOf(field, nameIn(old)), versions]);
+    }
+    // One that the step takes out stays known as gone, unless another now has its name.
+    for (const [part, versions] of gone) if (!sources.has(part)) sources.set(part, [versions]);
+    const now = [...values.keys()].filter((part) => nameIn(part) !== null && fieldOf(part) === field);
+    return Object.fromEntries([...new Set([...now, ...sources.keys()])].map((part) => {
+      const from = sources.get(part) ?? [];
+      const isIn = values.has(part);
+      if (from.length === 1 && from[0] && (shown(from[0]) === true) === isIn) return [part, from[0]];
+      const all = from.flat().filter(([, , , value]) => !isIn || value === true);
+      const versions = all.length > 0 ? all : [beginningWith(undefined)];
+      const read = versions.map((version) => withValue(version, isIn ? true : undefined));
+      return [part, inPartOrder(part, read.filter((version, place) => read.findIndex((other) => isSameChange(version, other)) === place))];
+    }));
+  }
 }
 
 /**

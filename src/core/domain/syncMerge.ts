@@ -1,6 +1,6 @@
-import { inOrder, isHere, isSameChange, versionsOf, type ReplacedValue, type SharedCopy, type SyncedRecord, type SyncedRecords, type SyncState, type Version } from './sync';
-import { compare, fieldOf, nameIn, plainText } from './syncParts';
-import type { RecordKinds, Timestamp } from './types';
+import { beginningWith, inOrder, inPartOrder, isFromStart, isHere, isSameChange, versionsOf, type ReplacedValue, type SharedCopy, type SyncedRecord, type SyncedRecords, type SyncState, type Version } from './sync';
+import { compare, fieldOf, fieldsWith, nameIn, plainText } from './syncParts';
+import type { RecordKind, RecordKinds, Timestamp } from './types';
 
 /**
  * How copies of the data from several devices are joined. Every device that has read the same copies, in any order and
@@ -22,7 +22,7 @@ export function mergeCopy(mine: SyncState, theirs: SharedCopy, kinds: RecordKind
     const next = { ...known };
     for (const [id, other] of Object.entries(saved)) {
       const record = Object.hasOwn(known, id) ? known[id] : undefined;
-      const merged = record ? mergeRecord(mine, theirs, record, other, (part) => kinds[kind]?.joining?.[part] === 'ask') : { record: other, lost: [] as Lost };
+      const merged = record ? mergeRecord(mine, theirs, record, other, kinds[kind]) : { record: other, lost: [] as Lost };
       if (merged.record === record) continue;
       next[id] = merged.record;
       isChanged = true;
@@ -40,11 +40,11 @@ export function mergeCopy(mine: SyncState, theirs: SharedCopy, kinds: RecordKind
 }
 
 /** Each lost change once, and the newest first. */
-function joinNotes(notes: readonly ReplacedValue[]): ReplacedValue[] {
+export function joinNotes(notes: readonly ReplacedValue[]): ReplacedValue[] {
   const byChange = new Map<string, ReplacedValue>();
   const order = (one: ReplacedValue, other: ReplacedValue) => other.at - one.at || compare(plainText(one), plainText(other));
   for (const note of notes) {
-    const key = plainText([note.kind, note.id, note.field, note.change]);
+    const key = plainText([note.kind, note.id, note.field, note.change, note.lost]);
     const known = byChange.get(key);
     if (!known || order(known, note) > 0) byChange.set(key, note);
   }
@@ -54,31 +54,53 @@ function joinNotes(notes: readonly ReplacedValue[]): ReplacedValue[] {
 type Lost = Pick<ReplacedValue, 'field' | 'lost' | 'change'>[];
 const nameOf = ([by, count]: Version): string => `${by} ${count}`;
 
-function mergeRecord(mine: SharedCopy, theirs: SharedCopy, a: SyncedRecord, b: SyncedRecord, isAsked: (part: string) => boolean): { record: SyncedRecord; lost: Lost } {
+function mergeRecord(mine: SharedCopy, theirs: SharedCopy, a: SyncedRecord, b: SyncedRecord, kind: RecordKind | undefined): { record: SyncedRecord; lost: Lost } {
   if (plainText(a) === plainText(b)) return { record: a, lost: [] };
   const lost: Lost = [];
-  const parts = { ...a.parts };
-  // One deleted long ago can have lost its contents to a format change, which says nothing about its lists.
-  const areWhole = [a, b].every((side) => Object.keys(side.parts).length > 0);
-  for (const [part, versions] of Object.entries(b.parts)) {
-    const old = versionsOf(a, part);
-    if (!old) {
-      // A name that this device's list no longer had when its format changed, though it had seen it put in.
-      if (nameIn(part) === null || !areWhole || !versions.every((version) => hasSeen(mine, version))) parts[part] = versions;
-    }
-    else if (isAsked(part)) parts[part] = keepUnseen(mine, theirs, old, versions);
-    else {
-      parts[part] = inOrder([...old, ...versions]).slice(0, 1);
-      lost.push(...lostFrom(mine, theirs, part, old[0], versions[0], parts[part][0]));
+  const parts: Record<string, Version[]> = {};
+  for (const part of Object.keys({ ...a.parts, ...b.parts })) {
+    if (Object.hasOwn(parts, part)) continue;
+    const [ours, other] = [versionsOf(a, part), versionsOf(b, part)];
+    if (nameIn(part) !== null) {
+      const kept = keepUnseen(mine, theirs, ours ?? [], other ?? []);
+      // One side's list can lack a name that it had seen put in, if the list was joined as one before its format changed.
+      if (ours && other) parts[part] = inPartOrder(part, atLeastOne(kept, [...ours, ...other]));
+      else if (!knowsNames(ours ? b : a, part)) parts[part] = ours ?? other ?? [];
+      else if (kept.length > 0) parts[part] = inPartOrder(part, kept);
+    } else if (kind?.joining?.[part] === 'ask') {
+      parts[part] = ours && other ? inOrder(atLeastOne(keepUnseen(mine, theirs, ours, other), [...ours, ...other])) : ours ?? other ?? [];
+    } else {
+      const set = fieldsWith(kind, part).filter((field) => versionsOf(a, field) || versionsOf(b, field));
+      const winner = laterSet(set, a, b);
+      for (const field of set) parts[field] = [versionsOf(winner, field)?.[0] ?? beginningWith(undefined)];
+      lost.push(...lostFrom(mine, theirs, set, a, b, winner));
     }
   }
-  for (const [part, versions] of Object.entries(a.parts)) {
-    if (nameIn(part) !== null && areWhole && !versionsOf(b, part) && versions.every((version) => hasSeen(theirs, version))) Reflect.deleteProperty(parts, part);
-  }
-  const record = { here: keepUnseen(mine, theirs, a.here, b.here), parts };
+  const record = { here: inOrder(atLeastOne(keepUnseen(mine, theirs, a.here, b.here), [...a.here, ...b.here])), parts };
   const deletion = record.here.find(([, , , value]) => value === false);
   const cameBack = deletion && isHere(record) && !(isHere(a) && isHere(b));
   return plainText(record) === plainText(a) ? { record: a, lost: [] } : { record, lost: cameBack ? [...lost, { field: null, lost: null, change: nameOf(deletion) }] : lost };
+}
+
+/**
+ * The side whose set of fields is in use, always whole. Its fields can come from different changes, if they weren't a set
+ * before the format changed. So the latest change of each side is compared first, then the next, on every device alike.
+ */
+function laterSet(set: readonly string[], a: SyncedRecord, b: SyncedRecord): SyncedRecord {
+  const latest = (side: SyncedRecord) => inOrder(set.map((field) => versionsOf(side, field)?.[0] ?? beginningWith(undefined)));
+  const [ours, other] = [latest(a), latest(b)];
+  for (const [place, version] of ours.entries()) {
+    const against = other[place];
+    if (against && !isSameChange(version, against)) return inOrder([version, against])[0] === version ? a : b;
+  }
+  const values = (side: SyncedRecord) => plainText(set.map((field) => versionsOf(side, field)?.[0] ?? null));
+  return compare(values(a), values(b)) >= 0 ? a : b;
+}
+
+/** Whether a record that hasn't got a name in a list says anything by that. */
+function knowsNames(record: SyncedRecord, part: string): boolean {
+  const list = versionsOf(record, fieldOf(part))?.[0];
+  return list !== undefined && !isFromStart(list);
 }
 
 /**
@@ -90,13 +112,20 @@ function keepUnseen(mine: SharedCopy, theirs: SharedCopy, a: readonly Version[],
   const kept = a.filter((version) => isIn(b, version) || !hasSeen(theirs, version));
   // One change can read differently on two devices, after each changed its format by itself. Then both readings stay.
   kept.push(...b.filter((version) => (isIn(a, version) ? !a.some((one) => plainText(one) === plainText(version)) : !hasSeen(mine, version))));
-  // Never nothing, though it takes a device whose saved data went back in time to get here.
-  return inOrder(kept.length > 0 ? kept : inOrder([...a, ...b]).slice(0, 1));
+  return kept;
 }
+/** Never nothing, though it takes a device whose saved data went back in time to get here. */
+const atLeastOne = (kept: Version[], all: readonly Version[]): Version[] => (kept.length > 0 ? kept : inOrder(all).slice(0, 1));
 
-/** Worth a note only if neither device had seen the other's change, and they differ. */
-function lostFrom(mine: SharedCopy, theirs: SharedCopy, part: string, ours: Version | undefined, other: Version | undefined, winner: Version | undefined): Lost {
-  if (!ours || !other || hasSeen(theirs, ours) || hasSeen(mine, other) || plainText(ours[3]) === plainText(other[3])) return [];
-  const loser = winner && isSameChange(winner, ours) ? other : ours;
-  return [{ field: fieldOf(part), lost: nameIn(part) ?? loser[3], change: nameOf(loser) }];
+/** Worth a note only if neither device had seen the other's change, or they read one change differently. */
+function lostFrom(mine: SharedCopy, theirs: SharedCopy, set: readonly string[], a: SyncedRecord, b: SyncedRecord, winner: SyncedRecord): Lost {
+  const loser = winner === a ? b : a;
+  const isNews = (side: SyncedRecord, to: SharedCopy) => set.some((field) => versionsOf(side, field)?.some((version) => !hasSeen(to, version)));
+  const isClash = isNews(a, theirs) && isNews(b, mine);
+  return set.flatMap((field) => {
+    const [used, other] = [versionsOf(winner, field)?.[0], versionsOf(loser, field)?.[0]];
+    if (!other || isFromStart(other) || plainText(used?.[3]) === plainText(other[3])) return [];
+    const isLost = used && isSameChange(used, other) ? true : isClash && !hasSeen(winner === a ? mine : theirs, other);
+    return isLost ? [{ field, lost: other[3], change: nameOf(other) }] : [];
+  });
 }
