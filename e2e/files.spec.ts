@@ -43,9 +43,16 @@ test('attaches a file, sends it in parts, and another device gets it back', asyn
   await expect(other.getByText('1, 9 MB. All to download')).toBeVisible();
   await other.getByRole('button', { name: 'Restore', exact: true }).click();
   await other.getByRole('button', { name: /^Hat/ }).click();
-  const saving = other.waitForEvent('download');
-  await other.getByRole('button', { name: /^Kettle manual/ }).click();
-  const file = await saving;
+  const open = async () => {
+    const saving = other.waitForEvent('download', { timeout: 3_000 });
+    await other.getByRole('button', { name: /^Kettle manual/ }).click();
+    return saving;
+  };
+  // Tapped too early, it says so, and wants another tap.
+  const file = await open().catch(async () => {
+    await expect(other.getByText('It’s ready. Tap it again to open it.')).toBeVisible();
+    return open();
+  });
   expect(file.suggestedFilename()).toBe('Kettle manual.pdf');
   expect(readFileSync(await file.path()).equals(contents)).toBe(true);
   await other.context().close();

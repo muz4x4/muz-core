@@ -42,8 +42,11 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | nul
     return true;
   }
   async function saveAndGo(form: HTMLFormElement): Promise<void> {
+    const from = location.hash;
     // What is wrong with it is said beside the box, which may be out of sight.
     if (!(await save())) return form.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
+    // The user may have gone somewhere else while it saved.
+    if (location.hash !== from) return;
     if (isAlone) goBack();
     else goInstead('item', id);
   }

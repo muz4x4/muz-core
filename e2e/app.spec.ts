@@ -214,6 +214,37 @@ test('nothing runs off the side, and the bar fits, at 320 points and up', async 
   }
 });
 
+test('the top edge has what iOS needs to leave out its blur, and nobody sees or feels it', async ({ page }) => {
+  await page.goto('./');
+  const edge = page.locator('.top-edge');
+  await expect(edge).toBeHidden();
+  // No engine here can pretend to be on the Home Screen, so the rules for it are made to count everywhere.
+  const found = await page.evaluate(() => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+    .filter((rule) => rule instanceof CSSMediaRule && rule.media.mediaText.includes('standalone'))
+    .map((rule) => { (rule as CSSMediaRule).media.mediaText = 'all'; }).length);
+  expect(found).toBeGreaterThan(0);
+  await expect(edge).toBeVisible();
+  const size = page.viewportSize();
+  expect(await edge.boundingBox()).toEqual({ x: 0, y: 0, width: size?.width, height: 12 });
+  await expect(edge).toHaveCSS('position', 'fixed');
+  await expect(edge).toHaveCSS('background-color', 'rgb(21, 22, 28)');
+  await expect(edge).toHaveCSS('background-clip', 'text');
+  // The app still fills the screen, and no more.
+  expect(await page.evaluate(() => document.getElementById('root')?.getBoundingClientRect().height)).toBe(size?.height);
+  const isInFront = () => edge.evaluate((part) => {
+    const under = document.elementFromPoint(innerWidth / 2, 4);
+    part.style.pointerEvents = 'auto';
+    const top = document.elementFromPoint(innerWidth / 2, 4);
+    part.style.pointerEvents = '';
+    return under !== part && top === part;
+  });
+  expect(await isInFront()).toBe(true);
+  await skipSetup(page);
+  await page.getByRole('button', { name: /^Version/ }).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  expect(await isInFront()).toBe(true);
+});
+
 test('nothing sits under the clock or the bar at the bottom of a phone', async ({ page, browserName }, { project }) => {
   test.skip(browserName !== 'chromium', 'Only this engine can pretend to have a clock over the page.');
   test.skip(!project.name.includes('phone'), 'One size is enough.');
