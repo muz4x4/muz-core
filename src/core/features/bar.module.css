@@ -17,3 +17,6 @@
 .strip[data-tone='demo'] > div:first-child { flex-basis: 110px; }
 .strip[data-tone='plain'] { background: var(--card-raised); padding: 8px 14px; overflow-wrap: anywhere; }
 .buttons { display: flex; gap: 8px; }
+
+.notice { position: fixed; z-index: 30; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: grid; gap: 4px; width: min(420px, calc(100% - 28px)); padding: 14px 16px; border-radius: 14px; background: var(--card-raised); border: 1px solid var(--line); box-shadow: 0 8px 30px rgb(0 0 0 / 45%); font-size: 14px; line-height: 1.35; }
+.notice strong { font-size: 15px; }

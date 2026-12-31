@@ -47,6 +47,10 @@ function readPending(repoName: string): { state?: string; hash?: string } {
   }
 }
 
+/** `not-now`: leaving would cost the user something. `needs-user`: Google wants them, or has just been asked in vain.
+ * `failed`: the device wouldn't note the try, so going would risk a loop. */
+export type Renewal = 'failed' | 'ready' | 'leaving' | 'not-now' | 'offline' | 'needs-user';
+
 export interface GoogleSignIn {
   /** Notices a sign-in or a disconnect in another window. */
   reload(): Promise<void>;
@@ -61,8 +65,8 @@ export interface GoogleSignIn {
   needsUser(): boolean;
   /** Goes to Google because the user asked to. Without a question, if Google still knows them. False if it can't be reached. */
   begin(): Promise<boolean>;
-  /** Goes to Google and straight back, if `mayLeave` still says so at the last moment. False if Google can't be reached. */
-  renewQuietly(mayLeave: () => boolean): Promise<boolean>;
+  /** Goes to Google and straight back, if `mayLeave` still says so at the last moment. `warn` tells the user first. */
+  renewQuietly(mayLeave: () => boolean, warn: () => Promise<void>): Promise<Renewal>;
   /** Forgets a pass that Google no longer takes. For the wrong account only the user can get the next, or renewing would bring it straight back. */
   dropToken(isWrongAccount?: boolean): Promise<void>;
   forget(): Promise<void>;
@@ -130,16 +134,23 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
       leave(Boolean(session?.email) && session?.mustAsk === false);
       return true;
     },
-    async renewQuietly(mayLeave) {
-      if (!session?.email || session.mustAsk || token() || now() - session.renewedAt < RENEW_AFTER) return true;
+    async renewQuietly(mayLeave, warn) {
+      if (token()) return 'ready';
+      if (!session?.email || session.mustAsk || now() - session.renewedAt < RENEW_AFTER) return 'needs-user';
       // It counts as a try only once Google can be reached. One with no connection would otherwise stop them all for a while.
-      if (!(await canReachGoogle())) return false;
-      if (!mayLeave()) return true;
+      if (!mayLeave()) return 'not-now';
+      if (!(await canReachGoogle())) return 'offline';
+      if (!mayLeave()) return 'not-now';
+      await warn();
+      if (!mayLeave()) return 'not-now';
       const { renewedAt } = session;
       await change({ renewedAt: now() });
-      if (mayLeave()) leave(true);
-      else await change({ renewedAt });
-      return true;
+      if (mayLeave()) {
+        leave(true);
+        return 'leaving';
+      }
+      await change({ renewedAt });
+      return 'not-now';
     },
     dropToken: (isWrongAccount = false) => change({ token: '', ...(isWrongAccount ? { mustAsk: true } : {}) }),
     async forget() {
