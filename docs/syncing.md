@@ -182,9 +182,25 @@ What each app needs besides:
 | --- | --- |
 | Cadence | `together` for its dates and times, `each` for labels and projects. **The core can't yet show a plan that someone else shares, which Cadence does** |
 | Spend Analyser | Rows with IDs from the statement. Which of two overlapping statements counts is worked out after joining |
-| Portfolio | `ask` and `together` for a whole trade. Sales that don't fit are worked out after joining. **A step after joining, for a trade that was both typed in and imported, which the core doesn't have yet** |
+| Portfolio | `ask` and `together` for a whole trade. Sales that don't fit are worked out after joining. So is a trade that was both typed in and imported (below) |
 | Page Turner | It has no syncing to move from. Its songs are attached files (section 8) |
 | Pickle | Nothing, unless Muz wants its lists on more than one device |
+
+### One thing entered twice: typed on one device, imported on another
+
+Joining can't see that these are one trade, because they have different IDs. **The app works it out from the joined items each time it opens or they change, and saves no result.** The same items give the same answer on every device, so nothing is sent back and forth.
+
+1. **Both items stay saved.** The imported one counts, and the typed one is shown as matched to it. Deleting the typed one instead could lose a trade: two devices, each with half the picture, could match two real trades to one import.
+2. **The matching uses the items alone,** never the time, the device or a price from the internet. Each import matches one typed trade at most, and equal candidates go by ID. So two real trades that look the same stay two.
+3. **If it isn't sure, it asks.** The answer ("the same" or "keep both") is saved on the imported item as an ordinary field, so every device gets it. An answer comes before anything worked out.
+4. **An import never writes over a typed trade.** Portfolio does that now. Here it adds its own item, with the ID made from its reference (section 2). Otherwise the same file loaded on a second device would come in twice.
+5. The app tests it with three devices, typing and importing in every order: the same holdings on all, and no trade lost or counted twice.
+
+This needs nothing new from the joining rules. It is a design, not built or tried.
+
+### A check across items, such as selling more than is held
+
+Two devices can each save a sale that fits, and the two together don't. **So such a check can refuse what is being typed, but never a join, an update or a restore.** After a join the app shows the problem and lets the user fix it. The check belongs with saving, not syncing.
 
 Each app stays in its own Google project while it moves. With the permission the apps use, another project most likely can't see the old files.
 
