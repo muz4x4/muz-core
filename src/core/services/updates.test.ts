@@ -21,7 +21,7 @@ class PretendRegistration extends EventTarget {
 }
 
 let registration: PretendRegistration;
-let fetchVersion = vi.fn<() => Promise<Response>>();
+let fetchVersion = vi.fn<(address: string) => Promise<Response>>();
 
 /** Each pretend app listens to the page, which outlives it. Left there, it would act in the next test. */
 let listening: Parameters<Document['addEventListener']>[] = [];
@@ -276,12 +276,30 @@ async function startStillCutOff() {
   return updates;
 }
 
+/** The site has a newer version number and a page. The script that page asks for may be gone. */
+function siteAnswers({ hasScript }: { hasScript: boolean }) {
+  fetchVersion.mockImplementation(async (address: string) => {
+    if (address.includes('version.json')) return Response.json({ version: '9.9.9' });
+    if (address.includes('assets/')) return new Response('', { status: hasScript ? 200 : 404 });
+    return new Response('<script type="module" crossorigin src="/muz-core/assets/index-a.js"></script>');
+  });
+}
+
 it('lets go of the version it holds when opening afresh did not help and the user taps Update', async () => {
   const updates = await startStillCutOff();
+  siteAnswers({ hasScript: true });
   updates.switchNow();
   await vi.advanceTimersByTimeAsync(0);
   expect(registration.unregister).toHaveBeenCalledTimes(1);
   expect(reopen).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the version it holds while the site still gives the page of another version', async () => {
+  const updates = await startStillCutOff();
+  siteAnswers({ hasScript: false });
+  updates.switchNow();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(registration.unregister).not.toHaveBeenCalled();
 });
 
 it('keeps the version it holds while offline, because the app could not open without it', async () => {

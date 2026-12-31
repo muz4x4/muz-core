@@ -11,7 +11,7 @@ type Get = (address: string, options?: RequestInit) => Promise<Response>;
 export async function readLive(repoName: string, repository: string, token: string, get: Get = fetch, wait = 5_000): Promise<Record<string, unknown> | null> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      // GitHub keeps pages for up to 10 minutes. A new address each time gets the newest.
+      // GitHub keeps pages for up to 10 minutes, whatever follows the `?`. `check-live.ts` waits for that after each release.
       const response = await get(`${liveAddress(repoName)}?${Date.now()}`, { cache: 'no-store' });
       if (response.ok) return (await response.json()) as Record<string, unknown>;
       if (response.status === 404 && !(await hasBeenPublished(repository, token, get))) return null;
