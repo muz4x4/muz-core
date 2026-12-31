@@ -106,10 +106,10 @@ test('backs up to a file, and restores it over later changes', async ({ page }) 
   await skipSetup(page);
   await addItem(page, 'Hat', '20');
   await light(page).click();
-  await page.getByRole('button', { name: 'Choose a passphrase first' }).click();
+  await page.getByRole('button', { name: 'Back up to a file instead' }).click();
   await choosePassphrase(page);
   const downloading = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Back up to a file' }).click();
+  await page.getByRole('button', { name: 'Back up to a file instead' }).click();
   const file = await downloading;
   expect(file.suggestedFilename()).toMatch(/^muz-core-\d{4}-\d{2}-\d{2}-\d{4}\.backup$/);
   const question = page.getByRole('alertdialog', { name: 'Did it save?' });
@@ -123,7 +123,7 @@ test('backs up to a file, and restores it over later changes', async ({ page }) 
   await backToList(page);
   await addItem(page, 'Added later', '5');
   await light(page).click();
-  await page.getByRole('button', { name: /^Restore/ }).click();
+  await page.getByRole('button', { name: /^A file you saved/ }).click();
   await page.getByLabel('Backup file').setInputFiles({ name: 'broken.backup', mimeType: 'application/octet-stream', buffer: Buffer.from(text.slice(0, 200)) });
   await expect(page.getByText('isn’t a complete backup')).toBeVisible();
   await page.getByLabel('Backup file').setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/octet-stream', buffer: Buffer.from(text) });
@@ -187,14 +187,18 @@ test('help says where the data is, and has a way to every part', async ({ page }
   await page.goto('./');
   await page.getByRole('button', { name: /^Try the demo/ }).click();
   await page.getByRole('button', { name: /^About/ }).click();
-  await page.getByRole('navigation', { name: 'Help sections' }).getByRole('button', { name: 'Your data' }).click();
-  await expect(page.getByText('kept on this device only')).toBeInViewport();
+  await page.getByRole('navigation', { name: 'Help sections' }).getByRole('button', { name: 'Backups' }).click();
+  await expect(page.getByText('Only a backup protects you')).toBeInViewport();
   await page.getByText('Licences of the software').click();
   await expect(page.getByText('EFF Short Wordlist')).toBeVisible();
   await page.getByRole('button', { name: 'Terms' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: '↑ Top' }).click();
-  await expect(page.getByRole('navigation', { name: 'Help sections' })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Something’s wrong' })).toBeInViewport();
+  await page.getByRole('button', { name: 'An update seems stuck' }).click();
+  await expect(page.getByText('Never remove the app')).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Help' })).toBeVisible();
 });
 
 test('nothing runs off the side, and the bar fits, at 320 points and up', async ({ page }) => {

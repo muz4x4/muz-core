@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sayCounts } from '../domain';
 import type { Drive, DriveCopy } from '../services';
-import { Button, capitalise, formatDay, formatMoment, formatSize, Message, Note, plural, Row, Rows, SectionTitle } from '../ui';
+import { Button, capitalise, formatDay, formatMoment, formatSize, Message, More, Note, plural, Row, Rows, SectionTitle } from '../ui';
 import { DrivePassNeeded, DriveSignIn, useDrivePass } from './DrivePanel';
+import { HowBackupsWork } from './Help';
 import { useCore, useStore } from './hooks';
 
 /** How often an open list is brought up to date. */
@@ -41,11 +42,15 @@ export function useDriveList(drive: Drive, isPaused = false) {
   return { pass, found, problem, isLooking, lookAgain: () => { setProblem(null); again(); } };
 }
 
-/** The backups in Google Drive, to choose one to restore. `wanted` is opened as soon as it's found. */
-export function DriveCopies({ drive, isWorking, said, wanted = null, onChoose }: { drive: Drive; isWorking: boolean; said: Said; wanted?: string | null; onChoose(copy: DriveCopy | null, isRollback: boolean): void }) {
+/**
+ * The backups in Google Drive, to choose one to restore. `wanted` is opened as soon as it's found. `show` leaves out what
+ * the user didn't ask for: with `none`, only what is in the way of the wanted one shows.
+ */
+export function DriveCopies({ drive, show = 'both', isWorking, said, wanted = null, onChoose }: { drive: Drive; show?: 'both' | 'backups' | 'rollbacks' | 'none'; isWorking: boolean; said: Said; wanted?: string | null; onChoose(copy: DriveCopy | null, isRollback: boolean): void }) {
   const { isOn } = useStore(drive.state);
   const { pass, found, problem, isLooking, lookAgain } = useDriveList(drive, isWorking);
   const canLook = pass === 'ready';
+  const [hasBackups, hasRollbacks] = [show === 'both' || show === 'backups', show === 'both' || show === 'rollbacks'];
   useEffect(() => {
     if (!canLook || !wanted || !found) return;
     const [copy, rollback] = [found.backups, found.rollbacks].map((copies) => copies.find(({ id }) => id === wanted));
@@ -54,16 +59,16 @@ export function DriveCopies({ drive, isWorking, said, wanted = null, onChoose }:
 
   return (
     <>
-      <SectionTitle>Google Drive</SectionTitle>
+      {show === 'both' && <SectionTitle>Google Drive</SectionTitle>}
       {isOn ? <DrivePassNeeded drive={drive} pass={pass} why={wanted ? 'Reconnect to open the backup you tapped.' : 'Reconnect to see your backups there.'} /> : <DriveSignIn drive={drive} label="Look in Google Drive" />}
       {!isOn && <Note>You sign in to Google first. After that, this device also backs up there by itself.</Note>}
-      {canLook && !found && !problem && <Message tone="plain">Looking in Google Drive…</Message>}
+      {canLook && !problem && (show === 'none' ? <Message tone="plain">Getting it and checking it…</Message> : !found && <Message tone="plain">Looking in Google Drive…</Message>)}
       {canLook && problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={lookAgain}>Look again</Button></>}
-      {canLook && found && found.backups.length === 0 && <Note>There are no backups from this app in Google Drive.</Note>}
-      {canLook && found && found.backups.length > 0 && <HowItWorks />}
-      {canLook && found && !problem && <Note>{isLooking ? 'Checking for newer backups…' : 'This list updates by itself. One from another device can take a minute to show.'}</Note>}
-      {canLook && found && <CopyGroups hasDates copies={found.backups} isWorking={isWorking} said={said} onChoose={(copy) => onChoose(copy, false)} />}
-      {canLook && found && found.rollbacks.length > 0 && (
+      {canLook && found && hasBackups && found.backups.length === 0 && <Note>There are no backups from this app in Google Drive.</Note>}
+      {canLook && found && hasBackups && found.backups.length > 0 && <More name="how" label="How backups work" openLabel="How backups work"><HowBackupsWork /></More>}
+      {canLook && found && !problem && show !== 'none' && <Note>{isLooking ? 'Checking for newer backups…' : 'This list updates by itself. One from another device can take a minute to show.'}</Note>}
+      {canLook && found && hasBackups && <CopyGroups hasDates copies={found.backups} isWorking={isWorking} said={said} onChoose={(copy) => onChoose(copy, false)} />}
+      {canLook && found && hasRollbacks && found.rollbacks.length > 0 && (
         <>
           <SectionTitle>Rollback copies in Google Drive</SectionTitle>
           <Note>Made before an update changed how data is saved. Going back loses anything newer. Each device keeps its last two.</Note>
@@ -94,25 +99,6 @@ export const sayHowLong = ({ keptUntil, keptAs }: DriveCopy): string => {
   const how = keptUntil === null ? 'kept until a newer one replaces it' : `kept until ${formatDay(keptUntil)}`;
   return keptAs ? `${why[keptAs]}, ${how}` : capitalise(how);
 };
-
-/** Closed until it is wanted, so the list stays in view. */
-function HowItWorks() {
-  const { backups, config } = useCore();
-  return (
-    <details style={{ fontSize: 14, lineHeight: 1.45, color: 'var(--muted)' }}>
-      <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontSize: 15, fontWeight: 600, color: 'var(--accent)', cursor: 'pointer' }}>How backups work</summary>
-      <ol style={{ margin: '4px 0 0', paddingLeft: 22, display: 'grid', gap: 8 }}>
-        <li><strong>When one is made:</strong> about 20 seconds after your last change, while the app is open. If nothing changed, there’s no new one.</li>
-        <li><strong>Recent ones:</strong> each device keeps up to 7. A new one replaces one that’s needed least.</li>
-        <li><strong>Which go last:</strong> the newest, the biggest one of the latest day, and the last one of each day before that.</li>
-        <li><strong>Extra ones, on top of the 7:</strong> the last one of each month is kept for a year. One from just before a restore is kept for a week, so you can go back.</li>
-        {config.files && <li><strong>Attached files:</strong> each one is sent once. It stays in Google Drive even after you delete its item, so older backups can bring it back. {config.files === 'open' ? 'They’re ordinary files in your Google Drive, so don’t delete them there.' : 'They’re locked, like the backup.'}</li>}
-        {backups.isEncrypted && <li><strong>Why some ask for a passphrase:</strong> each one is locked, so nobody else can read it, not even Google. This device knows only the passphrase it uses now. A backup from another device, or from before you changed it, asks for the one it was locked with.</li>}
-        <li><strong>After that:</strong> the backup goes to the bin in your Google Drive, and Google deletes it 30 days later.</li>
-      </ol>
-    </details>
-  );
-}
 
 /** This device's own come first, because the others may hold different data. */
 function CopyGroups({ copies, ...props }: CopyProps) {

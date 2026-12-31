@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { Core, DataStore, Store, Workspace } from '../services';
-import type { DataState } from '../storage';
+import type { DataState, RollbackCopy } from '../storage';
 
 export const CoreContext = createContext<Core | null>(null);
 
@@ -38,4 +38,12 @@ export function useMediaQuery(query: string): boolean {
     return () => media.removeEventListener('change', listener);
   }, [query]);
   return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches);
+}
+
+/** The one on this device, from before its last change of format. */
+export function useRollbackCopy(): RollbackCopy | null {
+  const { rollbackCopy } = useCore();
+  const [copy, setCopy] = useState<RollbackCopy | null>(null);
+  useEffect(() => void rollbackCopy().then(setCopy, () => undefined), [rollbackCopy]);
+  return copy;
 }

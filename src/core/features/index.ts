@@ -3,6 +3,8 @@ export * from './BareScreen';
 export { DrivePassNeeded, DriveProblem, useDrivePass } from './DrivePanel';
 export { useDriveList } from './DriveCopies';
 export * from './Frame';
+export * from './Help';
+export type { HelpTopic } from './helpTopics';
 export * from './hooks';
 export * from './OwnRiskLine';
 export * from './Problems';

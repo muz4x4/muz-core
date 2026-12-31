@@ -259,5 +259,6 @@ Built in 0.4.0. The rules are in the skill, section 6. This is how the core keep
 15. **What Restore shows** comes from a short note beside each file: how many records of each kind. It is locked like the file, because Google can read what is beside a file.
 
 16. **Room:** the app asks Google how much is free after a backup, at most once an hour, and when Restore opens. The permission it has covers that. It warns under 500 MB, or a twentieth of a small account. Google counts Gmail, Photos and the bin too. Binned backups take up room until Google clears them after 30 days.
+17. **Simple first** (Muz, 1 January 2027, with pictures). The Backup screen says whether the data is safe, has one button, and offers one or two backups (`backupsToOffer.ts`). The rest is under More options, on the same screen. Warnings, and what a restore would change, always show. Help works the same way, and its words about the core are in the core (`helpTopics.ts`).
 
 The tests use a pretend Google (`pretendGoogle.ts`). Section 13 has what passed with the real one. Still to try: the quiet renewal after an hour, closing the app part way through an upload, and everything about attached files. `e2e/files.spec.ts` runs the pretend Google as a real server, because only that can give the 308 answer that sending in parts depends on.

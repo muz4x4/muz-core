@@ -26,12 +26,12 @@ test('attaches a file, sends it in parts, and another device gets it back', asyn
   // While it is still being saved, the app keeps the user there.
   await expect(async () => {
     await goTo(page, 'backup');
-    await page.getByRole('button', { name: 'Choose a passphrase first' }).click({ timeout: 1_000 });
+    await page.getByRole('button', { name: 'Set up Google Drive' }).click({ timeout: 1_000 });
   }).toPass();
   await choosePassphrase(page);
   await page.getByRole('button', { name: 'Connect Google Drive' }).click();
-  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
-  await expect(page.getByText('Everything here is in it.')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(page.getByText('in Google Drive. New changes go there by themselves.')).toBeVisible({ timeout: 20_000 });
   expect(google.in('muz-core', 'file').map(({ bytes }) => bytes.length)).toEqual([contents.length + 3 * 16]);
   expect(google.sessions.size).toBe(1);
 
@@ -41,9 +41,9 @@ test('attaches a file, sends it in parts, and another device gets it back', asyn
   await other.getByRole('button', { name: /^Restore/ }).click();
   await other.getByRole('button', { name: 'Look in Google Drive' }).click();
   await other.getByRole('button', { name: /1 attached file/ }).first().click();
-  await other.getByLabel('Passphrase for this backup').fill(PASSPHRASE);
+  await other.getByLabel(/^The passphrase .* used then$/).fill(PASSPHRASE);
   await other.getByRole('button', { name: 'Unlock and check' }).click();
-  await expect(other.getByText('1, 9 MB. All to download')).toBeVisible();
+  await expect(other.getByText('1 attached file, 9 MB, to download.')).toBeVisible();
   await other.getByRole('button', { name: 'Restore', exact: true }).click();
   await other.getByRole('button', { name: /^Hat/ }).click();
   const open = async () => {

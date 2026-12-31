@@ -1,0 +1,121 @@
+import type { CoreConfig } from '../domain';
+
+/** The simple part says what it does and what to tap, and holds every warning about losing data. The rest opens from it. */
+export interface HelpTopic {
+  title: string;
+  simple: string[];
+  /** Each group of points with its own heading, or none. */
+  more: { title?: string; points: string[] }[];
+}
+
+/** For when something is wrong. The button goes to the screen that puts it right. */
+export interface HelpAnswer {
+  /** In the address, as `help/passphrase`. */
+  id: string;
+  title: string;
+  points: string[];
+  button?: { label: string; screen: string };
+}
+
+/** What this app has, and whether the user has connected Google Drive. */
+export type HelpFor = Pick<CoreConfig, 'appName' | 'encrypt' | 'drive' | 'files'> & { isDriveOn: boolean; /** Why the app wants an icon of its own. */ whyInstall: string };
+
+const some = (...points: (string | false | undefined)[]): string[] => points.filter((point): point is string => Boolean(point));
+
+/** The words every app shares. Say only what the core really does. */
+export function coreTopics({ encrypt, drive, files, isDriveOn, whyInstall }: HelpFor): HelpTopic[] {
+  return [
+    {
+      title: 'Backups',
+      simple: some(
+        'Your data is kept on this device. You lose it if you remove the app, clear the browser’s data or lose the device. Only a backup protects you.',
+        isDriveOn ? 'The app backs up by itself to your Google Drive, about 20 seconds after a change, while it’s open and online.'
+          : drive ? 'Tap Backup at the top. With Google Drive the app then backs up by itself. Without it, you save a file when you choose to.'
+            : 'Tap Backup at the top, then Back up now. Keep the file somewhere other than this device.',
+        'Green means everything is backed up. Yellow means something has changed. Red means it has waited 3 days.',
+        'To go back, tap Backup, then choose a backup under Restore.',
+        encrypt && 'Keep your passphrase safe. Nobody can open your backups without it.',
+      ),
+      more: [
+        ...(drive ? driveHelp(files, encrypt) : []),
+        { title: 'Backing up to a file', points: some(`Tap Backup, then ${isDriveOn ? 'More options, then Back up to a file' : 'back up to a file'}. Keep the file somewhere other than this device, such as iCloud Drive.`, files && 'A file holds up to 100 MB of attached files.') },
+        ...(encrypt ? [{ title: 'Passphrases', points: [
+          'Each backup is locked with your passphrase before it leaves this device. A lost passphrase can’t be recovered.',
+          'This device knows only the passphrase it uses now. A backup from another device, or from before you changed it, asks for the one it was locked with.',
+        ] }] : []),
+        { title: 'An icon of its own', points: [`${whyInstall} You still need backups.`] },
+      ],
+    },
+    {
+      title: 'Updates',
+      simple: [
+        'New versions arrive by themselves, and your data stays.',
+        'If one seems stuck, close the app fully, by swiping it away in the app switcher, then open it again.',
+        'Never remove the app. That deletes your data.',
+      ],
+      more: [
+        { title: 'When it switches', points: [
+          'After 10 seconds without a touch, or when you next open the app. Tap the version number at the top to update at once.',
+          'It waits while you’re typing, have something you haven’t saved, are backing up, or can still undo. Undo holds it for 5 minutes after your last touch. If it’s waiting for you, it says so.',
+        ] },
+        { title: 'If an update fails', points: [
+          'Some updates change how your data is saved. The app first keeps a copy on this device, called a rollback copy. If the change fails, it puts the copy back and says why.',
+          'You can then look and back up, but not edit, until a fixed version arrives.',
+        ] },
+      ],
+    },
+  ];
+}
+
+const driveHelp = (files: CoreConfig['files'], isLocked: boolean): HelpTopic['more'] => [
+  { title: 'When one is made', points: some(
+    'About 20 seconds after your last change, while the app is open and online. It can’t back up while it’s closed. If nothing changed, there’s no new one.',
+    files && 'Each attached file is sent once. Many or big ones take a while. If you leave the app, sending carries on when you come back. The light turns green once every file is there.',
+  ) },
+  { title: 'How long they’re kept', points: [
+    'Each device keeps up to 7 recent ones. A new one replaces the one that’s needed least. The newest, the biggest one of the latest day, and the last one of each day before that go last.',
+    'On top of those, the last one of each month is kept for a year, and one from just before a restore for a week, so you can go back.',
+    'The rest go to the bin in your Google Drive, and Google deletes them 30 days later.',
+  ] },
+  { title: 'In your Google Drive', points: some(
+    `Backups go in a folder called MUZ-APPS. The app sees only the files that Muz’s apps made there.${isLocked ? ' Google can see their names, sizes and times, but not what’s in them.' : ''}`,
+    files && `Attached files are ${files === 'open' ? 'ordinary files there' : 'locked too'}. They stay even after you delete what they belonged to, so older backups can bring them back. They take up room until you delete them there yourself, and then no backup can bring them back.`,
+    'The Backup screen shows how much room your Drive has. If it fills up, backups there stop until you free some, and the app tells you.',
+    'Google’s sign-in lasts about an hour. The app renews it by going to Google and straight back, so you may see a flicker. Sometimes only you can sign in, and then it asks you.',
+    'This is backup, not syncing. Each device still has its own data.',
+  ) },
+];
+
+export function coreAnswers({ appName, encrypt, drive, isDriveOn }: HelpFor): HelpAnswer[] {
+  const backup = { label: 'Open Backup', screen: 'backup' };
+  return [
+    { id: 'not-backed-up', title: 'It says it isn’t backed up', button: backup, points: some(
+      'Your data is still on this device. Don’t remove the app.',
+      isDriveOn ? 'Yellow is normal just after a change. It turns green by itself, about 20 seconds after your last one, while the app is open and online.' : 'Tap Backup, then make a backup. The light turns green once you say that it saved.',
+      isDriveOn && 'If it stays yellow, open Backup. It says what’s wrong, and shows the button that puts it right. Most often Google wants you to sign in again.',
+    ) },
+    ...(encrypt ? [{ id: 'passphrase', title: 'I forgot my passphrase', button: { label: 'Choose a new passphrase', screen: 'passphrase' }, points: [
+      'Your data is still on this device. Don’t remove the app.',
+      `Look in your device’s Passwords app for ${appName}. It may be saved there.`,
+      'If it isn’t, choose a new passphrase now. New backups use it straight away.',
+      'Older backups still need the old one. Nobody can open them without it, not even Google.',
+    ] }] : []),
+    { id: 'deleted', title: 'I deleted something by mistake', button: backup, points: [
+      'Try Undo first. It works until you close the app.',
+      'If that’s too late, open Backup and choose a backup from before it happened. You see what would change before anything does.',
+      'A restore replaces everything here, so changes made since that backup are lost.',
+    ] },
+    { id: 'update', title: 'An update seems stuck', points: [
+      'Tap the version number at the top, then Update now.',
+      'If that doesn’t help, close the app fully, by swiping it away in the app switcher, then open it again.',
+      'Never remove the app. That deletes your data.',
+    ] },
+    { id: 'new-device', title: 'I have a new device', points: some(
+      'On the old device, check that the backup light is green.',
+      `On the new one, open ${appName} and tap Restore.`,
+      drive ? 'Sign in to the same Google account, or choose the file you saved. Then choose the newest backup.' : 'Choose the file you saved.',
+      encrypt && 'Type the passphrase that the old device used.',
+      'Keep the old device as it is until everything is on the new one.',
+    ) },
+  ];
+}

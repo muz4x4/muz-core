@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { appFormat, countRecords, describeCounts, differencesIn, filesIn, totalSize, type FileRef, UnreadableDataError, type SavedData } from '../domain';
+import { appFormat, countRecords, describeCounts, differencesIn, filesIn, sayCounts, totalSize, type FileRef, UnreadableDataError, type SavedData } from '../domain';
 import { AttachError, bringFiles, makeRoom, splitBackup, type Drive, type DriveCopy, type OpenedBackup } from '../services';
 import type { RollbackCopy } from '../storage';
-import { Button, Card, capitalise, formatMoment, formatSize, Message, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
+import { Button, Card, capitalise, formatMoment, formatSize, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
 import { DriveProgress, DriveSignIn } from './DrivePanel';
 import { DriveCopies, sayHowLong } from './DriveCopies';
-import { useCore, useStore, useWorkspace } from './hooks';
+import { useCore, useRollbackCopy, useStore, useWorkspace } from './hooks';
 import { PassphraseField } from './PassphraseField';
 import { go, goBack, goInstead, nameInstead, useRoute } from './router';
 
@@ -13,24 +13,31 @@ export function RestoreScreen() {
   const { failure } = useCore();
   const isDemo = useWorkspace().mode === 'demo';
   const { id } = useRoute();
+  // Kept, because the address changes to the backup that is tapped.
+  const [part] = useState<Part>(() => (id !== null && Object.hasOwn(PARTS, id) ? id as Part : 'everything'));
+  const base = part === 'everything' ? undefined : part;
   return (
     <>
-      <ScreenHeader title="Restore" onBack={goBack} />
+      <ScreenHeader title={PARTS[part]} onBack={goBack} />
       <Page>
         {isDemo ? <Note>Leave the demo before you restore, so your backup goes into your own data.</Note>
           : failure ? <Note>Your data can’t be replaced until a fixed version arrives.</Note>
-            : <RestoreSteps wanted={id} onTapped={(next) => nameInstead('restore', next)} onRestored={() => goInstead('')} />}
+            : <RestoreSteps part={part} wanted={id === base ? null : id} onTapped={(next) => nameInstead('restore', next ?? base)} onRestored={() => goInstead('')} />}
       </Page>
     </>
   );
 }
 
+/** What the user came for, as `restore/<part>`. Anything else after `restore/` is a backup in Google Drive. */
+const PARTS = { everything: 'Restore', all: 'All backups', file: 'A file you saved', rollbacks: 'Rollback copies' } as const;
+type Part = keyof typeof PARTS;
+
 type Chosen = { from: 'file'; opened: OpenedBackup; isRollback: boolean; size: number; /** Where it is in Google Drive. */ copy?: DriveCopy | undefined; /** The attached files in a backup file. */ rest?: Blob | undefined } | { from: 'rollback'; copy: RollbackCopy };
 
 /** Choose a copy, look at what is in it, and only then replace what is here. `wanted` is one in Google Drive to open at once. */
-export function RestoreSteps({ wanted = null, onTapped, onRestored }: { wanted?: string | null; onTapped?(id: string | undefined): void; onRestored(): void }) {
-  const { backups, drive, rollbackCopy, kinds } = useCore();
-  const [copy, setCopy] = useState<RollbackCopy | null>(null);
+export function RestoreSteps({ part = 'everything', wanted = null, onTapped, onRestored }: { part?: Part; wanted?: string | null; onTapped?(id: string | undefined): void; onRestored(): void }) {
+  const { backups, drive, kinds } = useCore();
+  const copy = useRollbackCopy();
   const [locked, setLocked] = useState<{ name: string; text: string; isRollback: boolean; copy?: DriveCopy | undefined; rest?: Blob | undefined } | null>(null);
   const [passphrase, setPassphrase] = useState('');
   const [chosen, setChosen] = useState<Chosen | null>(null);
@@ -40,9 +47,9 @@ export function RestoreSteps({ wanted = null, onTapped, onRestored }: { wanted?:
   const [tapped, setTapped] = useState<string | null>(null);
   /** One in Google Drive to open as soon as its list is there. */
   const [toOpen, setToOpen] = useState(wanted);
+  /** Tapped on the Backup screen, so that is where Cancel goes. */
+  const [isDirect] = useState(wanted !== null);
   const picker = useRef<HTMLInputElement>(null);
-
-  useEffect(() => void rollbackCopy().then(setCopy, () => undefined), [rollbackCopy]);
 
   async function look(name: string, text: string, isRollback = false, typed?: string, copy?: DriveCopy, rest?: Blob): Promise<void> {
     setProblem(undefined);
@@ -94,7 +101,7 @@ export function RestoreSteps({ wanted = null, onTapped, onRestored }: { wanted?:
     }
   }
 
-  if (chosen) return <Confirm chosen={chosen} onCancel={() => { setChosen(null); setLocked(null); setPassphrase(''); onTapped?.(undefined); }} onRestored={onRestored} />;
+  if (chosen) return <Confirm chosen={chosen} onCancel={() => { if (isDirect) return goBack(); setChosen(null); setLocked(null); setPassphrase(''); onTapped?.(undefined); }} onRestored={onRestored} />;
   if (locked) {
     const from = locked.copy;
     return (
@@ -102,36 +109,42 @@ export function RestoreSteps({ wanted = null, onTapped, onRestored }: { wanted?:
         <ShowTop />
         <Card>
           <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{from ? `${locked.isRollback ? 'Rollback copy' : 'Backup'} from ${formatMoment(from.madeAt)}` : locked.name}</h2>
-          <Facts facts={[
-            ['Made on', from && `${from.device || 'Another device'}${from.isFromHere ? ', this device' : ''}`],
-            ['Size', formatSize(from?.size ?? new Blob([locked.text]).size)],
-          ]} />
+          <p style={{ marginTop: 8, color: 'var(--muted)' }}>{[from && madeOn(from), from?.counts && sayCounts(from.counts, kinds), formatSize(from?.size ?? new Blob([locked.text]).size)].filter(Boolean).join(' · ')}</p>
         </Card>
+        <PassphraseField label={!from ? 'Passphrase for this backup' : from.isFromHere ? 'The passphrase this device used then' : `The passphrase ${from.device ? `your ${from.device}` : 'that device'} used then`} value={passphrase} problem={problem} onChange={(event) => { setPassphrase(event.target.value); setProblem(undefined); }} />
+        <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and check'}</Button>
+        <Button look="link" disabled={isWorking} onClick={() => { if (isDirect) return goBack(); setLocked(null); setPassphrase(''); setProblem(undefined); setTapped(null); onTapped?.(undefined); }}>Cancel</Button>
         <Message tone="plain">
           <strong>Why it asks:</strong> {from?.isFromHere ? 'this device has changed its passphrase since, and the backup needs the old one.' : `this backup was locked with the passphrase ${from ? 'that device' : 'the app'} used at the time. This device doesn’t know that one, so please type it.`} Nobody can open the backup without it, not even Google.
         </Message>
-        <PassphraseField label="Passphrase for this backup" value={passphrase} problem={problem} onChange={(event) => { setPassphrase(event.target.value); setProblem(undefined); }} />
-        <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and check'}</Button>
-        <Button look="link" disabled={isWorking} onClick={() => { setLocked(null); setPassphrase(''); setProblem(undefined); setTapped(null); onTapped?.(undefined); }}>Cancel</Button>
       </form>
     );
   }
-  const said = tapped === null ? null : { id: tapped, isWorking, problem };
-  return (
+  const fromFile = () => (
     <>
-      <Note>Nothing changes until you’ve seen what’s in the backup and said yes.</Note>
-      <SectionTitle>A file you saved</SectionTitle>
+      {part === 'everything' && <SectionTitle>A file you saved</SectionTitle>}
       <Button look="raised" disabled={isWorking} onClick={() => picker.current?.click()}>{isWorking && tapped === null ? 'Getting it and checking it…' : 'Choose a saved file'}</Button>
       {/* No file types are listed, because an iPhone would then grey out backup files. */}
       <input ref={picker} type="file" hidden aria-label="Backup file" onChange={(event) => { void pick(event.target.files?.[0]); event.target.value = ''; }} />
       {problem && tapped === null && <Message tone="problem">{problem}</Message>}
-      <Note>Only for a backup you made with Back up to a file.{drive && ' Backups in Google Drive are listed below, so don’t look for them here.'}</Note>
-      {drive && <DriveCopies drive={drive} wanted={toOpen} isWorking={isWorking} said={said} onChoose={(chosenCopy, isRollback) => void fetchCopy(chosenCopy, isRollback)} />}
-      {copy && (
+      <Note>Only for a backup you saved to a file.{drive && ` Backups in Google Drive ${part === 'file' ? 'are under All backups' : 'are listed below'}, so don’t look for them here.`}</Note>
+    </>
+  );
+  const said = tapped === null ? null : { id: tapped, isWorking, problem };
+  const choose = (chosenCopy: DriveCopy | null, isRollback: boolean) => void fetchCopy(chosenCopy, isRollback);
+  if (isDirect && drive && problem === undefined) return <DriveCopies drive={drive} show="none" wanted={toOpen} isWorking={isWorking} said={said} onChoose={choose} />;
+  const hasFile = part === 'everything' || part === 'file';
+  return (
+    <>
+      <Note>Nothing changes until you’ve seen what’s in the backup and said yes.</Note>
+      {problem && tapped === null && !hasFile && <Message tone="problem">{problem}</Message>}
+      {hasFile && fromFile()}
+      {drive && part !== 'file' && <DriveCopies drive={drive} show={part === 'all' ? 'backups' : part === 'rollbacks' ? 'rollbacks' : 'both'} wanted={toOpen} isWorking={isWorking} said={said} onChoose={choose} />}
+      {copy && (part === 'everything' || part === 'rollbacks') && (
         <>
-          <SectionTitle>Rollback copy</SectionTitle>
+          <SectionTitle>Rollback copy on this device</SectionTitle>
           <Note>Made before an update changed how data is saved. Going back loses anything newer.</Note>
-          <Rows><Row title="On this device" detail={`${capitalise(formatMoment(copy.madeAt))}, app ${copy.document.savedBy}, ${describeCounts(copy.document, kinds)}`} onClick={() => setChosen({ from: 'rollback', copy })} /></Rows>
+          <Rows><Row title={capitalise(formatMoment(copy.madeAt))} detail={`App ${copy.document.savedBy}, ${describeCounts(copy.document, kinds)}`} onClick={() => setChosen({ from: 'rollback', copy })} /></Rows>
         </>
       )}
     </>
@@ -178,6 +191,8 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
     return () => { isCurrent = false; };
   }, [files, chosen, copy, drive, fileStore]);
 
+  const checked = notThere === 0 ? 'It opens, and it’s complete' : `It opens. ${plural(notThere, 'attached file')} ${notThere === 1 ? 'wasn’t' : 'weren’t'} in it when it was made`;
+
   /** The ones that can't be had are left out, once the user has been told. True if there is something to tell. */
   async function bring(): Promise<boolean> {
     if (toBring.length === 0) return false;
@@ -216,16 +231,19 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
       <ShowTop />
       <Card>
         <h2 style={{ fontSize: 19 }}>{isRollback ? 'Rollback copy' : 'Backup'} from {formatMoment(madeAt)}</h2>
-        <Facts facts={[
-          ['Holds', describeCounts(data, kinds)],
-          ['Made on', copy && `${copy.device || 'Another device'}${copy.isFromHere ? ', this device' : ''}`],
-          ['Last change', lastChangeAt ? capitalise(formatMoment(lastChangeAt)) : undefined],
-          ['Size', chosen.from === 'file' && formatSize(chosen.size)],
-          ['Made by', `Version ${appVersion}, data format ${appFormat(data.formats)}`],
-          ['Kept', copy && (isRollback ? 'One of the last two rollback copies from its device' : sayHowLong(copy))],
-          ['Attached files', files.length > 0 && `${files.length}, ${formatSize(totalSize(files))}${toBring.length > 0 ? `. ${toBring.length === files.length ? 'All' : toBring.length} to ${copy ? 'download' : 'copy to this device'}` : absent && gone?.length === 0 ? '. All on this device' : ''}`],
-          ['Checked', notThere === 0 ? 'It opens, and it’s complete' : `It opens. ${plural(notThere, 'attached file')} ${notThere === 1 ? 'wasn’t' : 'weren’t'} in it when it was made`],
-        ]} />
+        <p style={{ margin: '8px 0 0', color: 'var(--muted)' }}>{[describeCounts(data, kinds), copy && madeOn(copy)].filter(Boolean).join(' · ')}. {checked}.{toBring.length > 0 && ` ${plural(toBring.length, 'attached file')}, ${formatSize(totalSize(toBring))}, to ${copy ? 'download' : 'copy to this device'}.`}</p>
+        <More name="about" label="More about this backup" openLabel="Less about this backup">
+          <Facts facts={[
+            ['Holds', describeCounts(data, kinds)],
+            ['Made on', copy && `${copy.device || 'Another device'}${copy.isFromHere ? ', this device' : ''}`],
+            ['Last change', lastChangeAt ? capitalise(formatMoment(lastChangeAt)) : undefined],
+            ['Size', chosen.from === 'file' && formatSize(chosen.size)],
+            ['Made by', `Version ${appVersion}, data format ${appFormat(data.formats)}`],
+            ['Kept', copy && (isRollback ? 'One of the last two rollback copies from its device' : sayHowLong(copy))],
+            ['Attached files', files.length > 0 && `${files.length}, ${formatSize(totalSize(files))}${toBring.length > 0 ? `. ${toBring.length === files.length ? 'All' : toBring.length} to ${copy ? 'download' : 'copy to this device'}` : absent && gone?.length === 0 ? '. All on this device' : ''}`],
+            ['Checked', checked],
+          ]} />
+        </More>
       </Card>
       {!isEmpty && <Changes here={current} backup={data} />}
       {!isEmpty && isNewerHere && <Message tone="problem"><strong>There are newer changes here.</strong> The last was {formatMoment(backup.lastChangeAt ?? 0)}. You’d lose everything since the copy was made.</Message>}
@@ -240,6 +258,8 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
     </div>
   );
 }
+
+const madeOn = ({ device, isFromHere }: DriveCopy) => (isFromHere ? 'This device' : device || 'Another device');
 
 /** For a step that takes the place of a long list, which may have been scrolled a long way down. */
 function ShowTop() {

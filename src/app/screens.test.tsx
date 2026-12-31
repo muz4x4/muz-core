@@ -270,8 +270,9 @@ it('shows old data in a plain list when an update failed, with backup but no edi
   await userEvent.click(screen.getByRole('button', { name: /^Bike service/ }));
   expect(screen.getByText('Amount: 180')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Back up' }));
-  expect(screen.getByRole('button', { name: 'Choose a passphrase first' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /^Restore/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Back up to a file instead' })).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'More options' }));
+  expect(screen.queryByText(/[Rr]estore/)).toBeNull();
 });
 
 it('shows what can still be read of damaged data, and lets it be kept', async () => {

@@ -49,7 +49,7 @@ test('every kind of test version, then a normal release, with the same data all 
     await openDetails(page);
     await expect(page.getByText(/In Restore, from today/)).toBeVisible();
     await page.evaluate(() => { location.hash = '#/restore'; });
-    await expect(page.getByText(/app 0\.\d+\.\d+-t1, 3 items/)).toBeVisible();
+    await expect(page.getByText(/^App 0\.\d+\.\d+-t1, 3 items/)).toBeVisible();
     await goHome(page);
 
     await update(VERSIONS.fails);

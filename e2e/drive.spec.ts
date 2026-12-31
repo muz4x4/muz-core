@@ -51,25 +51,33 @@ async function connect(page: Page, passphrase = PASSPHRASE): Promise<void> {
   await skipSetup(page);
   await addItem(page, 'Hat', '20');
   await light(page).click();
-  await page.getByRole('button', { name: 'Choose a passphrase first' }).click();
+  await page.getByRole('button', { name: 'Set up Google Drive' }).click();
   await choosePassphrase(page, passphrase);
   await goThroughGoogle(page, page.getByRole('button', { name: 'Connect Google Drive' }));
-  await expect(page.getByRole('heading', { name: 'Google Drive', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Restore', exact: true })).toBeVisible();
 }
+const backedUp = (page: Page) => page.getByText('in Google Drive. New changes go there by themselves.');
+const moreOptions = (page: Page) => page.getByRole('button', { name: 'More options' }).click();
+async function openAll(page: Page): Promise<void> {
+  await moreOptions(page);
+  await page.getByRole('button', { name: /^All backups/ }).click();
+}
+const theirPassphrase = (page: Page) => page.getByLabel(/^The passphrase .* used then$/);
 
 test('connects, backs up, and a new device restores it with the passphrase', async ({ page, browser }, { project }) => {
   const google = createPretendGoogle();
   await pretend(page, google);
   await connect(page);
   expect(page.url()).toMatch(/#\/backup$/);
-  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
-  await expect(page.getByText('Everything here is in it.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(page)).toBeVisible();
+  await moreOptions(page);
   await expect(page.getByText('Muz Core takes up 1 KB there. Your Google Drive has 14.1 GB free of 15 GB.')).toBeVisible();
   await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
   expect(google.in('muz-core', 'backup')).toHaveLength(1);
   expect(google.in('muz-core', 'backup')[0]?.text).not.toContain('Hat');
 
-  await page.getByRole('button', { name: /^Restore/ }).click();
+  await page.getByRole('button', { name: /^All backups/ }).click();
   await expect(page.getByRole('heading', { name: 'From this device' })).toBeVisible();
   await expect(page.getByText(/^1 item · 1 KB · Same as this device now/)).toBeVisible();
 
@@ -77,7 +85,7 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   await backToList(page);
   await addItem(page, 'Scarf', '5');
   await light(page).click();
-  await page.getByRole('button', { name: /^Restore/ }).click();
+  await openAll(page);
   await page.getByText('How backups work').click();
   await expect(page.getByText('is kept for a year')).toBeVisible();
   await page.getByRole('button', { name: /1 item/ }).click();
@@ -90,11 +98,12 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   await other.getByRole('button', { name: /^Restore/ }).click();
   await other.getByRole('button', { name: 'Look in Google Drive' }).click();
   await other.getByRole('button', { name: /iPhone|iPad|Mac|Computer|Windows/ }).first().click();
-  await other.getByLabel('Passphrase for this backup').fill('the wrong words here');
+  await theirPassphrase(other).fill('the wrong words here');
   await other.getByRole('button', { name: 'Unlock and check' }).click();
   await expect(other.getByText('doesn’t open this backup')).toBeVisible();
-  await other.getByLabel('Passphrase for this backup').fill(PASSPHRASE);
+  await theirPassphrase(other).fill(PASSPHRASE);
   await other.getByRole('button', { name: 'Unlock and check' }).click();
+  await other.getByRole('button', { name: 'More about this backup' }).click();
   await expect(other.getByText('Kept until a newer one replaces it')).toBeVisible();
   await other.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(other.getByRole('button', { name: /^Hat/ })).toBeVisible();
@@ -123,15 +132,17 @@ test('backs up by itself, and asks for a sign-in on whatever screen is open once
 });
 
 const PASS = { access_token: 'good-pass', expires_in: '3600' };
-const atRestore = (page: Page) => page.getByRole('button', { name: /^Restore/ }).click();
+const goTo = (page: Page, address: string) => page.evaluate((next) => { location.hash = `#/${next}`; }, address);
 
 test('reconnects by itself for a tapped backup, says why, and opens that one when it is back', async ({ page }) => {
   await page.clock.install();
   const google = createPretendGoogle();
   const visits = await pretend(page, google, [PASS]);
   await connect(page);
-  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
-  await expect(page.getByText('Everything here is in it.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(page)).toBeVisible();
+  // The Backup screen would reconnect by itself.
+  await goTo(page, '');
   await page.clock.fastForward('02:00:00');
   // As a tap on one in a list leaves the address.
   await page.evaluate((id) => {
@@ -142,12 +153,11 @@ test('reconnects by itself for a tapped backup, says why, and opens that one whe
   await page.screenshot({ path: test.info().outputPath('notice.png') });
   await page.clock.runFor(3_000);
   await expect(page.locator('html:not([data-before]) main')).toBeVisible();
-  await expect(page.getByText('Kept until a newer one replaces it')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Backup from/ })).toBeVisible();
   expect(visits).toHaveLength(2);
   expect(visits[1]?.get('prompt')).toBe('none');
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('heading', { name: 'From this device' })).toBeVisible();
-  expect(page.url()).toMatch(/#\/restore$/);
+  await expect(page.getByRole('heading', { name: 'Items' })).toBeVisible();
 });
 
 test('has a button to reconnect on Restore when Google wants the user', async ({ page }) => {
@@ -155,11 +165,12 @@ test('has a button to reconnect on Restore when Google wants the user', async ({
   const google = createPretendGoogle();
   const visits = await pretend(page, google, [PASS, { error: 'interaction_required' }, PASS]);
   await connect(page);
-  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
-  await expect(page.getByText('Everything here is in it.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(page)).toBeVisible();
+  await goTo(page, '');
   await page.clock.fastForward('02:00:00');
   await page.evaluate(() => { document.documentElement.dataset['before'] = 'yes'; });
-  await atRestore(page);
+  await goTo(page, 'restore/all');
   await page.clock.runFor(3_000);
   await expect(page.locator('html:not([data-before]) main')).toBeVisible();
   await expect(page.getByText('Reconnect to see your backups there.')).toBeVisible();
@@ -188,13 +199,13 @@ test('says what went wrong, and the screens fit at 320 points', async ({ page })
   await pretend(page, google);
   await connect(page);
   google.fault = { status: 403, body: 'storageQuotaExceeded' };
-  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
+  await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(page.getByText('Your Google Drive is full.')).toBeVisible();
   await expect(light(page)).toHaveAccessibleName('Backup: changes not backed up');
   google.fault = null;
   google.quota = { limit: '16106127360', usage: '16000000000' };
   google.put({ name: 'Last month', createdTime: '2025-12-31T00:00:00Z', appProperties: { app: 'muz-core', role: 'backup', device: 'other', kind: 'iPad' }, text: 'x' });
-  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
+  await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(page.getByText('Your Google Drive is nearly full.')).toBeVisible();
   await page.setViewportSize({ width: 320, height: 700 });
   for (const screen of ['backup', 'restore']) {
@@ -209,19 +220,19 @@ test('a backup locked with another passphrase asks for it where it can be seen, 
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
   await pretend(other, google);
   await connect(other, 'four quite different words');
-  await other.getByRole('button', { name: 'Back up to Google Drive' }).click();
-  await expect(other.getByText('Everything here is in it.')).toBeVisible();
+  await other.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(other)).toBeVisible();
   await other.context().close();
 
   await pretend(page, google);
   await connect(page);
-  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
-  await expect(page.getByText('Everything here is in it.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(page)).toBeVisible();
   const own = google.in('muz-core', 'backup').find(({ appProperties }) => appProperties?.['device'] !== google.in('muz-core', 'backup')[0]?.appProperties?.['device']);
   for (let day = 10; day < 17; day += 1) google.put({ ...own, id: `old-${day}`, createdTime: `2026-11-${day}T00:00:00Z`, text: own?.text ?? '' });
   google.put({ name: 'Damaged', createdTime: '2025-10-01T00:00:00Z', appProperties: { app: 'muz-core', role: 'backup', device: 'third', kind: 'iPad' }, text: 'x' });
 
-  await page.getByRole('button', { name: /^Restore/ }).click();
+  await openAll(page);
   await expect(page.getByRole('heading', { name: 'From other devices' })).toBeVisible();
   const damaged = page.getByRole('button', { name: /iPad/ }).last();
   await damaged.click();
@@ -229,7 +240,7 @@ test('a backup locked with another passphrase asks for it where it can be seen, 
   await expect(damaged.getByText('Nothing was changed.')).toBeInViewport({ ratio: 1 });
 
   await page.getByRole('heading', { name: 'From other devices' }).locator('xpath=following-sibling::*[1]').getByRole('button').first().click();
-  const box = page.getByLabel('Passphrase for this backup');
+  const box = theirPassphrase(page);
   await expect(page.getByRole('heading', { name: /^Backup from/ })).toBeInViewport();
   // A phone on its side shows which backup it is, and the rest by scrolling.
   if ((page.viewportSize()?.height ?? 0) > 600) {
@@ -240,5 +251,62 @@ test('a backup locked with another passphrase asks for it where it can be seen, 
   await page.getByRole('button', { name: 'Unlock and check' }).click();
   await expect(page.getByText('It opens, and it’s complete')).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Backup from/ })).toBeInViewport();
-  await expect(page.getByRole('heading', { name: 'Restore', exact: true })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'All backups', exact: true })).toBeInViewport();
+});
+
+test('the Backup screen offers two backups, opens one to look at, and comes back to it', async ({ page }) => {
+  const google = createPretendGoogle();
+  // Its clock starts long ago, and this is about how old each one is.
+  google.skip(Date.now() - 30 * 60_000 - Date.parse('2026-01-02T00:00:00Z'));
+  await pretend(page, google);
+  await connect(page);
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(page)).toBeVisible();
+  await expect(page.getByText('so there’s nothing to go back to')).toBeVisible();
+  const [first] = google.in('muz-core', 'backup');
+  if (!first) throw new Error('No backup');
+  for (const days of [2, 5, 9]) google.put({ ...first, id: `old-${days}`, createdTime: new Date(Date.now() - days * 86_400_000).toISOString() });
+  await backToList(page);
+  await addItem(page, 'Scarf', '5');
+  await light(page).click();
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(page)).toBeVisible();
+  const rows = page.getByRole('button', { name: /1 item/ });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Before your last changes');
+  await expect(rows.last()).toContainText('5 days ago');
+
+  await rows.first().click();
+  await expect(page.getByRole('heading', { name: 'If you restore this' })).toBeVisible();
+  await expect(page.getByText('This replaces everything here now:')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('heading', { name: 'Everything is backed up' })).toBeVisible();
+
+  // As it was left, once back from a screen that it opened.
+  await openAll(page);
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Fewer options' })).toBeVisible();
+});
+
+test('the Backup screen reconnects by itself, and has a button when Google wants the user', async ({ page }) => {
+  await page.clock.install();
+  const google = createPretendGoogle();
+  const visits = await pretend(page, google, [PASS, PASS, { error: 'interaction_required' }, PASS]);
+  await connect(page);
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(page)).toBeVisible();
+  for (const visit of [2, 3]) {
+    await goTo(page, '');
+    await page.clock.fastForward('02:00:00');
+    await page.evaluate(() => { document.documentElement.dataset['before'] = 'yes'; });
+    await goTo(page, 'backup');
+    await page.clock.runFor(3_000);
+    await expect(page.locator('html:not([data-before]) main')).toBeVisible();
+    expect(visits).toHaveLength(visit);
+    expect(page.url()).toMatch(/#\/backup$/);
+    if (visit === 2) await expect(backedUp(page)).toBeVisible();
+  }
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Backups to Google Drive have stopped. Google wants you to sign in again. Your data is safe on this device.');
+  await goThroughGoogle(page, page.getByRole('button', { name: 'Reconnect Google Drive' }));
+  await expect(page.getByRole('button', { name: 'Back up now' })).toBeVisible();
 });

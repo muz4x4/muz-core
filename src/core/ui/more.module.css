@@ -1,0 +1,5 @@
+.more { display: flex; align-items: center; gap: 8px; min-height: 48px; color: var(--accent); font-size: 16px; font-weight: 700; }
+.centred { width: 100%; justify-content: center; }
+.more svg { transform: rotate(90deg); }
+.more[aria-expanded='true'] svg { transform: rotate(-90deg); }
+.rest:not([hidden]) { display: grid; gap: 14px; }
