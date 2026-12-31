@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addItem, skipSetup } from '../steps';
-import { openSite } from './site';
+import { explainFailure, openSite } from './site';
+
+test.afterEach(({ page }, info) => explainFailure(page, info));
 
 const BUILD = 'dist';
 
@@ -143,8 +145,9 @@ test('a new version that the browser never brings is loaded from the start, and 
   try {
     await openWithData(page, site);
     site.publishNumberOnly('99.0.0');
-    await check(page);
     for (const isHeldAfter of [true, false]) {
+      // After opening afresh it says nothing by itself for 10 minutes, but it answers when asked.
+      await check(page);
       const ready = page.getByRole('button', { name: /A new version is ready$/ });
       await expect(ready).toBeVisible({ timeout: 15_000 });
       const dialog = page.getByRole('alertdialog');

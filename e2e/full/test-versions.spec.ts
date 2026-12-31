@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addItem, backToList, skipSetup } from '../steps';
 import { VERSIONS } from './builds';
-import { openSite } from './site';
+import { explainFailure, openSite } from './site';
+
+test.afterEach(({ page }, info) => explainFailure(page, info));
 
 const pill = (page: Page, version: string) => page.getByRole('button', { name: `Version ${version}`, exact: true });
 const TITLES = ['Hat', 'Scarf', 'Gloves'];

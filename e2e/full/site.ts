@@ -1,3 +1,4 @@
+import type { Page, TestInfo } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -6,6 +7,24 @@ import { config } from '../../src/app/config';
 
 const BASE = `/${config.repoName}/`;
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+
+const asked: string[] = [];
+/**
+ * What the app did and what was asked of the site, with the time in milliseconds, when a test of updates has failed. One
+ * failed twice on 31 December 2026 with nothing to show why.
+ */
+export async function explainFailure(page: Page, info: TestInfo): Promise<void> {
+  const requests = asked.splice(0);
+  if (info.status === info.expectedStatus) return;
+  const app = await page.evaluate(async (key) => {
+    const worker = await Promise.race([navigator.serviceWorker.getRegistration(), new Promise<undefined>((resolve) => { setTimeout(resolve, 2_000); })]);
+    const [installing, waiting, active, controller] = [worker?.installing, worker?.waiting, worker?.active, navigator.serviceWorker.controller].map((one) => one?.state ?? 'none');
+    return { history: localStorage.getItem(key) ?? '[]', workers: { installing, waiting, active, controller }, session: { ...sessionStorage } };
+  }, `${config.repoName}:update-history`).catch(() => null);
+  const history = (JSON.parse(app?.history ?? '[]') as { at: number; what: string }[]).map(({ at, what }) => `${at} app: ${what}`);
+  const lines = [...history, ...requests].sort((one, other) => parseInt(one, 10) - parseInt(other, 10));
+  console.log([`${info.project.name}, ${info.title}`, JSON.stringify({ workers: app?.workers, session: app?.session, now: Date.now() }), ...lines.slice(-80)].join('\n'));
+}
 
 /** Serves one build, then others from the same address, as releases do. */
 export async function openSite(first: string) {
@@ -19,6 +38,7 @@ export async function openSite(first: string) {
   let looks = 0;
   let oldPage: Buffer | null = null;
   const server = createServer((request, response) => {
+    asked.push(`${Date.now()} site: ${folder} ${request.url ?? ''}`);
     if (isDown) return void response.writeHead(503).end();
     const path = normalize(new URL(request.url ?? '/', 'http://localhost').pathname.replace(BASE, '/'));
     const send = (type: string, body: string | Buffer) => void response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' }).end(body);
