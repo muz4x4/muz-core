@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
+import { expect, test, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
 import { createPretendGoogle, type PretendGoogle } from '../src/core/drive/pretendGoogle';
 import { addItem, backToList, choosePassphrase, PASSPHRASE, skipSetup } from './steps';
 
@@ -36,6 +36,16 @@ async function pretend(page: Page, google: PretendGoogle, answers: Record<string
 }
 const light = (page: Page) => page.getByRole('button', { name: /^Backup: / });
 
+/**
+ * Taps a button that goes to Google and straight back, and waits for the page that comes after. The screen before looks
+ * the same, and moving the clock on while the page is leaving can wait for good in Safari's engine.
+ */
+async function goThroughGoogle(page: Page, button: Locator): Promise<void> {
+  await page.evaluate(() => { document.documentElement.dataset['before'] = 'yes'; });
+  await button.click();
+  await expect(page.locator('html:not([data-before]) main')).toBeVisible();
+}
+
 async function connect(page: Page): Promise<void> {
   await page.goto('./');
   await skipSetup(page);
@@ -43,7 +53,7 @@ async function connect(page: Page): Promise<void> {
   await light(page).click();
   await page.getByRole('button', { name: 'Choose a passphrase first' }).click();
   await choosePassphrase(page);
-  await page.getByRole('button', { name: 'Connect Google Drive' }).click();
+  await goThroughGoogle(page, page.getByRole('button', { name: 'Connect Google Drive' }));
   await expect(page.getByRole('heading', { name: 'Google Drive', exact: true })).toBeVisible();
 }
 
@@ -84,12 +94,12 @@ test('backs up by itself, and asks for a sign-in on whatever screen is open once
   await backToList(page);
   await addItem(page, 'Scarf', '5');
   await backToList(page);
+  // The clock also goes on by itself, and the app looks every 5 seconds.
   await page.clock.fastForward('02:00:00');
-  await page.clock.runFor(30_000);
   const question = page.getByRole('alertdialog', { name: 'Sign in to Google' });
-  await expect(question).toBeVisible();
+  await expect(question).toBeVisible({ timeout: 15_000 });
   expect(visits[1]?.get('prompt')).toBe('none');
-  await question.getByRole('button', { name: 'Sign in to Google' }).click();
+  await goThroughGoogle(page, question.getByRole('button', { name: 'Sign in to Google' }));
   await expect(page.getByRole('heading', { name: 'Items' })).toBeVisible();
   await page.clock.runFor(30_000);
   await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');

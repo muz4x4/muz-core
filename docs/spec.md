@@ -217,11 +217,14 @@ By Muz on 31 December 2026, from the Home Screen, with versions 0.3.0 to 0.3.6-t
 | A slow data change closed part way, then **Try again** | Yes | Yes, with 0.3.6-t9 |
 | Works in aeroplane mode | Yes | Yes |
 | Undo, redo, and an unsaved item kept after closing | Yes | Not tried |
-| Backup to a file, and the light goes green | Yes | Not tried |
-| Restore | Yes, its own backup | Yes, the iPad's backup with its passphrase |
+| Backup to a file | Yes, and the light went green | Yes |
+| Restore | Yes, its own backup, and the iPhone's | Yes, the iPad's backup with its passphrase |
+| A backup locked with a passphrase changed on the other device opens with the new one | Yes | Not tried |
 | A wrong passphrase is refused | Not tried | Yes |
 
 **The black screen.** The likely cause is that GitHub gave out the old page with the new files just after a release, and the iPhone stored the mix. It was reproduced in test browsers and the repair worked on the iPhone, but nobody saw GitHub send the old page.
+
+**No passphrase asked for.** The iPad restored the iPhone's backup without asking. By the code that is right: the iPhone had been set up from the iPad's backup and most likely kept its lock, so the iPad already had the passphrase.
 
 **Still open**
 1. The passphrase filled in from the Passwords app with Face ID, on a second device.
