@@ -38,7 +38,7 @@ it('counts changes that aren’t backed up, and a restored backup counts as back
   await data.edit((records) => records);
   expect(data.get().backup.unsavedChanges).toBe(1);
   await data.replaceAll(state.data, 77);
-  expect(data.get().backup).toEqual({ ...NEVER_CHANGED, lastBackupAt: 77, lastChangeAt: 77 });
+  expect(data.get().backup).toEqual({ ...NEVER_CHANGED, lastBackupAt: 77, lastChangeAt: 77, changes: expect.any(Number) });
   expect(data.steps.get().past).toEqual([]);
 });
 

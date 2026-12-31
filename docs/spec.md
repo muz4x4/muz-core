@@ -205,7 +205,7 @@ Muz, 31 December 2026:
 
 ## 13. Tried on real devices
 
-By Muz on 31 December 2026, from the Home Screen, with versions 0.3.0 to 0.3.6-t6.
+By Muz on 31 December 2026, from the Home Screen, with versions 0.3.0 to 0.3.6-t9.
 
 | | iPad | iPhone |
 | --- | --- | --- |
@@ -213,8 +213,8 @@ By Muz on 31 December 2026, from the Home Screen, with versions 0.3.0 to 0.3.6-t
 | The first update of a new copy | Not tried | Yes, from 0.3.6 to 0.3.6-t6. In 0.3.5 it went black |
 | A copy that opens black is repaired, with its data | Never happened | Yes, by 0.3.6, after closing and reopening once |
 | "Update ready" says what is holding an update up | Yes | Not tried |
-| A data change that fails puts the data back, and the next version fixes it | Yes | Not tried |
-| A slow data change closed part way, then **Try again** | Yes | Not tried |
+| A data change that fails puts the data back, and the next version fixes it | Yes | Yes, with 0.3.6-t7 and -t8 |
+| A slow data change closed part way, then **Try again** | Yes | Yes, with 0.3.6-t9 |
 | Works in aeroplane mode | Yes | Yes |
 | Undo, redo, and an unsaved item kept after closing | Yes | Not tried |
 | Backup to a file, and the light goes green | Yes | Not tried |
@@ -226,7 +226,7 @@ By Muz on 31 December 2026, from the Home Screen, with versions 0.3.0 to 0.3.6-t
 **Still open**
 1. The passphrase filled in from the Passwords app with Face ID, on a second device.
 2. The two messages for an app that can't start or is slow to arrive, which only test browsers have shown.
-3. On the iPad, the top edge of the bar looks blurred under the clock. A WebKit fault with that description (301994) is open.
+3. On the iPad, the top edge of the bar looks blurred under the clock. It isn't this app's own fault: Spend Analyser, with the other kind of status bar, has it too. It is most likely a WebKit fault (301994), so it is left alone until Apple fixes it.
 4. On the iPhone, the window for choosing a backup file opened in another app's folder, and showed more places only after Recently Deleted was tapped. iOS decides that, not the app.
 
 ## 14. Google Drive backups
@@ -237,7 +237,7 @@ Built in 0.4.0. The rules are in the skill, section 6. This is how the core keep
 2. **Folders:** `MUZ-APPS`, marked as shared, and one for the app inside it. If two devices each make one at the same moment, all of them use the older.
 3. **When:** about 20 seconds after the last change, while the app is open and signed in. Drive has to hold everything, even what is already safe in a file. The first backup is made soon after connecting.
 4. **Counted only when whole.** Google's checksum of what arrived must match what was sent, and the file is read back if Google gives none. Only then does the light turn green and an old backup go to the bin. A damaged upload is binned.
-5. **Seven are kept for each device,** because without syncing two devices can hold different data. The places go in this order: the newest, those from just before a restore (up to 3), the biggest of the newest day, the last of each earlier day, then the newest of the rest. So a day of small changes or mistakes can't push out the days before it. `retention.ts` has the rule.
+5. **Seven are kept for each device,** because without syncing two devices can hold different data. The places go in this order: the newest, those from just before a restore (up to 3, for a week), the biggest of the newest day, the last of each earlier day, then the newest of the rest. So a day of small changes or mistakes can't push out the days before it. `retention.ts` has the rule.
 6. **Never sent:** data from a window that another has overtaken, and an empty list standing in for data that can't be read.
 7. **Rollback copies** go up when the app next has a connection and a sign-in. An update never waits for them. One that keeps failing sends its copy once, and a copy that Google refuses never stops the backups. The last two for each device are kept.
 8. **After a failure:** with no connection it tries again at 5 seconds, then doubles the wait up to 60. After anything else it waits 5 minutes. Coming back to the app tries at once. Each upload has an ID from Google that is saved first, so if the answer is lost, the next try finds that file instead of leaving a second copy.

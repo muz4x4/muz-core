@@ -11,6 +11,8 @@ export interface BackupRecord {
   remindAfter: Timestamp | null;
   /** How many changes no backup holds. */
   unsavedChanges: number;
+  /** Goes up with every change and never down, so two made in the same moment can be told apart. Missing in data from before 0.4.0. */
+  changes?: number;
 }
 
 export type BackupStatus = 'backed-up' | 'due' | 'overdue';
@@ -29,7 +31,7 @@ export function backupStatus(record: BackupRecord, now: Timestamp): BackupStatus
 }
 
 export function recordChange(record: BackupRecord, now: Timestamp): BackupRecord {
-  return { ...record, firstUnsavedChangeAt: record.firstUnsavedChangeAt ?? now, lastChangeAt: now, unsavedChanges: record.unsavedChanges + 1 };
+  return { ...record, firstUnsavedChangeAt: record.firstUnsavedChangeAt ?? now, lastChangeAt: now, unsavedChanges: record.unsavedChanges + 1, changes: (record.changes ?? 0) + 1 };
 }
 
 /** `madeAt` is when the backup was prepared, and `held` how many changes were waiting then. The user may confirm it a while later. */

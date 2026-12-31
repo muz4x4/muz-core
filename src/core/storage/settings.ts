@@ -51,8 +51,8 @@ export interface GoogleSession {
 /** What this device has put in Google Drive. */
 export interface DriveRecord {
   deviceId: string;
-  /** The `lastChangeAt` of the data that the newest backup there holds. Undefined until there is one. */
-  holds?: Timestamp | null;
+  /** Which data the newest backup there holds: how many changes had been made, and when the last was. Undefined until there is one. */
+  holds?: string;
   lastBackupAt: Timestamp | null;
   /** The newest backup there. */
   newest: string | null;

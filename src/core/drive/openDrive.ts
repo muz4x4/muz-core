@@ -8,6 +8,8 @@ import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
 
 const KEPT_ROLLBACKS = 2;
 const KEPT_BEFORE_RESTORES = 3;
+/** After this long nobody is likely to be putting a wrong restore right, and earlier days need the places. */
+const KEPT_BEFORE_RESTORES_FOR = 7 * 86_400_000;
 /** After the last change, so one backup holds a run of them. */
 const BACK_UP_AFTER = 20_000;
 const LOOK_EVERY = 5_000;
@@ -64,12 +66,13 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   const canLock = () => !backups.isEncrypted || backups.hasPassphrase.get();
   const lastChange = () => real.get().backup.lastChangeAt;
+  const whatIsHere = () => JSON.stringify([real.get().backup.changes ?? 0, lastChange()]);
   /** Which copy it is, whatever the time it was made, so trying a failed update again doesn't send the same data twice. */
   const nameOf = ({ document, toFormats }: RollbackCopy) => JSON.stringify([document.formats, toFormats, document.savedBy, document.backup.lastChangeAt]);
   const isRollbackDue = () => rollback !== null && nameOf(rollback) !== record.rollbackSent;
   function isUpToDate(): boolean {
     if (record.holds === undefined) return lastChange() === null && countRecords(real.get().data, kinds) === 0;
-    return record.holds === lastChange();
+    return record.holds === whatIsHere();
   }
   /** Google Drive has to have everything, even what is safe in a file already. */
   function isBackupDue(): boolean {
@@ -168,25 +171,38 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return { made, files, madeAt, held };
   }
 
+  /** Keeps a backup from before a restore. The first ones of a day stay, because the good one is most likely from before the first restore. */
+  function protect(saved: DriveRecord, id: string | null): DriveRecord {
+    const today = saved.beforeRestores.filter(({ at }) => localDate(at) === localDate(now()));
+    if (id === null || today.some((one) => one.id === id)) return saved;
+    return { ...saved, beforeRestores: [...today, { id, at: now() }].slice(0, KEPT_BEFORE_RESTORES) };
+  }
+
   async function sendBackup(): Promise<void> {
     if (!canLock()) throw new JobError('Choose a backup passphrase first.');
     // This window's data would be older than what is saved.
     if (!(await real.isCurrent())) throw new JobError('Your data was changed in another window. Close and reopen the app, then try again.');
     say(backups.isEncrypted ? 'Locking your data with your passphrase' : 'Getting your data ready', 0.15);
     await keep({ unfinished: 'started' });
-    let holds = lastChange();
-    const { made, files, madeAt, held } = await deliver('backup', JSON.stringify(holds), () => {
+    let holds = whatIsHere();
+    let replacements = real.replacements.get();
+    const { made, files, madeAt, held } = await deliver('backup', holds, () => {
       // Read in the same moment as the data itself.
-      holds = lastChange();
+      holds = whatIsHere();
+      replacements = real.replacements.get();
       return backups.prepare(real);
     });
-    await keep({ unfinished: null, attempt: null, holds, newest: made.id, lastBackupAt: madeAt, checkedAt: now() });
+    await change((saved) => {
+      const next = { ...saved, unfinished: null, attempt: null, holds, newest: made.id, lastBackupAt: madeAt, checkedAt: now() };
+      // A restore while this was on its way, so this holds what was there before it.
+      return real.replacements.get() === replacements ? next : protect(next, made.id);
+    });
     wasInterrupted = false;
     // If it can't be noted, the light stays yellow and says so. The backup itself is safe.
     await real.confirmBackup(madeAt, held);
     say('Tidying up old backups', 0.85);
     const mine = files.filter((file) => file.role === 'backup' && file.deviceId === record.deviceId && file.id !== made.id);
-    await tidy(backupsToBin([made, ...mine], record.beforeRestores.map(({ id }) => id)));
+    await tidy(backupsToBin([made, ...mine], record.beforeRestores.filter(({ at }) => Math.abs(now() - at) < KEPT_BEFORE_RESTORES_FOR).map(({ id }) => id)));
   }
 
   async function sendRollback(copy: RollbackCopy): Promise<void> {
@@ -308,12 +324,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   // Only a reason to try sooner. The device can be wrong about being offline, so nothing waits for this.
   window.addEventListener('online', cameBack);
   real.subscribe(refresh);
-  real.replacements.subscribe(() => void change((saved) => {
-    if (!saved.newest) return saved;
-    const today = saved.beforeRestores.filter(({ at }) => localDate(at) === localDate(now()));
-    // The first ones stay, because the good one is most likely from before the first restore.
-    return { ...saved, beforeRestores: [...today, { id: saved.newest, at: now() }].slice(0, KEPT_BEFORE_RESTORES) };
-  }).catch(() => undefined));
+  // One whose answer was lost may be there as well, and hold more.
+  real.replacements.subscribe(() => void change((saved) => protect(protect(saved, saved.newest), saved.attempt?.role === 'backup' ? saved.attempt.id : null)).catch(() => undefined));
   setInterval(() => void drive.look(), LOOK_EVERY);
   return drive;
 }

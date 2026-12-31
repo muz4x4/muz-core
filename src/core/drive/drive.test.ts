@@ -98,6 +98,22 @@ describe('signing in', () => {
     expect(location.hash).toBe('#/backup');
   });
 
+  it('a phone that loses the note is sent to Google once, not over and over', async () => {
+    await wait((await connected()).drive);
+    const { drive, real } = await start();
+    await real.edit(write('Second'));
+    ahead += 2 * 60 * MINUTE;
+    const before = left.length;
+    await drive.look();
+    expect(left).toHaveLength(before + 1);
+    comeBack(PASS);
+    sessionStorage.clear();
+    const back = await start();
+    expect(back.drive.state.get().needsUser).toBe(true);
+    await wait(back.drive, 30 * MINUTE);
+    expect(left).toHaveLength(before + 1);
+  });
+
   it('asks only for the app’s own files, and comes back to the same screen without the pass in the address', async () => {
     location.hash = '#/restore';
     const core = await start();
@@ -493,6 +509,71 @@ describe('which old backups are kept', () => {
     }
     expect(good?.trashed).toBe(false);
     expect(backupsThere()).toHaveLength(7);
+  });
+
+  it.each(['/generateIds', '/upload/'])('nor the one that was still on its way when the restore was made, at %s', async (place) => {
+    const core = await connected();
+    await wait(core.drive);
+    const older = await core.backups.open(backupsThere()[0]?.text ?? '');
+    if (!older) throw new Error('No backup');
+    await earlierDays();
+    await core.real.edit(write('Good'));
+    const sending = google.fetch;
+    let isRestored = false;
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      if (address.includes(place) && !isRestored) {
+        isRestored = true;
+        await core.backups.restore(core.real, older);
+      }
+      return sending(address, options);
+    });
+    await wait(core.drive);
+    const good = backupsThere().at(-1);
+    for (let tried = 0; tried < 8; tried += 1) {
+      await core.real.edit(write(`A much longer note than any before it, number ${tried}`));
+      await wait(core.drive);
+    }
+    expect(isRestored).toBe(true);
+    expect(good?.trashed).toBe(false);
+  });
+
+  it('those from before a restore give up their places after a week', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const older = await core.backups.open(backupsThere()[0]?.text ?? '');
+    if (!older) throw new Error('No backup');
+    const early = [...backupsThere()];
+    for (let tried = 0; tried < 3; tried += 1) {
+      await core.backups.restore(core.real, older);
+      await core.real.edit(write(`Try ${tried}`));
+      await wait(core.drive);
+      early.push(...backupsThere().slice(-1));
+    }
+    for (let day = 0; day < 10; day += 1) {
+      google.skip(DAY);
+      ahead += DAY;
+      await core.drive.signIn();
+      comeBack(PASS);
+      const next = await start();
+      await next.real.edit(write(`Day ${day}`));
+      await wait(next.drive);
+    }
+    expect(backupsThere()).toHaveLength(7);
+    expect(early.filter(({ trashed }) => !trashed)).toHaveLength(0);
+  });
+
+  it('a change in the same millisecond as the last one still counts', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      const core = await connected();
+      await core.real.edit(write('Second'));
+      await wait(core.drive);
+      expect(core.drive.state.get().isBackedUp).toBe(true);
+      await core.real.edit(write('Third'));
+      expect(core.drive.state.get().isBackedUp).toBe(false);
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
   });
 
   it('a backup that the user bins in Drive is made again', async () => {

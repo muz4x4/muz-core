@@ -104,7 +104,7 @@ export function createDataStore(repository: Repository, initial: DataState, { is
     }),
     replacements,
     replaceAll: (data, backedUpAt) => (isViewOnly ? Promise.resolve(VIEW_ONLY) : update(
-      ({ backup }) => ({ data, backup: backedUpAt === null ? recordChange(backup, now()) : { ...NEVER_CHANGED, lastBackupAt: backedUpAt, lastChangeAt: backedUpAt } }),
+      ({ backup }) => ({ data, backup: backedUpAt === null ? recordChange(backup, now()) : { ...NEVER_CHANGED, lastBackupAt: backedUpAt, lastChangeAt: backedUpAt, changes: (backup.changes ?? 0) + 1 } }),
       () => NO_STEPS,
     ).then((problem) => {
       if (problem === null) replacements.set(replacements.get() + 1);

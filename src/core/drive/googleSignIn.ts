@@ -93,8 +93,10 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
   }
   if (answer && 'token' in answer) {
     await keep({ token: answer.token, expiresAt: now() + answer.lastsFor, email: session?.email ?? null, mustAsk: false, renewedAt: session?.renewedAt ?? 0 });
-  } else if (answer && answer.problem !== 'lost') {
-    await change({ token: '', mustAsk: true });
+  } else if (answer) {
+    // After a lost one too, or a phone that loses each note would be sent to Google and back over and over. A lost one
+    // says nothing about the pass already held.
+    await change({ ...(answer.problem === 'lost' ? {} : { token: '' }), mustAsk: true });
   }
 
   function leave(isSilent: boolean): void {
