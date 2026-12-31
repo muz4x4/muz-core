@@ -2,6 +2,24 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.5.0
+- **Items can have a file attached,** such as a PDF or a photo. Tap **Attach a file** in an item.
+- **Big backups to Google Drive.** Each attached file is sent once, and later backups send only what's new. A big file goes in parts, and carries on from the same place after the app is left, closed or loses its connection.
+- **The app can be used while files are sent.** It says which file it's on, such as "Sending receipt.pdf, 12 of 40". A change you make goes to Drive first, and the files carry on after it.
+- **The backup light stays yellow until every file is there.** Until then Restore says how many a backup is still missing.
+- **Restore downloads the files before it replaces anything.** If it's cut off, trying again fetches only the rest. If some can't be had, it names them first.
+- **Backups are compressed,** in Google Drive and in files. Older backups still open. A version before 0.5.0 can't open a new one, and says to update.
+- A backup over 5 MB now goes to Google Drive.
+- **The app never deletes attached files from Google Drive,** even once their item is gone, so older backups can always bring them back. They take up room there until you delete them yourself.
+- **Test version** has a row that adds 80 MB of made-up files, to try all this on a real device.
+- The items' data format changes, so the first start makes a rollback copy.
+- **A save that never finishes no longer holds up updates and backups for ever.** After 15 seconds the app stops waiting, and says to close it fully, open it again and check the last change. A save that finishes late can't replace anything newer.
+
+- For apps:
+  - `files` in `config.ts` is `'locked'`, `'open'` or left out. `open` keeps attached files as ordinary PDFs and photos in Google Drive. It can be changed later, but after `open` becomes `locked` the open copies stay there until the user deletes them.
+  - A record keeps what `core.files.add` gives back, and `AttachedFileBox` is a ready-made box for it. The core finds the files in records by itself.
+  - A backup file holds up to 100 MB of attached files, so an app with more needs `drive`.
+
 ## 0.4.4
 - **The top of the app should no longer look blurred on an iPad or iPhone.** iOS adds that blur itself, and the app now gives it what it needs to leave it out. This can't be tested without a real device.
 - A copy added to the Home Screen before this version may stay blurred until it is removed and added again. **Removing it deletes its data, so make a backup and check it first.**

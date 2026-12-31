@@ -1,5 +1,5 @@
 import { NEVER_CHANGED, recordBackup, recordChange, snoozeReminder, UnreadableDataError, type Records, type SavedData, type Timestamp } from '../domain';
-import { SaveRefusedError, type DataState, type Repository } from '../storage';
+import { SaveRefusedError, StuckSaveError, type DataState, type Repository } from '../storage';
 import { createStore, type Store } from './store';
 
 const MOST_STEPS = 50;
@@ -57,9 +57,10 @@ export function createDataStore(repository: Repository, initial: DataState, { is
   function update(change: (state: DataState) => DataState, nextSteps: (before: Records) => Steps = steps.get): Promise<string | null> {
     saving += 1;
     const save = lastSave.then(async () => {
+      const before = store.get();
+      let next = before;
       try {
-        const before = store.get();
-        const next = change(before);
+        next = change(before);
         if (next === before) return null;
         if (next.data !== before.data) check(next.data);
         await repository.save(next);
@@ -67,8 +68,10 @@ export function createDataStore(repository: Repository, initial: DataState, { is
         store.set(next);
         return null;
       } catch (error) {
-        const problem = error instanceof SaveRefusedError ? error.message : error instanceof UnreadableDataError ? `${error.message} Your data is as it was before.` : NOT_SAVED;
+        const problem = error instanceof SaveRefusedError || error instanceof StuckSaveError ? error.message : error instanceof UnreadableDataError ? `${error.message} Your data is as it was before.` : NOT_SAVED;
         saveProblem.set(problem);
+        // It may still go in, and no backup would have it. So the light says that there is something to back up.
+        if (error instanceof StuckSaveError && next.data !== before.data) store.set({ ...before, backup: recordChange(before.backup, now()) });
         return problem;
       } finally {
         saving -= 1;

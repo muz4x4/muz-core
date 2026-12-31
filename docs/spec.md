@@ -43,10 +43,11 @@ Three files in `src/app/`. Nothing inside `src/core/` is ever edited in an app.
 | `themeColour` | `#15161c` | Status bar |
 | `encrypt` | on or off | On for money or private data. Applies to backup files, Drive backups, synced copies and rollback copies in Drive |
 | `drive` | on or off | Google Drive backups. Needs `src/core/drive`, which `copy-core.ts` gives only to apps with this on |
+| `files` | `'locked'`, `'open'` or left out | For an app whose records can have files attached. `locked`: only the app can open them in Google Drive, and `encrypt` has to be on. `open`: ordinary files there, with their own names (Muz, 1 January 2027). It can be changed later |
 | `sync` | on or off | Stage two, not built yet, so it must be off. Needs `drive` on |
 | `googleClientId` | public ID | Needed when `drive` is on. Never a client secret |
 
-1. The core refuses to start if `repoName` is missing, `sync` is on without `drive`, or `drive` is on without a client ID.
+1. The core refuses to start if `repoName` is missing, `sync` is on without `drive`, `files` is `locked` without `encrypt`, or `drive` is on without a client ID.
 2. Turning `encrypt`, `drive` or `sync` on or off after release is a major change.
 3. The published version always comes from `version.json`, so it is no longer a setting.
 
@@ -112,6 +113,7 @@ A real but tiny app in its own repo, `muz-core`. It is the working example, the 
 | Amount | number | **Keep both and ask** |
 | Date | plain date | Later change wins, with a note |
 | Done | yes or no | Later change wins, with a note |
+| File | attached file | Later change wins, with a note |
 | Saved at | moment in UTC | Set by the app |
 
 1. Actions: add, edit, save, delete, undo, redo, and select several to delete. A record is saved with its **Save** button. Settings save by themselves.
@@ -250,7 +252,7 @@ Built in 0.4.0. The rules are in the skill, section 6. This is how the core keep
 9. **Renewing the sign-in** happens only when there is something to send, nothing is half done, nobody has touched the screen for 10 seconds, and no new version is waiting. If only the user can sign in, a pop-up asks. It can be put off for a day.
 10. **Binned in Drive by the user:** the app notices when Restore lists the backups, and otherwise about once a day while it is signed in. It then makes a new backup.
 11. **Two windows** share one saved sign-in and one record. A disconnect in one ends it in the other.
-12. **Limit:** a backup over 5 MB isn't sent, and the app says so. Google needs another way of uploading for those, and it isn't built. An app with that much data needs it first.
+12. **Attached files and big backups** have their own design, in [big-backups.md](big-backups.md). Built in 0.5.0.
 13. **An app's own part:** its address must be on the Google project's list, and `connect-src` in `vite.config.ts` lets it reach Google only when `drive` is on.
 
 14. **No second copy of the same data.** The device remembers a checksum of what each of its backups holds. If a restore brings back what one of them has, that one counts as the backup, once Google says it is still there.
@@ -258,4 +260,4 @@ Built in 0.4.0. The rules are in the skill, section 6. This is how the core keep
 
 16. **Room:** the app asks Google how much is free after a backup, at most once an hour, and when Restore opens. The permission it has covers that. It warns under 500 MB, or a twentieth of a small account. Google counts Gmail, Photos and the bin too. Binned backups take up room until Google clears them after 30 days.
 
-The tests use a pretend Google (`pretendGoogle.ts`). Section 13 has what passed with the real one. Still to try: the quiet renewal after an hour, and closing the app part way through an upload.
+The tests use a pretend Google (`pretendGoogle.ts`). Section 13 has what passed with the real one. Still to try: the quiet renewal after an hour, closing the app part way through an upload, and everything about attached files. `e2e/files.spec.ts` runs the pretend Google as a real server, because only that can give the 308 answer that sending in parts depends on.

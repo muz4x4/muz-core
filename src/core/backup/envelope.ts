@@ -1,11 +1,14 @@
 import { UnreadableDataError } from '../domain';
 import type { BackupLock } from '../storage';
+import { canZip, unzip, zip } from './zip';
 
 /**
  * The outside of a backup file. It says which app made it and how to unlock it. Everything else is encrypted with
  * AES-GCM, using a key made from the user's passphrase with PBKDF2. An app with `encrypt` off writes it plainly.
  */
-const FILE_VERSION = 1;
+const FILE_VERSION = 2;
+/** What an app from before compression and attached files can still open. */
+const PLAIN_VERSION = 1;
 /** OWASP's recommended minimum for PBKDF2 with SHA-256. Slows down guessing. */
 const ITERATIONS = 600_000;
 /** A damaged or hostile file could otherwise ask for hours of work. */
@@ -18,8 +21,9 @@ interface Locked {
   salt: Bytes;
   iv: Bytes;
   data: Bytes;
+  isZipped: boolean;
 }
-export type Envelope = Locked | { isLocked: false; contents: unknown };
+export type Envelope = Locked | { isLocked: false; contents: unknown } | { isLocked: false; zipped: Bytes };
 
 export class BackupError extends UnreadableDataError {
   override name = 'BackupError';
@@ -38,14 +42,19 @@ export async function deriveLock(passphrase: string, { salt, iterations }: Pick<
   return { key, salt, iterations, madeAt: Date.now() };
 }
 
-/** `lock` is null only in an app whose backups aren't encrypted. */
+/** Compressed first, because locked data doesn't shrink. `lock` is null only in an app whose backups aren't encrypted. */
 export async function seal(app: string, contents: object, lock: BackupLock | null): Promise<string> {
-  if (!lock) return JSON.stringify({ app, fileVersion: FILE_VERSION, contents });
+  const plain = new TextEncoder().encode(JSON.stringify(contents));
+  const small = canZip() ? await zip(plain) : plain;
+  const isZipped = small.length < plain.length;
+  // An older app would restore the data and say nothing about its attached files.
+  const isNew = isZipped || 'files' in contents;
+  const outside = { app, fileVersion: isNew ? FILE_VERSION : PLAIN_VERSION, ...(isZipped ? { isZipped } : {}) };
+  const data = isZipped ? small : plain;
+  if (!lock) return JSON.stringify(isZipped ? { ...outside, data: toBase64(data) } : { ...outside, contents });
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, lock.key, new TextEncoder().encode(JSON.stringify(contents)));
-  return JSON.stringify({
-    app, fileVersion: FILE_VERSION, iterations: lock.iterations, salt: toBase64(lock.salt), iv: toBase64(iv), data: toBase64(new Uint8Array(sealed)),
-  });
+  const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, lock.key, data);
+  return JSON.stringify({ ...outside, iterations: lock.iterations, salt: toBase64(lock.salt), iv: toBase64(iv), data: toBase64(new Uint8Array(sealed)) });
 }
 
 export async function unseal(envelope: Locked, lock: BackupLock): Promise<unknown> {
@@ -55,7 +64,20 @@ export async function unseal(envelope: Locked, lock: BackupLock): Promise<unknow
   } catch {
     throw new BackupError('That passphrase doesn’t open this backup. If you’re sure it’s right, the file is damaged.');
   }
-  return JSON.parse(new TextDecoder().decode(plain));
+  return read(new Uint8Array(plain), envelope.isZipped);
+}
+
+/** What is in a backup that isn't locked. */
+export const contentsOf = (envelope: Exclude<Envelope, Locked>): Promise<unknown> =>
+  'zipped' in envelope ? read(envelope.zipped, true) : Promise.resolve(envelope.contents);
+
+async function read(bytes: Bytes, isZipped: boolean): Promise<unknown> {
+  if (isZipped && !canZip()) throw new BackupError('This browser is too old to open this backup. Update the device, then try again.');
+  try {
+    return JSON.parse(new TextDecoder().decode(isZipped ? await unzip(bytes) : bytes));
+  } catch {
+    throw notABackup();
+  }
 }
 
 /** A few words about a file, short enough to go beside it. Locked like the file itself, because Google can read them. */
@@ -91,10 +113,18 @@ export function readEnvelope(app: string, text: string): Envelope {
   if (file['fileVersion'] > FILE_VERSION) throw new BackupError('A newer version of the app made this backup. Update the app, then try again.');
   if (file['contents'] !== undefined) return { isLocked: false, contents: file['contents'] };
   const { iterations, salt, iv, data } = file;
+  const isZipped = file['isZipped'] === true;
+  if (isZipped && salt === undefined && typeof data === 'string') {
+    try {
+      return { isLocked: false, zipped: fromBase64(data) };
+    } catch {
+      throw notABackup();
+    }
+  }
   if (typeof iterations !== 'number' || iterations < 1 || iterations > MOST_ITERATIONS) throw notABackup();
   if (typeof salt !== 'string' || typeof iv !== 'string' || typeof data !== 'string') throw notABackup();
   try {
-    return { isLocked: true, iterations, salt: fromBase64(salt), iv: fromBase64(iv), data: fromBase64(data) };
+    return { isLocked: true, iterations, salt: fromBase64(salt), iv: fromBase64(iv), data: fromBase64(data), isZipped };
   } catch {
     throw notABackup();
   }
@@ -114,12 +144,13 @@ function notABackup(): BackupError {
   return new BackupError('That file isn’t a complete backup from this app.');
 }
 
-function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
+export function toBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  // A call can take only so many characters at once.
+  for (let at = 0; at < bytes.length; at += 8192) parts.push(String.fromCharCode(...bytes.subarray(at, at + 8192)));
+  return btoa(parts.join(''));
 }
 
-function fromBase64(text: string): Bytes {
+export function fromBase64(text: string): Bytes {
   return Uint8Array.from(atob(text), (character) => character.charCodeAt(0));
 }

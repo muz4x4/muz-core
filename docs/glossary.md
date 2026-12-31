@@ -33,4 +33,9 @@ One word for one idea, in screens, code and tests.
 | **shared folder** | `MUZ-APPS` in the user's Google Drive, with a folder inside it for each app. |
 | **pass** | What Google gives the app after a sign-in. It lasts about an hour. |
 | **renew** | Getting a new pass by going to Google and straight back, with no question. |
+| **attached file** | A file that a record refers to, such as a PDF. Its contents are kept apart from the records. |
+| **piece** | 4 MB of an attached file, as it is on the device and in a backup. |
+| **part** | What goes to Google in one request when a file is too big for one. |
+| **locked**, **open** | Whether attached files in Google Drive can be opened only by the app, or by anyone who can see that Drive. |
+| **waiting** | Said of a backup whose attached files aren't all in Drive yet. |
 | **pretend Google** | The stand-in for Google Drive that the tests use. No proof of the real one. |

@@ -1,0 +1,63 @@
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
+import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
+import { pretendSignIn } from './pretendSignIn';
+import { serveGoogle } from './pretendServer';
+import { addItem, choosePassphrase, PASSPHRASE, skipSetup } from './steps';
+
+test.use({ serviceWorkers: 'block', bypassCSP: true });
+
+const goTo = (page: Page, screen: string) => page.evaluate((name) => { location.hash = `#/${name}`; }, screen);
+
+test('attaches a file, sends it in parts, and another device gets it back', async ({ page, browser }, { project }) => {
+  const google = createPretendGoogle();
+  const server = await serveGoogle(google);
+  await Promise.all([server.use(page), pretendSignIn(page)]);
+  await page.goto('./');
+  await skipSetup(page);
+  await addItem(page, 'Hat', '20');
+  await page.getByRole('button', { name: /^Hat/ }).click();
+  const contents = randomBytes(9 * 1024 * 1024);
+  await page.getByLabel('File to attach').setInputFiles({ name: 'Kettle manual.pdf', mimeType: 'application/pdf', buffer: contents });
+  await expect(page.getByText('Attached file, 9 MB')).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save', exact: true, disabled: false })).toHaveCount(0);
+  // While it is still being saved, the app keeps the user there.
+  await expect(async () => {
+    await goTo(page, 'backup');
+    await page.getByRole('button', { name: 'Choose a passphrase first' }).click({ timeout: 1_000 });
+  }).toPass();
+  await choosePassphrase(page);
+  await page.getByRole('button', { name: 'Connect Google Drive' }).click();
+  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
+  await expect(page.getByText('Everything here is in it.')).toBeVisible({ timeout: 20_000 });
+  expect(google.in('muz-core', 'file').map(({ bytes }) => bytes.length)).toEqual([contents.length + 3 * 16]);
+  expect(google.sessions.size).toBe(1);
+
+  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block', bypassCSP: true })).newPage();
+  await Promise.all([server.use(other), pretendSignIn(other)]);
+  await other.goto('./');
+  await other.getByRole('button', { name: /^Restore/ }).click();
+  await other.getByRole('button', { name: 'Look in Google Drive' }).click();
+  await other.getByRole('button', { name: /1 attached file/ }).first().click();
+  await other.getByLabel('Passphrase for this backup').fill(PASSPHRASE);
+  await other.getByRole('button', { name: 'Unlock and check' }).click();
+  await expect(other.getByText('1, 9 MB. All to download')).toBeVisible();
+  await other.getByRole('button', { name: 'Restore', exact: true }).click();
+  await other.getByRole('button', { name: /^Hat/ }).click();
+  const open = async () => {
+    const saving = other.waitForEvent('download', { timeout: 3_000 });
+    await other.getByRole('button', { name: /^Kettle manual/ }).click();
+    return saving;
+  };
+  // Tapped too early, it says so, and wants another tap.
+  const file = await open().catch(async () => {
+    await expect(other.getByText('It’s ready. Tap it again to open it.')).toBeVisible();
+    return open();
+  });
+  expect(file.suggestedFilename()).toBe('Kettle manual.pdf');
+  expect(readFileSync(await file.path()).equals(contents)).toBe(true);
+  await other.context().close();
+  server.close();
+});

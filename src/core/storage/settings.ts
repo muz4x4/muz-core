@@ -1,4 +1,5 @@
 import type { Timestamp } from '../domain';
+import { createSaveLimit, StuckSaveError } from './saveLimit';
 import type { Database } from './database';
 
 export interface BackupLock {
@@ -13,6 +14,8 @@ export interface UnfinishedBackup {
   madeAt: Timestamp;
   /** How many changes it holds that no earlier backup does. */
   held: number;
+  /** How many attached files aren't in it, because they aren't on this device. */
+  missing?: number;
 }
 /** What happened when this version first opened. */
 export interface LastUpdate {
@@ -68,10 +71,16 @@ export interface DriveRecord {
   unfinished: 'asked' | 'started' | null;
   /** Which rollback copy was sent last. */
   rollbackSent: string | null;
+  /** Some of its attached files weren't there yet, so it is still to be sent again. */
+  isRollbackPart?: boolean;
   remindAfter: Timestamp;
   /** The room in Google Drive, and when that was. */
   space?: { own: number; left: number | null; limit: number | null; at: Timestamp };
   spaceRemindAfter?: Timestamp;
+  /** How many attached files the newest backup is still waiting for. The data itself is in it. */
+  waiting?: number;
+  /** Attached files have been sent since the newest backup, which therefore can't say where they are or what opens them. */
+  isBehind?: boolean;
 }
 
 interface Settings {
@@ -87,15 +96,56 @@ interface Settings {
 }
 
 export interface SettingsStore {
+  /** For while the app opens. It waits for as long as it takes, because the app says so itself. */
   get<K extends keyof Settings>(key: K): Promise<Settings[K] | undefined>;
+  /** For later: it gives up on storage that doesn't answer, so that nothing waits for it for ever. */
+  read<K extends keyof Settings>(key: K): Promise<Settings[K] | undefined>;
   set<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void>;
   remove(key: keyof Settings): Promise<void>;
 }
 
 export function createSettings(database: Database): SettingsStore {
+  const limit = createSaveLimit();
+  /** Apart, so that a stuck look doesn't refuse a save. */
+  const limitReads = createSaveLimit();
+  /** The last wish for each setting that came while a save was stuck. */
+  const owed = new Map<keyof Settings, () => Promise<unknown>>();
+  const stuck = new Set<Promise<unknown>>();
+
+  /**
+   * One that is stuck can still go in later, and would then leave something old, such as a draft of what has been saved
+   * since. So what was wanted last goes in straight after the last of them. Not the lock for backups: the user was told
+   * that a new passphrase wasn't set.
+   */
+  async function save(key: keyof Settings, work: () => Promise<unknown>): Promise<void> {
+    if (stuck.size > 0) {
+      if (key !== 'backupLock') owed.set(key, work);
+      throw new StuckSaveError();
+    }
+    let under: Promise<unknown> | null = null;
+    try {
+      await limit(() => (under = work()));
+    } catch (error) {
+      if (error instanceof StuckSaveError && under) follow(under);
+      throw error;
+    }
+  }
+
+  function follow(under: Promise<unknown>): void {
+    stuck.add(under);
+    void under.catch(() => undefined).then(() => {
+      stuck.delete(under);
+      if (stuck.size > 0) return;
+      // All begun in this moment, so anything saved from now on goes in after them.
+      for (const wish of owed.values()) void wish().catch(() => undefined);
+      owed.clear();
+    });
+  }
+
   return {
     get: async (key) => (await database.get('settings', key)) as never,
-    set: async (key, value) => void (await database.put('settings', value, key)),
-    remove: (key) => database.delete('settings', key),
+    read: async (key) => (await limitReads(() => database.get('settings', key))) as never,
+    set: (key, value) => save(key, () => database.put('settings', value, key)),
+    remove: (key) => save(key, () => database.delete('settings', key)),
   };
 }

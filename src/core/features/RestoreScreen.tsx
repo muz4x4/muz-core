@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { appFormat, countRecords, describeCounts, differencesIn, UnreadableDataError, type SavedData } from '../domain';
-import type { DriveCopy, OpenedBackup } from '../services';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { appFormat, countRecords, describeCounts, differencesIn, filesIn, totalSize, type FileRef, UnreadableDataError, type SavedData } from '../domain';
+import { AttachError, bringFiles, makeRoom, splitBackup, type DriveCopy, type OpenedBackup } from '../services';
 import type { RollbackCopy } from '../storage';
-import { Button, Card, capitalise, formatMoment, formatSize, Message, Note, Page, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
+import { Button, Card, capitalise, formatMoment, formatSize, Message, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
+import { DriveProgress } from './DrivePanel';
 import { DriveCopies, sayHowLong } from './DriveCopies';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { PassphraseField } from './PassphraseField';
@@ -23,13 +24,13 @@ export function RestoreScreen() {
   );
 }
 
-type Chosen = { from: 'file'; opened: OpenedBackup; isRollback: boolean; size: number; /** Where it is in Google Drive. */ copy?: DriveCopy | undefined } | { from: 'rollback'; copy: RollbackCopy };
+type Chosen = { from: 'file'; opened: OpenedBackup; isRollback: boolean; size: number; /** Where it is in Google Drive. */ copy?: DriveCopy | undefined; /** The attached files in a backup file. */ rest?: Blob | undefined } | { from: 'rollback'; copy: RollbackCopy };
 
 /** Choose a copy, look at what is in it, and only then replace what is here. */
 export function RestoreSteps({ onRestored }: { onRestored(): void }) {
   const { backups, drive, rollbackCopy, kinds } = useCore();
   const [copy, setCopy] = useState<RollbackCopy | null>(null);
-  const [locked, setLocked] = useState<{ name: string; text: string; isRollback: boolean; copy?: DriveCopy | undefined } | null>(null);
+  const [locked, setLocked] = useState<{ name: string; text: string; isRollback: boolean; copy?: DriveCopy | undefined; rest?: Blob | undefined } | null>(null);
   const [passphrase, setPassphrase] = useState('');
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [problem, setProblem] = useState<string>();
@@ -40,13 +41,13 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
 
   useEffect(() => void rollbackCopy().then(setCopy, () => undefined), [rollbackCopy]);
 
-  async function look(name: string, text: string, isRollback = false, typed?: string, copy?: DriveCopy): Promise<void> {
+  async function look(name: string, text: string, isRollback = false, typed?: string, copy?: DriveCopy, rest?: Blob): Promise<void> {
     setProblem(undefined);
     setIsWorking(true);
     try {
       const opened = await backups.open(text, typed);
-      if (opened) setChosen({ from: 'file', opened, isRollback, size: new Blob([text]).size, copy });
-      else setLocked({ name, text, isRollback, copy });
+      if (opened) setChosen({ from: 'file', opened, isRollback, size: new Blob([text]).size + (rest?.size ?? 0), copy, rest });
+      else setLocked({ name, text, isRollback, copy, rest });
     } catch (error) {
       setProblem(error instanceof UnreadableDataError || (error instanceof Error && error.name === 'FormatChangeError') ? `${error.message} Nothing was changed.` : 'That file could not be opened. Nothing was changed.');
     } finally {
@@ -58,7 +59,8 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
     if (!file) return;
     setTapped(null);
     setPassphrase('');
-    await look(file.name, await file.text());
+    const { text, rest } = await splitBackup(file);
+    await look(file.name, text, false, undefined, undefined, rest);
   }
 
   async function fetchCopy(copy: DriveCopy, isRollback: boolean): Promise<void> {
@@ -79,7 +81,7 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
   if (locked) {
     const from = locked.copy;
     return (
-      <form onSubmit={(event: FormEvent) => { event.preventDefault(); void look(locked.name, locked.text, locked.isRollback, passphrase, from); }} style={{ display: 'grid', gap: 14 }}>
+      <form onSubmit={(event: FormEvent) => { event.preventDefault(); void look(locked.name, locked.text, locked.isRollback, passphrase, from, locked.rest); }} style={{ display: 'grid', gap: 14 }}>
         <ShowTop />
         <Card>
           <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{from ? `${locked.isRollback ? 'Rollback copy' : 'Backup'} from ${formatMoment(from.madeAt)}` : locked.name}</h2>
@@ -120,7 +122,7 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
 }
 
 function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel(): void; onRestored(): void }) {
-  const { backups, real, kinds, restoreRollback } = useCore();
+  const { backups, real, kinds, restoreRollback, fileStore, drive } = useCore();
   const { data: current, backup } = useStore(real);
   const [isWorking, setIsWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -132,8 +134,53 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
   const isNewerHere = backup.lastChangeAt !== null && backup.lastChangeAt > madeAt;
   const hasUnsaved = backup.firstUnsavedChangeAt !== null;
 
+  const files = useMemo(() => [...filesIn(data.records).values()], [data]);
+  const notThere = chosen.from === 'file' ? files.filter(({ file }) => !chosen.opened.files?.[file]).length : 0;
+  /** Not on this device. Null until that is known. */
+  const [absent, setAbsent] = useState<FileRef[] | null>(files.length === 0 ? [] : null);
+  /** Not to be had at all. */
+  const [gone, setGone] = useState<FileRef[] | null>(files.length === 0 ? [] : null);
+  const [step, setStep] = useState<string | null>(null);
+  const toBring = (absent ?? []).filter((file) => !gone?.includes(file));
+  useEffect(() => {
+    if (files.length === 0) return;
+    let isCurrent = true;
+    void (async () => {
+      const missing = await fileStore.claim(files.map(({ file }) => file));
+      const next = files.filter(({ file }) => missing.has(file));
+      const kept = chosen.from === 'file' ? chosen.opened.files ?? {} : {};
+      const lost = copy && drive ? await drive.gone(next, kept) : next.filter(({ file }) => !kept[file]);
+      if (isCurrent) { setAbsent(next); setGone(lost); }
+    })().catch(() => { if (isCurrent) setProblem('The attached files couldn’t be checked. Go back and try again.'); });
+    return () => { isCurrent = false; };
+  }, [files, chosen, copy, drive, fileStore]);
+
+  /** The ones that can't be had are left out, once the user has been told. True if there is something to tell. */
+  async function bring(): Promise<boolean> {
+    if (toBring.length === 0) return false;
+    await makeRoom(totalSize(toBring));
+    const { files = {} } = chosen.from === 'file' ? chosen.opened : {};
+    const rest = chosen.from === 'file' ? chosen.rest : undefined;
+    const broken = copy && drive ? await drive.bring(toBring, files)
+      : await bringFiles(fileStore, toBring, files, async ({ from = 0 }, start, end) => new Uint8Array(await (rest ?? new Blob()).slice(from + start, from + end).arrayBuffer()), (ref) => setStep(`Getting ${ref.name}, ${toBring.indexOf(ref) + 1} of ${toBring.length}`));
+    setStep(null);
+    if (broken.length === 0) return false;
+    setGone([...(gone ?? []), ...broken]);
+    setIsWorking(false);
+    return true;
+  }
+
   async function replace(): Promise<void> {
     setIsWorking(true);
+    setProblem(null);
+    try {
+      if (await bring()) return;
+    } catch (error) {
+      setStep(null);
+      setProblem(`${error instanceof AttachError || copy ? (error as Error).message : 'The attached files couldn’t be read.'} Nothing was replaced. What has arrived is kept, so trying again carries on from there.`);
+      setIsWorking(false);
+      return;
+    }
     const refusal = chosen.from === 'rollback' ? await restoreRollback(chosen.copy) : await backups.restore(real, chosen.opened, chosen.isRollback);
     if (refusal === null) return onRestored();
     real.dismissSaveProblem();
@@ -153,15 +200,18 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
           ['Size', chosen.from === 'file' && formatSize(chosen.size)],
           ['Made by', `Version ${appVersion}, data format ${appFormat(data.formats)}`],
           ['Kept', copy && (isRollback ? 'One of the last two rollback copies from its device' : sayHowLong(copy))],
-          ['Checked', 'It opens, and it’s complete'],
+          ['Attached files', files.length > 0 && `${files.length}, ${formatSize(totalSize(files))}${toBring.length > 0 ? `. ${toBring.length === files.length ? 'All' : toBring.length} to ${copy ? 'download' : 'copy to this device'}` : absent && gone?.length === 0 ? '. All on this device' : ''}`],
+          ['Checked', notThere === 0 ? 'It opens, and it’s complete' : `It opens. ${plural(notThere, 'attached file')} ${notThere === 1 ? 'wasn’t' : 'weren’t'} in it when it was made`],
         ]} />
       </Card>
       {!isEmpty && <Changes here={current} backup={data} />}
       {!isEmpty && isNewerHere && <Message tone="problem"><strong>There are newer changes here.</strong> The last was {formatMoment(backup.lastChangeAt ?? 0)}. You’d lose everything since the copy was made.</Message>}
       {!isEmpty && <Message tone="warning"><strong>This replaces everything here now:</strong> {describeCounts(current, kinds)}. {hasUnsaved ? 'Some of it isn’t in any backup.' : 'What’s here is already backed up.'}</Message>}
+      {gone && gone.length > 0 && <Message tone="warning"><strong>{plural(gone.length, 'attached file')} can’t be brought back:</strong> {nameSome(gone.map(({ name }) => name))}. {gone.length === 1 ? 'It isn’t' : 'They aren’t'} whole in this backup. Everything else in it is.</Message>}
       {problem && <Message tone="problem">{problem}</Message>}
+      {isWorking && copy && drive ? <DriveProgress drive={drive} /> : step && <Message tone="plain">{step}</Message>}
       {!isEmpty && hasUnsaved && <Button onClick={() => go('backup')}>Back up what’s here first</Button>}
-      <Button look={isEmpty ? 'primary' : 'danger'} disabled={isWorking} onClick={() => void replace()}>{isWorking ? 'Restoring…' : isEmpty ? 'Restore' : 'Replace everything'}</Button>
+      <Button look={isEmpty ? 'primary' : 'danger'} disabled={isWorking || gone === null} onClick={() => void replace()}>{isWorking ? 'Restoring…' : gone === null ? 'Checking the files…' : `${isEmpty ? 'Restore' : 'Replace everything'}${gone.length > 0 ? ' without them' : ''}`}</Button>
       <Button look="link" disabled={isWorking} onClick={onCancel}>Cancel</Button>
     </div>
   );
@@ -184,19 +234,19 @@ function Facts({ facts }: { facts: [string, string | false | undefined][] }) {
 }
 
 const MOST_NAMES = 5;
+const nameSome = (names: string[]) => [...names.slice(0, MOST_NAMES), ...(names.length > MOST_NAMES ? [`${names.length - MOST_NAMES} more`] : [])].join(', ');
 /** What the restore would do, by name, because a time and a count can't tell two backups apart. */
 function Changes({ here, backup }: { here: SavedData; backup: SavedData }) {
   const { kinds } = useCore();
   const { comesBack, goes, changes } = differencesIn(here, backup, kinds);
-  const list = (names: string[]) => [...names.slice(0, MOST_NAMES), ...(names.length > MOST_NAMES ? [`${names.length - MOST_NAMES} more`] : [])].join(', ');
   if (comesBack.length + goes.length + changes.length === 0) return <Message tone="good">It’s the same as what’s on this device now.</Message>;
   return (
     <Card>
       <h2 style={{ fontSize: 17 }}>If you restore this</h2>
       <Facts facts={[
-        ['Brings back', comesBack.length > 0 && list(comesBack)],
-        ['Removes', goes.length > 0 && list(goes)],
-        ['Changes', changes.length > 0 && list(changes)],
+        ['Brings back', comesBack.length > 0 && nameSome(comesBack)],
+        ['Removes', goes.length > 0 && nameSome(goes)],
+        ['Changes', changes.length > 0 && nameSome(changes)],
       ]} />
     </Card>
   );

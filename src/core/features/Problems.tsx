@@ -56,7 +56,7 @@ function DamagedFile() {
   async function share(): Promise<void> {
     if (!file) return;
     setStep('sharing');
-    setStep((await shareOrDownload(file.fileName, file.text)) === 'cancelled' ? 'ready' : 'shared');
+    setStep((await shareOrDownload(file.fileName, [file.text])) === 'cancelled' ? 'ready' : 'shared');
   }
   return (
     <>

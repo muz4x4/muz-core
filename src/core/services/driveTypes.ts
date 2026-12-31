@@ -1,6 +1,6 @@
-import type { CoreConfig, RecordKinds, Timestamp } from '../domain';
-import type { RollbackCopy, SettingsStore } from '../storage';
-import type { Backups } from './backups';
+import type { CoreConfig, FileRef, RecordKinds, Timestamp } from '../domain';
+import type { FileStore, RollbackCopy, SettingsStore } from '../storage';
+import type { Backups, KeptFiles } from './backups';
 import type { DataStore } from './dataStore';
 import type { Store } from './store';
 
@@ -9,7 +9,9 @@ export interface DriveState {
   isOn: boolean;
   email: string | null;
   /** The job under way, for a progress bar. `fraction` runs from 0 to 1. */
-  step: { text: string; fraction: number } | null;
+  step: { text: string; fraction: number; /** It carries on from the same place later. */ mayLeave: boolean } | null;
+  /** Attached files that aren't in Drive. The rest of the data is there already. */
+  waiting: number;
   /** What went wrong last, in words the user can act on. */
   problem: string | null;
   /** Google wants the user to sign in again, and the app can't do it for them. */
@@ -53,6 +55,9 @@ export interface DriveCopy {
   restoredAt: Timestamp | null;
   /** In bytes. */
   size: number;
+  /** How many attached files it uses, and how many had still to be sent when it was made. */
+  files: number;
+  waiting: number;
   /** It stays at least until then. Null when that depends on what comes after it. */
   keptUntil: Timestamp | null;
   /** Why it has a place: the newest, the last one of its month, or from just before a restore. */
@@ -62,6 +67,7 @@ export interface DriveCopy {
 /** The optional part, in `src/core/drive`. Jobs resolve to the reason they weren't done, or null. */
 export interface Drive {
   state: Store<DriveState>;
+  /** Whether something is under way that closing the app would spoil. Sending attached files only goes on later. */
   isBusy(): boolean;
   /** Leaves for Google's page, and comes back to the screen that is open now. */
   signIn(): Promise<string | null>;
@@ -71,6 +77,12 @@ export interface Drive {
   /** Throws an error with words for the user. */
   list(): Promise<{ backups: DriveCopy[]; rollbacks: DriveCopy[] }>;
   read(copy: DriveCopy): Promise<string>;
+  /** Which of these attached files can't be had from Drive as they were. */
+  gone(wanted: readonly FileRef[], files: KeptFiles): Promise<FileRef[]>;
+  /** Brings them to this device, and gives back any that turned out to be damaged. Throws an error with words for the user. */
+  bring(wanted: readonly FileRef[], files: KeptFiles): Promise<FileRef[]>;
+  /** Brings back one file that this device has lost. */
+  bringBack(ref: FileRef): Promise<string | null>;
   snooze(): Promise<void>;
   /** Puts the message about little room away for a while. */
   hideSpaceWarning(): Promise<void>;
@@ -82,6 +94,7 @@ export interface DriveParts {
   config: CoreConfig;
   kinds: RecordKinds;
   settings: SettingsStore;
+  files: FileStore;
   real: DataStore;
   backups: Backups;
   rollbackCopy(): Promise<RollbackCopy | null>;

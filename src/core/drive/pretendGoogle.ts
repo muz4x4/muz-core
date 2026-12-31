@@ -10,16 +10,21 @@ export interface PretendFile {
   createdTime: string;
   trashed: boolean;
   text: string;
+  /** What is in it. `text` is the same, read as words. */
+  bytes: Buffer;
 }
 export interface PretendAnswer {
   status: number;
-  body: string;
+  body: string | Buffer;
+  headers?: Record<string, string>;
 }
 
 /** Answers as Google Drive does, as far as the app asks. For the tests only, and no proof of the real one. */
 export function createPretendGoogle(email = 'made-up') {
   const files = new Map<string, PretendFile>();
   const tokens = new Set(['good-pass']);
+  /** Files on their way in parts. */
+  const sessions = new Map<string, { wanted: Partial<PretendFile>; size: number; arrived: Buffer }>();
   let count = 0;
   let given = 0;
   /** What is in a binned folder is binned with it. */
@@ -34,6 +39,7 @@ export function createPretendGoogle(email = 'made-up') {
   const google = {
     files,
     tokens,
+    sessions,
     email,
     /** Every request, such as `GET /drive/v3/files`. */
     asked: [] as string[],
@@ -43,38 +49,55 @@ export function createPretendGoogle(email = 'made-up') {
     loseAnswers: 0,
     /** Room in the whole account. Null has no limit. */
     quota: { limit: '16106127360', usage: '1000000000' } as { limit?: string; usage: string },
+    /** Leaves out of its list whatever was made less than this long ago. */
+    listsAfter: 0,
+    /** Keeps the browser from seeing how much of a file has arrived. */
+    hidesRange: false,
     /** Leaves out what a file adds up to. */
     hidesSums: false,
     /** Changes what arrives, as a poor connection could. */
     garble: (text: string) => text,
+    /** Cuts the connection in the middle of this many parts. Half of each has arrived by then. */
+    cutParts: 0,
+    /** The most bytes that came in one request. */
+    biggest: 0,
     /** Time passes for Google. */
     skip(time: number) { clock += time; },
     put(file: Partial<PretendFile>): PretendFile {
       count += 1;
       clock += 60_000;
-      const made = { id: `file-${count}`, name: 'Made up', mimeType: 'application/octet-stream', parents: [], appProperties: {}, createdTime: new Date(clock).toISOString(), trashed: false, text: '', ...file };
+      const made = { id: `file-${count}`, name: 'Made up', mimeType: 'application/octet-stream', parents: [], appProperties: {}, createdTime: new Date(clock).toISOString(), trashed: false, bytes: Buffer.from(file.text ?? ''), ...file } as PretendFile;
+      Object.defineProperty(made, 'text', { get: () => made.bytes.toString(), set: (text: string) => { made.bytes = Buffer.from(text); }, enumerable: true });
       files.set(made.id, made);
       return made;
     },
     in: (app: string, role: string) => [...files.values()].filter((file) => !file.trashed && file.appProperties['app'] === app && file.appProperties['role'] === role),
 
     /** Null cuts the connection. */
-    answer(address: string, method = 'GET', token = '', body = ''): PretendAnswer | null {
+    answer(address: string, method = 'GET', token = '', sent: string | Buffer = '', headers: Record<string, string> = {}): PretendAnswer | null {
+      const bytes = Buffer.from(sent);
+      const body = bytes.toString();
+      google.biggest = Math.max(google.biggest, bytes.length);
       const url = new URL(address);
       google.asked.push(`${method} ${url.pathname}`);
       if (google.fault === 'drop') return null;
       if (url.pathname === '/generate_204') return { status: 204, body: '' };
       if (google.fault) return google.fault;
+      const session = url.searchParams.get('upload_id');
+      if (session) return google.takePart(session, headers['content-range'] ?? '', bytes);
       if (!tokens.has(token)) return { status: 401, body: '{}' };
       const reply = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
       if (url.pathname === '/drive/v3/about') return reply({ user: { emailAddress: google.email }, storageQuota: google.quota });
       const [, isUpload, id] = /^\/(upload\/)?drive\/v3\/files(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
       const show = (file: PretendFile) => describe(file, google.hidesSums);
-      if (id === 'generateIds') return reply({ ids: [`given-${(given += 1)}`] });
+      if (id === 'generateIds') return reply({ ids: Array.from({ length: Number(url.searchParams.get('count')) }, () => `given-${(given += 1)}`) });
       if (id) {
         const file = files.get(decodeURIComponent(id));
         if (!file) return { status: 404, body: '{}' };
-        if (url.searchParams.get('alt') === 'media') return { status: 200, body: file.text };
+        if (url.searchParams.get('alt') === 'media') {
+          const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(headers['range'] ?? '') ?? [];
+          return from === undefined ? { status: 200, body: file.bytes } : { status: 206, body: file.bytes.subarray(Number(from), Number(to) + 1) };
+        }
         if (method === 'PATCH') {
           Object.assign(file, JSON.parse(body));
           if (file.trashed) binInside(file.id);
@@ -82,13 +105,20 @@ export function createPretendGoogle(email = 'made-up') {
         return reply(show(file));
       }
       if (method === 'POST' && isUpload) {
-        const [, details = '', contents = ''] = body.split(/--part-[\w-]+/);
-        const wanted = JSON.parse(details.slice(details.indexOf('\r\n\r\n'))) as Partial<PretendFile>;
+        const isInParts = url.searchParams.get('uploadType') === 'resumable';
+        // Read as single bytes, so that places in the text are places in the file.
+        const [, details = '', contents = ''] = isInParts ? ['', `\r\n\r\n${bytes.toString('latin1')}`] : bytes.toString('latin1').split(/--part-[\w-]+/);
+        const wanted = JSON.parse(Buffer.from(details.slice(details.indexOf('\r\n\r\n')), 'latin1').toString()) as Partial<PretendFile>;
         if (wanted.id && files.has(wanted.id)) return { status: 409, body: '{}' };
         if (!wanted.parents?.every((parent) => files.has(parent))) return { status: 404, body: '{}' };
-        const text = contents.slice(contents.indexOf('\r\n\r\n') + 4, -2);
-        if (Buffer.byteLength(text) > 5 * 1024 * 1024) return { status: 413, body: '{}' };
-        const made = google.put({ ...wanted, text: google.garble(text) });
+        if (isInParts) {
+          const name = `session-${sessions.size + 1}`;
+          sessions.set(name, { wanted, size: Number(headers['x-upload-content-length']), arrived: Buffer.alloc(0) });
+          return { status: 200, body: '', headers: { Location: `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=${name}` } };
+        }
+        const data = Buffer.from(contents.slice(contents.indexOf('\r\n\r\n') + 4, -2), 'latin1');
+        if (data.length > 5 * 1024 * 1024) return { status: 413, body: '{}' };
+        const made = google.put({ ...wanted, bytes: google.spoil(data) });
         if (google.loseAnswers > 0) {
           google.loseAnswers -= 1;
           return null;
@@ -97,14 +127,46 @@ export function createPretendGoogle(email = 'made-up') {
       }
       if (method === 'POST') return reply(show(google.put(JSON.parse(body))));
       const owner = /value='([^']+)'/.exec(url.searchParams.get('q') ?? '')?.[1];
-      return reply({ files: [...files.values()].filter((file) => !file.trashed && file.appProperties['app'] === owner).map(show) });
+      return reply({ files: [...files.values()].filter((file) => !file.trashed && file.appProperties['app'] === owner && (google.listsAfter === 0 || clock - Date.parse(file.createdTime) >= google.listsAfter)).map(show) });
+    },
+    spoil: (data: Buffer): Buffer => {
+      const text = data.toString('latin1');
+      const next = google.garble(text);
+      return next === text ? data : Buffer.from(next, 'latin1');
+    },
+    /** As Google does: a part has to start where the last one ended, and all but the last come in lots of 256 KB. */
+    takePart(name: string, range: string, bytes: Buffer): PretendAnswer | null {
+      const session = sessions.get(name);
+      // The browser's check beforehand gets a 404 without permission, so an app sees no answer at all.
+      if (!session) return null;
+      const goOn = (): PretendAnswer => ({ status: 308, body: '', headers: session.arrived.length > 0 && !google.hidesRange ? { Range: `bytes=0-${session.arrived.length - 1}` } : {} });
+      const [, from, to, size] = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range) ?? [];
+      const made = [...files.values()].find(({ id }) => id === session.wanted.id);
+      if (made) return { status: 200, body: JSON.stringify(describe(made, google.hidesSums)) };
+      if (from === undefined) return goOn();
+      const isLast = Number(to) + 1 === session.size;
+      if (Number(from) !== session.arrived.length || Number(size) !== session.size || Number(to) - Number(from) + 1 !== bytes.length || (!isLast && bytes.length % (256 * 1024) !== 0)) return { status: 400, body: '{}' };
+      if (google.cutParts > 0) {
+        google.cutParts -= 1;
+        session.arrived = Buffer.concat([session.arrived, bytes.subarray(0, Math.floor(bytes.length / 2 / (256 * 1024)) * 256 * 1024)]);
+        return null;
+      }
+      session.arrived = Buffer.concat([session.arrived, bytes]);
+      if (!isLast) return goOn();
+      const done = google.put({ ...session.wanted, bytes: google.spoil(session.arrived) });
+      if (google.loseAnswers > 0) {
+        google.loseAnswers -= 1;
+        return null;
+      }
+      return { status: 200, body: JSON.stringify(describe(done, google.hidesSums)) };
     },
     /** Takes the place of `fetch`. */
     fetch: async (address: string | URL | Request, options: RequestInit = {}): Promise<Response> => {
-      const pass = new Headers(options.headers).get('Authorization')?.replace('Bearer ', '');
-      const found = google.answer(String(address), options.method, pass, String(options.body ?? ''));
+      const headers = Object.fromEntries(new Headers(options.headers));
+      const body = Buffer.from(await new Response(options.body ?? '').arrayBuffer());
+      const found = google.answer(String(address), options.method, headers['authorization']?.replace('Bearer ', ''), body, headers);
       if (!found) throw new TypeError('Failed to fetch');
-      return new Response(found.status === 204 ? null : found.body, { status: found.status });
+      return new Response(found.status === 204 ? null : new Uint8Array(Buffer.from(found.body)), { status: found.status, headers: found.headers ?? {} });
     },
   };
   return google;
@@ -112,6 +174,6 @@ export function createPretendGoogle(email = 'made-up') {
 export type PretendGoogle = ReturnType<typeof createPretendGoogle>;
 
 const describe = (file: PretendFile, hidesSums: boolean) => ({
-  id: file.id, name: file.name, size: String(Buffer.byteLength(file.text)), createdTime: file.createdTime, appProperties: file.appProperties, trashed: file.trashed,
-  ...(hidesSums ? {} : { sha256Checksum: createHash('sha256').update(file.text).digest('hex') }),
+  id: file.id, name: file.name, size: String(file.bytes.length), createdTime: file.createdTime, appProperties: file.appProperties, trashed: file.trashed,
+  ...(hidesSums ? {} : { sha256Checksum: createHash('sha256').update(file.bytes).digest('hex') }),
 });

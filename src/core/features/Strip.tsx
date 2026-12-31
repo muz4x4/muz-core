@@ -59,7 +59,7 @@ function Messages() {
 }
 
 function DriveMessages({ drive }: { drive: Drive }) {
-  const { wasInterrupted, needsUser, problem, isFull, isNearlyFull } = useStore(drive.state);
+  const { wasInterrupted, needsUser, problem, isFull, isNearlyFull, step } = useStore(drive.state);
   const { screen } = useRoute();
   // The Backup screen says so itself.
   if ((isFull || isNearlyFull) && screen !== 'backup') {
@@ -69,6 +69,8 @@ function DriveMessages({ drive }: { drive: Drive }) {
       </Bar>
     );
   }
+  // It can take a while, and it goes on only while the app is open.
+  if (step?.mayLeave && screen !== 'backup') return <Bar tone="plain" title="Backing up" buttons={null}>{step.text}</Bar>;
   if (!wasInterrupted || needsUser || problem) return null;
   return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
 }
@@ -82,7 +84,7 @@ function DemoBar() {
   );
 }
 
-function Bar({ tone, title, buttons, children }: { tone: 'problem' | 'warning' | 'demo'; title: string; buttons: ReactNode; children: ReactNode }) {
+function Bar({ tone, title, buttons, children }: { tone: 'problem' | 'warning' | 'demo' | 'plain'; title: string; buttons: ReactNode; children: ReactNode }) {
   return (
     <div className={styles.strip} data-tone={tone} role={tone === 'problem' ? 'alert' : 'status'}>
       <div><strong>{title}</strong>{children}</div>

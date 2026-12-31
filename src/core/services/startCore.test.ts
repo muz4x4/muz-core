@@ -102,7 +102,9 @@ describe('backups', () => {
     await core.real.edit(write('Plain'));
     const { text } = await core.backups.prepare(core.real);
     expect((await core.backups.open(text))?.data.records['notes']).toEqual({ Plain: { title: 'Plain' } });
-    await expect(core.backups.open(text.replace('"formats"', '"formots"'))).rejects.toThrow('damaged');
+    // As a version from before compression made it.
+    expect((await core.backups.open(JSON.stringify({ app: repoName, fileVersion: 1, contents: { formats: { notes: 1 }, records: { notes: { a: { title: 'Older' } } }, createdAt: 1, appVersion: '0.4.0' } })))?.data.records['notes']).toEqual({ a: { title: 'Older' } });
+    await expect(core.backups.open(JSON.stringify({ app: repoName, fileVersion: 1, contents: { formots: {}, records: {}, createdAt: 1 } }))).rejects.toThrow('damaged');
   });
 });
 

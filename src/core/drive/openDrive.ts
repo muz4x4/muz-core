@@ -1,7 +1,8 @@
-import { countRecords, countsIn, deviceKindHere, localDate, type Timestamp } from '../domain';
-import { createStore, type Drive, type DriveCopy, type DriveParts, type DriveState } from '../services';
-import type { DriveRecord, RollbackCopy } from '../storage';
-import { createGoogleDrive, DriveError, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
+import { countRecords, countsIn, deviceKindHere, filesIn, localDate, totalSize, type FileRef, type Timestamp } from '../domain';
+import { AttachError, bringFiles, createStore, type KeptFiles, type Drive, type DriveCopy, type DriveParts, type DriveState } from '../services';
+import { MissingPieceError, StuckSaveError, type DriveRecord, type RollbackCopy } from '../storage';
+import { createFileSender } from './fileSender';
+import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
 import { openGoogleSignIn, type SignInAnswer } from './googleSignIn';
 import { backupsToKeep } from './retention';
 import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
@@ -27,6 +28,15 @@ const RETRY_LONGEST = 60_000;
 /** After any other failure, such as a full Drive, which trying again soon won't fix. */
 const RETRY_LATER = 5 * 60_000;
 const DAY = 86_400_000;
+/** So few attached files go before the backup, to save making it twice. */
+const FEW_FILES = 3;
+/** While attached files are still going, a backup says this often where the new ones are. A lost device could otherwise leave files that nothing can open. */
+const NAME_FILES_EVERY = 60 * 60_000;
+/** For a file that nothing knows, while a backup that may name it can't be read. Looking takes a request for each backup. */
+const SEARCH_AGAIN = 60 * 60_000;
+const AT_ONCE = 5;
+/** Several of these fit in memory at once. */
+const SMALL = 2 * 1024 * 1024;
 
 const newRecord = (deviceId: string = crypto.randomUUID()): DriveRecord => ({
   deviceId, lastBackupAt: null, newest: null, beforeRestores: [], attempt: null, checkedAt: 0, unfinished: null, rollbackSent: null, remindAfter: 0,
@@ -36,6 +46,8 @@ const newRecord = (deviceId: string = crypto.randomUUID()): DriveRecord => ({
 class JobError extends Error {
   override name = 'JobError';
 }
+/** An attached file that can't go, which is no reason to hold up anything else. */
+class StuckError extends JobError {}
 
 export interface Outside {
   now(): Timestamp;
@@ -48,10 +60,17 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   const signIn = await openGoogleSignIn({ repoName: config.repoName, clientId: config.googleClientId ?? '', settings, answer, now, leaveFor });
   const google: GoogleDrive = createGoogleDrive(config.repoName, config.appName, signIn.token);
   const device = deviceKindHere();
+  const sender = createFileSender({
+    repoName: config.repoName, google, store: parts.files, isLocked: config.files === 'locked', device, now, deviceId: () => record.deviceId, account: () => (signIn.email() ?? '').toLowerCase(),
+  });
   let record: DriveRecord = (await settings.get('drive')) ?? newRecord();
   /** It changes only while the app is opening. */
   const rollback = await parts.rollbackCopy().catch(() => null);
   let isBusy = false;
+  let isNewerHere = false;
+  /** Set while attached files are being sent. Anything else may cut in, because they carry on from the same place. */
+  let sending: AbortController | null = null;
+  let running: Promise<unknown> = Promise.resolve();
   let step: DriveState['step'] = null;
   let problem = answer && 'problem' in answer ? SIGN_IN_WORDS[answer.problem] : null;
   let wasInterrupted = record.unfinished === 'started';
@@ -60,13 +79,25 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   let isFull = false;
   let failures = 0;
   let tryAfter = 0;
+  /** The same for attached files, while one of them is stuck, and why. */
+  let filesAfter = 0;
+  /** And for those that only the rollback copy uses. */
+  let rollbackAfter = 0;
+  let stuck: string | null = null;
 
   let lastKeep: Promise<unknown> = Promise.resolve();
   /** Another window may have changed the record, so each change is made to what is saved, one at a time. */
   function change(make: (saved: DriveRecord) => DriveRecord): Promise<void> {
     const keeping = lastKeep.then(async () => {
-      record = make((await settings.get('drive')) ?? record);
-      await settings.set('drive', record);
+      // After a save that got stuck, what is saved is older than what is known here.
+      record = make((isNewerHere ? null : await settings.read('drive')) ?? record);
+      try {
+        await settings.set('drive', record);
+        isNewerHere = false;
+      } catch (error) {
+        isNewerHere ||= error instanceof StuckSaveError;
+        throw error;
+      }
     });
     lastKeep = keeping.catch(() => undefined);
     return keeping;
@@ -78,7 +109,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   const whatIsHere = () => JSON.stringify([real.get().backup.changes ?? 0, lastChange()]);
   /** Which copy it is, whatever the time it was made, so trying a failed update again doesn't send the same data twice. */
   const nameOf = ({ document, toFormats }: RollbackCopy) => JSON.stringify([document.formats, toFormats, document.savedBy, document.backup.lastChangeAt]);
-  const isRollbackDue = () => rollback !== null && nameOf(rollback) !== record.rollbackSent;
+  const isRollbackDue = () => rollback !== null && (nameOf(rollback) !== record.rollbackSent || (record.isRollbackPart === true && now() >= rollbackAfter && !(waiting() > 0 && now() >= filesAfter)));
   function isUpToDate(): boolean {
     if (record.holds === undefined) return lastChange() === null && countRecords(real.get().data, kinds) === 0;
     return record.holds === whatIsHere();
@@ -89,6 +120,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return !isUpToDate() && Math.abs(now() - (lastChange() ?? 0)) >= BACK_UP_AFTER;
   }
 
+  const waiting = () => record.waiting ?? 0;
+  const filesHere = (): Map<string, FileRef> => (config.files ? filesIn(real.get().data.records) : new Map());
+
   function isRoomShort(): boolean {
     const { left = null, limit = null } = record.space ?? {};
     return left !== null && limit !== null && left < Math.min(NEARLY_FULL, limit * NEARLY_FULL_PART);
@@ -97,10 +131,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   function look(): DriveState {
     const isOn = signIn.isOn();
     const needsUser = signIn.needsUser();
-    const isBackedUp = isOn && !record.unfinished && isUpToDate();
+    const isBackedUp = isOn && !record.unfinished && isUpToDate() && waiting() === 0;
     const isWaiting = !isBackedUp || isRollbackDue();
     return {
-      isOn, email: signIn.email(), step, problem, needsUser, isBackedUp, lastBackupAt: record.lastBackupAt,
+      isOn, email: signIn.email(), step, waiting: isOn ? waiting() : 0, problem: problem ?? (waiting() > 0 ? stuck : null), needsUser, isBackedUp, lastBackupAt: record.lastBackupAt,
       space: isOn && record.space ? { own: record.space.own, left: record.space.left, limit: record.space.limit } : null,
       isNearlyFull: isOn && isRoomShort() && now() >= (record.spaceRemindAfter ?? 0), isFull: isOn && isFull,
       wasInterrupted: isOn && wasInterrupted, shouldRemind: needsUser && isWaiting && parts.mayBackUp() && now() >= record.remindAfter,
@@ -111,8 +145,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const next = look();
     if (JSON.stringify(next) !== JSON.stringify(state.get())) state.set(next);
   }
-  const say = (text: string, fraction: number) => {
-    step = { text, fraction };
+  const say = (text: string, fraction: number, mayLeave = false) => {
+    step = { text, fraction, mayLeave };
     refresh();
   };
 
@@ -136,7 +170,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   /** One at a time, also across windows. */
   async function job<T>(work: () => Promise<T>): Promise<T> {
-    if (isBusy) throw new JobError('Google Drive is already busy. Wait a moment.');
+    sending?.abort();
+    // Whatever is under way in this window ends by itself, so a tap waits its turn instead of being refused.
+    while (isBusy) await running;
+    const under = doJob(work);
+    running = under.catch(() => undefined);
+    return under;
+  }
+
+  async function doJob<T>(work: () => Promise<T>): Promise<T> {
     isBusy = true;
     problem = null;
     refresh();
@@ -154,9 +196,16 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       tryAfter = 0;
       return result as T;
     } catch (error) {
+      // Something else wanted a turn, which isn't a failure.
+      if (error instanceof CutIn) throw error;
+      if (error instanceof StuckError) {
+        stuck = error.message;
+        filesAfter = now() + RETRY_LATER;
+        throw error;
+      }
       const reason = error instanceof DriveError ? error.reason : null;
       if (reason === 'full') isFull = true;
-      if (reason === 'signed-out') await signIn.dropToken();
+      if (reason === 'signed-out') await signIn.dropToken().catch(() => undefined);
       tryAfter = now() + (reason === 'signed-out' ? 0 : reason === 'unreachable' ? Math.min(RETRY_FIRST * 2 ** failures, RETRY_LONGEST) : RETRY_LATER);
       failures += 1;
       problem = wordsFor(error);
@@ -172,19 +221,19 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
    * Sends a file, unless an earlier try turns out to have arrived after all. Without that, each answer lost on the way
    * back would leave another copy. `key` says what it holds.
    */
-  async function deliver(role: 'backup' | 'rollback', key: string, make: () => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number; note?: string }>) {
+  async function deliver(role: 'backup' | 'rollback', key: string, make: (files: readonly DriveFile[]) => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number; note?: string; uses?: number; waiting?: number }>) {
     const before = record.attempt;
     if (before) {
       const arrived = await google.findWhole(before.id, before.sum);
       if (arrived && before.role === role && before.key === key) return { made: arrived, files: await google.list(), madeAt: before.madeAt, held: before.held };
     }
-    const { fileName, text, madeAt, held, note } = await make();
     const files = await google.list();
+    const { fileName, text, madeAt, held, note, uses = 0, waiting = 0 } = await make(files);
     const folder = await google.folder(files);
-    const id = await google.newId();
+    const [id = ''] = await google.newIds(1);
     await keep({ attempt: { id, sum: await sha256(text), role, key, madeAt, held } });
     say(role === 'backup' ? 'Sending it to Google Drive' : 'Sending the rollback copy to Google Drive', 0.45);
-    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, text, ...(note ? { note } : {}) }, folder);
+    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, uses, waiting, ...(note ? { note } : {}) }, text, folder);
     return { made, files, madeAt, held };
   }
 
@@ -219,36 +268,208 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     // This window's data would be older than what is saved.
     if (!(await real.isCurrent())) throw new JobError('Your data was changed in another window. Close and reopen the app, then try again.');
     say(backups.isEncrypted ? 'Locking your data with your passphrase' : 'Getting your data ready', 0.15);
-    if (await findSame()) return;
+    if (waiting() === 0 && (await findSame())) return;
     await keep({ unfinished: 'started' });
     let holds = whatIsHere();
     let replacements = real.replacements.get();
     let print: string | null = null;
-    const { made, files, madeAt, held } = await deliver('backup', holds, async () => {
+    let missing = 0;
+    let isAnyLost: boolean | null = null;
+    const { made, files, madeAt, held } = await deliver('backup', `${holds} ${waiting()}`, async (there) => {
+      let few = await sendFew(there);
+      // Something may have been attached while that was looked up, and then it would be in the data but not in the list.
+      while (few.records !== real.get().data.records) few = await sendFew(there);
+      const { kept } = few;
+      ({ missing, isAnyLost } = few);
       // Read in the same moment as the data itself.
       holds = whatIsHere();
       replacements = real.replacements.get();
       const printing = printHere();
       const counts = countsIn(real.get().data, kinds);
-      const prepared = await backups.prepare(real, device);
+      const prepared = await backups.prepareForDrive(real, device, kept);
       print = await printing;
-      return { ...prepared, note: await backups.sealNote(counts) };
+      return { ...prepared, note: await backups.sealNote(counts), uses: Object.keys(kept).length, waiting: missing };
     });
+    missing = made.waiting;
     await change((saved) => {
-      const next = { ...saved, unfinished: null, attempt: null, holds, newest: made.id, lastBackupAt: madeAt, checkedAt: now(), contents: [...(print ? [{ id: made.id, print }] : []), ...(saved.contents ?? [])].slice(0, KEPT_CONTENTS) };
+      const next = { ...saved, unfinished: null, attempt: null, holds, newest: made.id, lastBackupAt: madeAt, checkedAt: now(), waiting: missing, isBehind: false, contents: [...(print && missing === 0 ? [{ id: made.id, print }] : []), ...(saved.contents ?? [])].slice(0, KEPT_CONTENTS) };
       // A restore while this was on its way, so this holds what was there before it.
       return real.replacements.get() === replacements ? next : protect(next, made.id);
     });
     wasInterrupted = false;
     isFull = false;
     // If it can't be noted, the light stays yellow and says so. The backup itself is safe.
-    await real.confirmBackup(madeAt, held);
+    if (missing === 0) await real.confirmBackup(madeAt, held);
     say('Tidying up old backups', 0.85);
     const mine = files.filter((file) => file.role === 'backup' && file.deviceId === record.deviceId && file.id !== made.id);
-    const kept = backupsToKeep([made, ...mine], keptForRestores(), now());
-    const old = mine.filter(({ id }) => !kept.has(id));
+    const kept = planOf([made, ...mine], keptForRestores());
+    // An older one may be the only one that says what opens a lost file, even if it can't be read just now.
+    const mayGo = ({ uses }: DriveFile) => uses === 0 || !(isAnyLost ?? missing > 0);
+    const old = mine.filter((file) => !kept.has(file.id) && mayGo(file));
     await tidy(old);
     await noteSpace([made, ...files.filter((file) => file.id !== made.id && !old.includes(file))]);
+  }
+
+  /**
+   * One that was still waiting for attached files has done its work once a full one from later that day is there. Any
+   * other has the same rights as a full one, because one file that never gets through mustn't cost the history.
+   */
+  const planOf = (backups: readonly DriveFile[], restores: Map<string, Timestamp>) => {
+    const isDone = (file: DriveFile) => file.waiting > 0 && !restores.has(file.id) &&
+      backups.some((other) => other.waiting === 0 && other.createdAt > file.createdAt && localDate(other.createdAt) === localDate(file.createdAt));
+    return backupsToKeep(backups.filter((file) => !isDone(file)), restores, now());
+  };
+
+  /** Looks in the backups for files that this device has lost track of. `mayUse` says which of those in Drive will do. */
+  async function searchFor(wanted: readonly FileRef[], there: readonly DriveFile[], mayUse: (file: DriveFile) => boolean) {
+    /** False if a backup couldn't be had, so that something may still turn up. */
+    let isSure = true;
+    const found: Record<string, KeptFiles[string] & { id: string }> = {};
+    const usable = new Map(there.filter((file) => file.role === 'file' && mayUse(file)).map((file) => [file.id, file]));
+    const left = new Set(wanted.map(({ file }) => file));
+    for (const { id, sum } of usable.values()) {
+      if (sum && left.delete(sum)) found[sum] = { id, sum };
+    }
+    for (const backup of there) {
+      if (left.size === 0) break;
+      if (backup.uses === 0 || (backup.role !== 'backup' && backup.role !== 'rollback')) continue;
+      const text = await google.read(backup).catch((error: unknown) => {
+        if (!(error instanceof DriveError) || error.reason === 'signed-out' || error.reason === 'unreachable') throw error;
+        // Whatever is wrong with this one mustn't stop everything else.
+        if (error.reason !== 'gone') isSure = false;
+        return null;
+      });
+      const opened = text === null ? null : await backups.open(text).catch(() => null);
+      for (const [file, kept] of Object.entries(opened?.files ?? {})) {
+        const { id } = kept;
+        const inDrive = id === undefined ? undefined : usable.get(id);
+        if (id !== undefined && inDrive && (inDrive.sum ?? kept.sum) === kept.sum && left.delete(file)) found[file] = { ...kept, id };
+      }
+    }
+    return { found, isSure };
+  }
+
+  /** When it is worth looking for each again. Never, until the app is next opened, if every backup could be read. */
+  const notFound = new Map<string, Timestamp>();
+  /** What was found while the place for files couldn't be opened. */
+  const carried: Awaited<ReturnType<typeof searchFor>>['found'] = {};
+  const isOwn = ({ deviceId }: DriveFile) => deviceId === record.deviceId;
+  /**
+   * `sort`, but it first tries to find what is neither on this device nor known to be in Drive. The browser can lose one
+   * database and keep another. Only what this device sent counts, because another device clears out its own.
+   */
+  async function sortFiles(refs: readonly FileRef[], there: readonly DriveFile[]) {
+    const sorted = await sender.sort(refs);
+    const wanted = sorted.lost.filter(({ file }) => now() >= (notFound.get(file) ?? 0));
+    if (wanted.length === 0) return sorted;
+    const { found, isSure } = await searchFor(wanted, there, isOwn);
+    for (const [file, kept] of Object.entries(found)) await sender.adopt(file, kept);
+    for (const { file } of wanted) if (!found[file]) notFound.set(file, isSure ? Infinity : now() + SEARCH_AGAIN);
+    return sender.sort(refs);
+  }
+
+  /**
+   * `sortFiles` for a backup, which goes even if the place for files can't be opened. It then names what this device's
+   * earlier backups name, or in time none would say where a file is and what opens it. The rest count as still to come.
+   * `isFirst` also looks at what is in Drive now.
+   */
+  async function sortForBackup(refs: readonly FileRef[], there: readonly DriveFile[], isFirst = false): ReturnType<typeof sortFiles> {
+    if (refs.length === 0) return { there: {}, pending: [], lost: [] };
+    try {
+      if (isFirst) await sender.check(there);
+      return await sortFiles(refs, there);
+    } catch (error) {
+      if (error instanceof DriveError) throw error;
+      const wanted = refs.filter(({ file }) => !carried[file] && now() >= (notFound.get(file) ?? 0));
+      if (wanted.length > 0) {
+        const { found, isSure } = await searchFor(wanted, there, isOwn);
+        Object.assign(carried, found);
+        for (const { file } of wanted) if (!found[file]) notFound.set(file, isSure ? Infinity : now() + SEARCH_AGAIN);
+      }
+      const isThere = ({ file }: FileRef) => carried[file] !== undefined && there.some(({ id, sum }) => id === carried[file]?.id && (sum ?? carried[file]?.sum) === carried[file]?.sum);
+      return { there: Object.fromEntries(refs.filter(isThere).map(({ file }) => [file, carried[file] as (typeof carried)[string]])), pending: [], lost: refs.filter((ref) => !isThere(ref)) };
+    }
+  }
+
+  /** Where the attached files are in Drive, and how many aren't there. A few small ones go now. */
+  async function sendFew(there: readonly DriveFile[]) {
+    let { records } = real.get().data;
+    if (!config.files) return { kept: {}, missing: 0, isAnyLost: false, records };
+    const { pending } = await sortForBackup([...filesHere().values()], there, true);
+    if (pending.length > 0 && pending.length <= FEW_FILES && totalSize(pending) <= MOST_AT_ONCE) {
+      const folder = await google.filesFolder(there, record.deviceId, device);
+      for (const ref of pending) {
+        say(`Sending ${ref.name}`, 0.3);
+        // One that is refused is tried again with the rest. It mustn't stop the backup of everything else.
+        await sender.send(ref, folder, new AbortController().signal, () => undefined).catch((error: unknown) => {
+          if (error instanceof DriveError && ['signed-out', 'unreachable', 'full'].includes(error.reason)) throw error;
+        });
+      }
+    }
+    ({ records } = real.get().data);
+    const sorted = await sortForBackup([...filesHere().values()], there);
+    return { kept: sorted.there, missing: sorted.pending.length + sorted.lost.length, isAnyLost: sorted.lost.length > 0, records };
+  }
+
+  /** Sends attached files one after another, until they are all there or something else wants a turn. */
+  async function sendFiles(stop: AbortController): Promise<void> {
+    stuck = null;
+    const there = await google.list();
+    if (filesHere().size > 0) await fromStore(sender.check(there));
+    const folder = await google.filesFolder(there, record.deviceId, device);
+    let refusal: unknown = null;
+    const refused = new Set<string>();
+    let [seen, refs, pending, lost]: [unknown, FileRef[], FileRef[], FileRef[]] = [null, [], [], []];
+    for (;;) {
+      // The user can go on attaching and removing.
+      if (seen !== real.get().data.records) {
+        seen = real.get().data.records;
+        refs = [...filesHere().values()];
+        ({ pending, lost } = await fromStore(sortFiles(refs, there)));
+      }
+      const missing = pending.length + lost.length;
+      // The full backup that this was for is still to be made.
+      await keep({ waiting: missing, ...(missing === 0 ? { unfinished: 'asked' as const } : {}) });
+      const batch = nextBatch(pending.filter(({ file }) => !refused.has(file)));
+      if (batch.length === 0) break;
+      const total = totalSize(refs) || 1;
+      const sent = total - totalSize(pending);
+      const parts = new Map<string, number>();
+      const onPart = (ref: FileRef, part: number) => {
+        // A change to the data itself is worth more, and is small.
+        if (isBackupDue() || document.hidden) stop.abort();
+        parts.set(ref.file, ref.size * part);
+        say(`Sending ${ref.name}, ${refs.length - pending.length + batch.indexOf(ref) + 1} of ${refs.length}`, (sent + [...parts.values()].reduce((sum, one) => sum + one, 0)) / total, true);
+      };
+      for (const ref of batch) onPart(ref, 0);
+      const results = stop.signal.aborted ? [] : await Promise.allSettled(batch.map((ref) => sender.send(ref, folder, stop.signal, (part) => onPart(ref, part))));
+      const done = new Set(batch.filter((_, i) => results[i]?.status === 'fulfilled').map(({ file }) => file));
+      pending = pending.filter(({ file }) => !done.has(file));
+      if (done.size > 0) await keep({ isBehind: true });
+      if (stop.signal.aborted) {
+        await keep({ waiting: pending.length + lost.length || 1 });
+        throw new CutIn();
+      }
+      for (const [i, result] of results.entries()) {
+        if (result.status === 'fulfilled') continue;
+        const error: unknown = result.reason;
+        if (error instanceof DriveError && ['signed-out', 'unreachable', 'full', 'busy'].includes(error.reason)) throw error;
+        if (error instanceof StuckSaveError) throw new StuckError(error.message);
+        // Whatever is wrong with this one mustn't stop the others.
+        refused.add(batch[i]?.file ?? '');
+        refusal = error instanceof MissingPieceError ? new StuckError(`“${batch[i]?.name}” can’t be read on this device, so it isn’t in Google Drive. Attach it again to its item.`) : new StuckError(`“${batch[i]?.name}” didn’t go to Google Drive. ${wordsFor(error)}`);
+      }
+      if (record.isBehind && Math.abs(now() - (record.lastBackupAt ?? 0)) >= NAME_FILES_EVERY) {
+        await sendBackup();
+        seen = null;
+      }
+    }
+    const [first] = lost;
+    if (first && !refusal) refusal = new StuckError(`“${first.name}”${lost.length > 1 ? ` and ${lost.length - 1} more` : ''} can’t be found on this device or in Google Drive. Attach it again, or take it off its item.`);
+    // From here on it is an ordinary backup, which has to finish.
+    sending = null;
+    if (!refusal || record.isBehind) await sendBackup();
+    if (refusal) throw refusal;
   }
 
   const keptForRestores = () => new Map(record.beforeRestores.map(({ id, at }) => [id, at + KEPT_BEFORE_RESTORES_FOR]));
@@ -263,10 +484,49 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     if (found || known) await keep({ space: { own, limit, left, at } });
   }
 
+  /** What only the rollback copy uses, once the files of today's data have gone. A tap can cut in, as it can on those. */
+  async function sendRollbackFiles(copy: RollbackCopy, stop: AbortController): Promise<void> {
+    const there = await google.list();
+    const refs = [...filesIn(copy.document.records).values()];
+    if (refs.length === 0) return;
+    await fromStore(sender.check(there));
+    const { pending } = await fromStore(sortFiles(refs, there));
+    if (pending.length === 0) return;
+    const folder = await google.filesFolder(there, record.deviceId, device);
+    for (const ref of pending) {
+      const onPart = (part: number) => {
+        if (isBackupDue() || document.hidden) stop.abort();
+        say(`Sending ${ref.name}`, part, true);
+      };
+      onPart(0);
+      if (!stop.signal.aborted) {
+        await sender.send(ref, folder, stop.signal, onPart).catch((error: unknown) => {
+          if (stop.signal.aborted) return;
+          if (error instanceof DriveError && ['signed-out', 'unreachable'].includes(error.reason)) throw error;
+          // For now. One that Google refuses for good is left out in the end.
+          if (error instanceof DriveError && ['full', 'busy'].includes(error.reason)) throw new StuckError(wordsFor(error));
+        });
+      }
+      if (stop.signal.aborted) throw new CutIn();
+    }
+  }
+
   async function sendRollback(copy: RollbackCopy): Promise<void> {
-    const { made, files } = await deliver('rollback', nameOf(copy), async () => ({ ...(await backups.prepareRollback(copy)), madeAt: copy.madeAt, held: 0 }));
-    await keep({ rollbackSent: nameOf(copy), attempt: null });
-    await tidy(files.filter((file) => file.role === 'rollback' && file.deviceId === record.deviceId && file.id !== made.id).slice(KEPT_ROLLBACKS - 1));
+    const isAgain = record.rollbackSent === nameOf(copy);
+    let missing = 0;
+    const { made, files } = await deliver('rollback', `${nameOf(copy)}${isAgain ? ' again' : ''}`, async (there) => {
+      const refs = config.files ? [...filesIn(copy.document.records).values()] : [];
+      // They may have been binned since they were sent.
+      const sorted = await sortForBackup(refs, there, true);
+      missing = sorted.pending.length + sorted.lost.length;
+      return { ...(await backups.prepareRollback(copy, sorted.there)), madeAt: copy.madeAt, held: 0, uses: Object.keys(sorted.there).length, waiting: missing };
+    });
+    // The second one is as full as it will get.
+    await keep({ rollbackSent: nameOf(copy), isRollbackPart: !isAgain && made.waiting > 0, attempt: null });
+    const others = files.filter((file) => file.role === 'rollback' && file.deviceId === record.deviceId && file.id !== made.id);
+    // One in which files were missing is the same copy, sent too soon.
+    const early = isAgain ? others.filter((file) => file.waiting > 0).slice(0, 1) : [];
+    await tidy([...early, ...others.filter((file) => !early.includes(file)).slice(KEPT_ROLLBACKS - 1)]);
   }
 
   /** The user can bin a backup in Drive itself, and then this device needs a new one there. */
@@ -275,6 +535,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     // One made a moment ago can be missing from the list, so ask for it by name before believing that.
     if (newest && !files.some(({ id }) => id === newest) && !(await google.isThere(newest))) {
       await change(({ holds: _holds, ...saved }) => ({ ...saved, newest: null }));
+    }
+    if (config.files) {
+      const { pending, lost } = await sortForBackup([...filesHere().values()], files, true);
+      const missing = pending.length + lost.length;
+      if (record.holds !== undefined && missing > 0) await keep({ waiting: missing });
     }
     await keep({ checkedAt: now() });
   }
@@ -289,7 +554,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     await signIn.reload();
     // Not worth a trip to Google by itself, so only while there is a pass.
     const isCheckDue = record.newest !== null && signIn.token() !== null && Math.abs(now() - record.checkedAt) >= DAY;
-    if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue) || now() < tryAfter) return;
+    if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue || (waiting() > 0 && now() >= filesAfter)) || now() < tryAfter) return;
     if (!signIn.token()) {
       const isReached = await signIn.renewQuietly(parts.mayLeave);
       if (!isReached) {
@@ -301,7 +566,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     // The reason is on screen. It is tried again by itself.
     await job(async () => {
       let refusal: unknown = null;
-      if (rollback && isRollbackDue()) {
+      if (rollback && nameOf(rollback) !== record.rollbackSent) {
         await sendRollback(rollback).catch((error: unknown) => {
           if (error instanceof DriveError && (error.reason === 'signed-out' || error.reason === 'unreachable')) throw error;
           // Whatever is wrong with this one mustn't stop the backups.
@@ -316,6 +581,24 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       if (isBackupDue()) await sendBackup();
       if (refusal) throw refusal;
     }).catch(() => undefined);
+    if (waiting() > 0 && !isBusy && now() >= Math.max(tryAfter, filesAfter)) await sendInTurns(sendFiles);
+    if (!rollback || !record.isRollbackPart || !isRollbackDue() || isBusy || now() < tryAfter || isBackupDue()) return;
+    const end = await sendInTurns((stop) => sendRollbackFiles(rollback, stop));
+    if (end === 'done') await job(() => sendRollback(rollback)).catch(() => { rollbackAfter = now() + RETRY_LATER; });
+    else if (end === 'failed') rollbackAfter = now() + RETRY_LATER;
+  }
+
+  /** A job that makes way for anything else. */
+  async function sendInTurns(work: (stop: AbortController) => Promise<void>): Promise<'done' | 'cut' | 'failed'> {
+    const stop = new AbortController();
+    // Set once it is under way, because a job cuts in on whatever this names.
+    const under = job(() => work(stop));
+    sending = stop;
+    const end = await under.then(() => 'done' as const, (error: unknown) => (error instanceof CutIn ? 'cut' : 'failed'));
+    if (sending === stop) sending = null;
+    // The change that cut in goes now. A tap has its own turn first.
+    if (end === 'cut' && isBackupDue()) void drive.look();
+    return end;
   }
 
   async function goToGoogle(): Promise<string | null> {
@@ -329,33 +612,51 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   function planFor(files: readonly DriveFile[]) {
     const made = files.filter(({ role }) => role === 'backup');
     const devices = [...new Set(made.map(({ deviceId }) => deviceId))];
-    return new Map(devices.flatMap((device) => [...backupsToKeep(made.filter(({ deviceId }) => deviceId === device), device === record.deviceId ? keptForRestores() : new Map(), now())]));
+    return new Map(devices.flatMap((device) => [...planOf(made.filter(({ deviceId }) => deviceId === device), device === record.deviceId ? keptForRestores() : new Map())]));
   }
 
   const toCopy = async (file: DriveFile, plan: ReturnType<typeof planFor>): Promise<DriveCopy> => ({
     id: file.id, name: file.name, madeAt: file.createdAt, device: file.device, isFromHere: file.deviceId === record.deviceId,
-    counts: readCounts(file.note && (await backups.openNote(file.note))), isSameAsHere: file.id === record.newest && isUpToDate(),
+    counts: readCounts(file.note && (await backups.openNote(file.note))), isSameAsHere: file.id === record.newest && isUpToDate(), files: file.uses, waiting: file.waiting,
     restoredAt: record.beforeRestores.find(({ id }) => id === file.id)?.at ?? null,
     size: file.size, keptUntil: plan.get(file.id)?.until ?? null, keptAs: plan.get(file.id)?.why ?? null,
   });
   let listed: DriveFile[] = [];
 
+  /** The same file by another way, if the one that the backup names is gone. `there` has everything in Drive. */
+  async function findFiles(wanted: readonly FileRef[], files: KeptFiles, there: readonly DriveFile[]) {
+    const { there: sent } = await sender.sort(wanted);
+    const found: KeptFiles = {};
+    for (const { file } of wanted) {
+      const isGood = (kept: KeptFiles[string] | undefined) => kept?.id !== undefined && there.some(({ id, sum }) => id === kept.id && (sum ?? kept.sum) === kept.sum);
+      const open = there.find(({ role, sum }) => role === 'file' && sum === file);
+      const best = isGood(files[file]) ? files[file] : isGood(sent[file]) ? sent[file] : open && { id: open.id, sum: file };
+      if (best) found[file] = best;
+    }
+    return found;
+  }
+
   const drive: Drive = {
     state,
-    isBusy: () => isBusy,
+    isBusy: () => isBusy && !sending,
     signIn: goToGoogle,
     async disconnect() {
-      await signIn.forget();
+      const refusal = await signIn.forget().then(() => null, textOf);
       checkedToken = null;
-      problem = null;
+      problem = refusal;
       wasInterrupted = false;
-      await change(({ deviceId }) => newRecord(deviceId));
+      await change(({ deviceId }) => newRecord(deviceId)).catch(() => undefined);
       refresh();
     },
     async backUpNow() {
       if (!signIn.token()) {
         // Made as soon as the user is back.
-        await keep({ unfinished: 'asked' });
+        const stopped = await keep({ unfinished: 'asked' }).then(() => null, textOf);
+        if (stopped) {
+          problem = stopped;
+          refresh();
+          return stopped;
+        }
         const refusal = await goToGoogle();
         if (refusal) await keep({ unfinished: null });
         refresh();
@@ -380,16 +681,35 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       if (!file) throw new JobError(DRIVE_WORDS.gone);
       return job(() => google.read(file));
     },
+    async gone(wanted, files) {
+      if (wanted.length === 0) return [];
+      const found = await findFiles(wanted, files, listed);
+      return wanted.filter(({ file }) => !found[file]);
+    },
+    bring: (wanted, files) => job(async () => {
+      const found = await findFiles(wanted, files, await google.list());
+      const total = totalSize(wanted) || 1;
+      return bringFiles(parts.files, wanted, found, ({ id }, from, to) => google.readPart(id as string, from, to), (ref, done) => say(`Getting ${ref.name}, ${wanted.indexOf(ref) + 1} of ${wanted.length}`, done / total));
+    }),
+    async bringBack(ref) {
+      return job(async () => {
+        const there = await google.list();
+        const found = { ...(await searchFor([ref], there, () => true)).found, ...(await findFiles([ref], {}, there)) };
+        if (!found[ref.file]) return 'It isn’t in Google Drive either, as far as this device can tell.';
+        const broken = await bringFiles(parts.files, [ref], found, ({ id }, from, to) => google.readPart(id as string, from, to), (_, done) => say(`Getting ${ref.name}`, done / (ref.size || 1)));
+        return broken.length > 0 ? 'The one in Google Drive is damaged.' : null;
+      }).catch(textOf);
+    },
     async snooze() {
-      await keep({ remindAfter: now() + DAY });
+      await keep({ remindAfter: now() + DAY }).catch(() => undefined);
       refresh();
     },
     async hideSpaceWarning() {
-      await keep({ spaceRemindAfter: now() + HIDE_SPACE_FOR });
+      await keep({ spaceRemindAfter: now() + HIDE_SPACE_FOR }).catch(() => undefined);
       refresh();
     },
     async look() {
-      await doWhatIsDue();
+      await doWhatIsDue().catch((error: unknown) => { problem = wordsFor(error); });
       refresh();
     },
   };
@@ -399,6 +719,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     // An iPhone pauses an app that is left, which cuts off whatever it was sending.
     if (record.unfinished === 'started' && !isBusy) wasInterrupted = true;
     tryAfter = 0;
+    filesAfter = 0;
     void drive.look();
   };
   document.addEventListener('visibilitychange', cameBack);
@@ -411,10 +732,27 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   return drive;
 }
 
+/** Small ones go several at a time, because most of the time each takes is spent waiting for Google. */
+function nextBatch(pending: readonly FileRef[]): FileRef[] {
+  const [first] = pending;
+  if (!first) return [];
+  const small = pending.filter(({ size }) => size <= SMALL);
+  return first.size <= SMALL ? small.slice(0, AT_ONCE) : [first];
+}
+
+/** If the place for files can't be used, that mustn't hold up the backups of the data itself. */
+const fromStore = <T>(work: Promise<T>): Promise<T> => work.catch((error: unknown) => {
+  if (error instanceof DriveError) throw error;
+  throw new StuckError(error instanceof StuckSaveError ? error.message : 'The attached files can’t be opened on this device, so they aren’t going to Google Drive. Close the app fully and open it again.');
+});
+
+/** Sending attached files made way for something else. */
+class CutIn extends Error {}
+
 const readCounts = (note: unknown): Record<string, number> | null =>
   (typeof note === 'object' && note !== null && Object.values(note).every((count) => typeof count === 'number') ? note as Record<string, number> : null);
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : 'Something went wrong with Google Drive.');
 function wordsFor(error: unknown): string {
   if (error instanceof DriveError) return DRIVE_WORDS[error.reason];
-  return error instanceof JobError || (error instanceof Error && error.name.endsWith('DataError')) ? error.message : 'Something went wrong with Google Drive. The app will try again by itself.';
+  return error instanceof JobError || error instanceof AttachError || error instanceof StuckSaveError || (error instanceof Error && error.name.endsWith('DataError')) ? error.message : 'Something went wrong with Google Drive. The app will try again by itself.';
 }

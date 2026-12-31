@@ -15,4 +15,5 @@
 .strip[data-tone='warning'] { background: #4a3a0a; }
 .strip[data-tone='demo'] { background: var(--demo); color: var(--ink-dark); padding: 8px 14px; }
 .strip[data-tone='demo'] > div:first-child { flex-basis: 110px; }
+.strip[data-tone='plain'] { background: var(--card-raised); padding: 8px 14px; overflow-wrap: anywhere; }
 .buttons { display: flex; gap: 8px; }

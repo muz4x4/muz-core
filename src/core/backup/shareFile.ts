@@ -5,8 +5,8 @@ export type ShareOutcome = 'handed-over' | 'cancelled';
  * Must be called straight from a tap, with the file already made: iPhones refuse to
  * open the share sheet if the app does slow work first.
  */
-export async function shareOrDownload(name: string, text: string): Promise<ShareOutcome> {
-  const file = shareableFile(name, text);
+export async function shareOrDownload(name: string, parts: BlobPart[], type = 'application/octet-stream'): Promise<ShareOutcome> {
+  const file = shareableFile(name, parts, type);
   if (file) {
     try {
       await navigator.share({ files: [file] });
@@ -16,16 +16,16 @@ export async function shareOrDownload(name: string, text: string): Promise<Share
       // Sharing was refused for another reason, so fall back to a download.
     }
   }
-  download(new File([text], name, { type: 'application/octet-stream' }));
+  download(new File(parts, name, { type }));
   return 'handed-over';
 }
 
 /** Some browsers share only file endings they know, so try `.backup` first, then add `.txt`. */
-function shareableFile(name: string, text: string): File | null {
+function shareableFile(name: string, parts: BlobPart[], type = 'application/octet-stream'): File | null {
   if (typeof navigator.canShare !== 'function') return null;
   const candidates = [
-    new File([text], name, { type: 'application/octet-stream' }),
-    new File([text], `${name}.txt`, { type: 'text/plain' }),
+    new File(parts, name, { type }),
+    new File(parts, `${name}.txt`, { type: 'text/plain' }),
   ];
   return candidates.find((file) => navigator.canShare({ files: [file] })) ?? null;
 }

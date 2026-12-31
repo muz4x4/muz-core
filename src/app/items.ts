@@ -1,20 +1,22 @@
-import { isIsoDate, localDate, type IsoDate, type Records, type SavedRecord, type Timestamp } from '../core/domain';
+import { isFileRef, isIsoDate, localDate, type FileRef, type IsoDate, type Records, type SavedRecord, type Timestamp } from '../core/domain';
 
 export interface Item {
   title: string;
   amount: number;
   date: IsoDate;
   isDone: boolean;
+  file: FileRef | null;
   savedAt: Timestamp;
 }
 export type Items = Record<string, Item>;
 
 /** What is wrong with a saved item, in words that follow "One item", or null. */
-export function itemProblem({ title, amount, date, isDone, savedAt }: SavedRecord): string | null {
+export function itemProblem({ title, amount, date, isDone, file, savedAt }: SavedRecord): string | null {
   if (typeof title !== 'string') return 'has a title that can’t be read';
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return 'has an amount that can’t be read';
   if (!isIsoDate(date)) return 'has a date that can’t be read';
   if (typeof isDone !== 'boolean') return 'doesn’t say whether it’s done';
+  if (file !== null && !isFileRef(file)) return 'has an attached file that can’t be read';
   return typeof savedAt === 'number' ? null : 'doesn’t say when it was saved';
 }
 
@@ -26,7 +28,7 @@ const withItems = (records: Records, items: Items): Records => ({ ...records, it
 /** Adds the item if there is none by that id. What `fields` leaves out stays as it was. */
 export function saveItem(records: Records, id: string, fields: Partial<Omit<Item, 'savedAt'>>, now: Timestamp): Records {
   const items = itemsIn(records);
-  const item = items[id] ?? { title: '', amount: 0, date: localDate(now), isDone: false };
+  const item = items[id] ?? { title: '', amount: 0, date: localDate(now), isDone: false, file: null };
   return withItems(records, { ...items, [id]: { ...item, ...fields, savedAt: now } });
 }
 
@@ -62,9 +64,10 @@ export function readAmount(typed: string): number | null {
 }
 
 /** An item as it stands in the boxes, where an amount can be half typed. */
-export type ItemForm = { title: string; amount: string; date: string; isDone: boolean };
+export type ItemForm = { title: string; amount: string; date: string; isDone: boolean; /** The attached file as text, because a draft holds only that. Empty if there is none. */ file: string };
 
-export const formOf = ({ title, amount, date, isDone }: Item): ItemForm => ({ title, amount: formatAmount(amount), date, isDone });
+export const formOf = ({ title, amount, date, isDone, file }: Item): ItemForm => ({ title, amount: formatAmount(amount), date, isDone, file: file ? JSON.stringify(file) : '' });
+export const fileOf = ({ file }: Pick<ItemForm, 'file'>): FileRef | null => (file === '' ? null : (JSON.parse(file) as FileRef));
 
 export const amountProblem = ({ amount }: Partial<ItemForm>): string | undefined =>
   amount !== undefined && readAmount(amount) === null ? 'That isn’t an amount. Try something like 42.50.' : undefined;
@@ -72,8 +75,8 @@ export const dateProblem = ({ date }: Partial<ItemForm>): string | undefined =>
   date !== undefined && !isIsoDate(date) ? 'Every item needs a date.' : undefined;
 
 /** Null if a box holds something that can't be saved. */
-export function readForm({ amount: typed, ...rest }: Partial<ItemForm>): Partial<Item> | null {
+export function readForm({ amount: typed, file, ...rest }: Partial<ItemForm>): Partial<Item> | null {
   if (amountProblem({ ...(typed === undefined ? {} : { amount: typed }) }) || dateProblem(rest)) return null;
   const amount = typed === undefined ? null : readAmount(typed);
-  return { ...rest, ...(amount === null ? {} : { amount }) };
+  return { ...rest, ...(amount === null ? {} : { amount }), ...(file === undefined ? {} : { file: fileOf({ file }) }) };
 }

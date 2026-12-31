@@ -88,15 +88,16 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
   }
   /** Never brings back a session that another window has ended. */
   async function change(changes: Partial<GoogleSession>): Promise<void> {
-    session = await settings.get('googleSession');
+    session = await settings.read('googleSession');
     if (session) await keep({ ...session, ...changes });
   }
+  // The app still opens if the device won't keep it.
   if (answer && 'token' in answer) {
-    await keep({ token: answer.token, expiresAt: now() + answer.lastsFor, email: session?.email ?? null, mustAsk: false, renewedAt: session?.renewedAt ?? 0 });
+    await keep({ token: answer.token, expiresAt: now() + answer.lastsFor, email: session?.email ?? null, mustAsk: false, renewedAt: session?.renewedAt ?? 0 }).catch(() => undefined);
   } else if (answer) {
     // After a lost one too, or a phone that loses each note would be sent to Google and back over and over. A lost one
     // says nothing about the pass already held.
-    await change({ ...(answer.problem === 'lost' ? {} : { token: '' }), mustAsk: true });
+    await change({ ...(answer.problem === 'lost' ? {} : { token: '' }), mustAsk: true }).catch(() => undefined);
   }
 
   function leave(isSilent: boolean): void {
@@ -115,7 +116,7 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
   const token = () => (session?.token && now() < session.expiresAt - MARGIN ? session.token : null);
   return {
     async reload() {
-      session = await settings.get('googleSession');
+      session = await settings.read('googleSession');
     },
     isOn: () => session !== undefined,
     token,

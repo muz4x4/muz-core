@@ -1,4 +1,5 @@
 import { formatMoment, goBack, Icon, Light, LinkButton, Message, Note, Page, Row, Rows, ScreenHeader, SectionTitle, useCore, type Core } from '../core';
+import { MadeUpFiles } from './library';
 import { kindName, readTestBuild, type TestKind } from './kinds';
 
 const ACTIONS = 'https://github.com/muz4x4/muz-core/actions/workflows/test-version.yml';
@@ -34,6 +35,7 @@ export function TestVersionScreen() {
             <Rows>{checksFor(core, testKind).map(({ title, detail, isRight }) => <Row key={title} title={title} detail={detail} end={isRight === null ? <span /> : isRight ? <Light colour="green" /> : <span style={{ color: 'var(--problem)', fontWeight: 700 }}><Icon name="mark" /> No</span>} />)}</Rows>
           </>
         )}
+        <MadeUpFiles />
         <SectionTitle>Update history</SectionTitle>
         <Note>What updating did on this device, newest first. It holds nothing you typed.</Note>
         <Rows>{updates.history().reverse().map(({ at, what }, place) => <Row key={place} title={what} detail={TIME.format(at)} />)}</Rows>

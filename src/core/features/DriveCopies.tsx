@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sayCounts } from '../domain';
 import type { Drive, DriveCopy } from '../services';
-import { Button, capitalise, formatDay, formatMoment, formatSize, Message, Note, Row, Rows, SectionTitle } from '../ui';
+import { Button, capitalise, formatDay, formatMoment, formatSize, Message, Note, plural, Row, Rows, SectionTitle } from '../ui';
 import { DriveSignIn } from './DrivePanel';
 import { useCore, useStore } from './hooks';
 
@@ -48,8 +48,9 @@ function CopyRows({ copies, isWorking, hasDates = false, said, onChoose }: CopyP
   const minuteOf = ({ madeAt }: DriveCopy) => Math.floor(madeAt / 60_000);
   /** Two made in one minute would otherwise look the same. */
   const nameOf = (copy: DriveCopy) => capitalise(formatMoment(copy.madeAt, undefined, copies.some((other) => other !== copy && minuteOf(other) === minuteOf(copy))));
-  const detailOf = ({ device, isFromHere, counts, isSameAsHere, restoredAt, size }: DriveCopy) => [
+  const detailOf = ({ device, isFromHere, counts, isSameAsHere, restoredAt, size, files, waiting }: DriveCopy) => [
     !isFromHere && (device || 'Another device'), counts && sayCounts(counts, kinds), formatSize(size),
+    files > 0 && plural(files, 'attached file'), waiting > 0 && `${plural(waiting, 'file')} not sent yet`,
     isSameAsHere ? 'Same as this device now' : restoredAt !== null && `You restored ${formatMoment(restoredAt)}, after this`,
   ].filter(Boolean).join(' · ');
   return <Rows>{copies.map((copy) => <Row key={copy.id} title={nameOf(copy)} detail={<>{detailOf(copy)}<span style={{ display: 'block' }}>{hasDates && sayHowLong(copy)}</span><RowSays said={said?.id === copy.id ? said : null} /></>} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
@@ -64,7 +65,7 @@ export const sayHowLong = ({ keptUntil, keptAs }: DriveCopy): string => {
 
 /** Closed until it is wanted, so the list stays in view. */
 function HowItWorks() {
-  const { backups } = useCore();
+  const { backups, config } = useCore();
   return (
     <details style={{ fontSize: 14, lineHeight: 1.45, color: 'var(--muted)' }}>
       <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontSize: 15, fontWeight: 600, color: 'var(--accent)', cursor: 'pointer' }}>How backups work</summary>
@@ -73,8 +74,9 @@ function HowItWorks() {
         <li><strong>Recent ones:</strong> each device keeps up to 7. A new one replaces one that’s needed least.</li>
         <li><strong>Which go last:</strong> the newest, the biggest one of the latest day, and the last one of each day before that.</li>
         <li><strong>Extra ones, on top of the 7:</strong> the last one of each month is kept for a year. One from just before a restore is kept for a week, so you can go back.</li>
+        {config.files && <li><strong>Attached files:</strong> each one is sent once. It stays in Google Drive even after you delete its item, so older backups can bring it back. {config.files === 'open' ? 'They’re ordinary files in your Google Drive, so don’t delete them there.' : 'They’re locked, like the backup.'}</li>}
         {backups.isEncrypted && <li><strong>Why some ask for a passphrase:</strong> each one is locked, so nobody else can read it, not even Google. This device knows only the passphrase it uses now. A backup from another device, or from before you changed it, asks for the one it was locked with.</li>}
-        <li><strong>After that:</strong> it goes to the bin in your Google Drive, and Google deletes it 30 days later.</li>
+        <li><strong>After that:</strong> the backup goes to the bin in your Google Drive, and Google deletes it 30 days later.</li>
       </ol>
     </details>
   );

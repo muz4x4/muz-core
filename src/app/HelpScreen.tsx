@@ -26,12 +26,21 @@ const SECTIONS: { title: string; points: string[]; isForDrive?: boolean }[] = [
     ],
   },
   {
+    title: 'Attached files',
+    points: [
+      'An item can have one file, such as a PDF or a photo. Open the item, tap Attach a file, then Save. Tap its name to open it.',
+      'The file is copied into the app, so the one you picked can be moved or deleted.',
+      'A backup to a file holds up to 100 MB of them. Google Drive has no such limit.',
+    ],
+  },
+  {
     title: 'Google Drive',
     isForDrive: true,
     points: [
       'It’s off until you connect it. Tap Backup at the top, then Connect Google Drive.',
       'The app then backs up by itself, about 20 seconds after you change something, while it’s open and online. It can’t back up while it’s closed.',
       'Your backups are locked with your passphrase before they leave this device. They go in a folder called MUZ-APPS in your own Google Drive. Google can see their names, sizes and times, but not what’s in them.',
+      'Attached files are locked too, and each is sent once. Many or big ones take a while. You can go on using the app, but it has to stay open. If you leave it, sending carries on when you come back. The light turns green once every file is there.',
       'It keeps up to 7 recent backups from each device, and the last one of each month for a year. One from just before a restore stays for a week. The rest go to the bin in your Drive, where Google keeps them for 30 days.',
       'The Backup screen shows how much room your Drive has. If it fills up, backups there stop until you free some, and the app tells you.',
       'Google’s sign-in lasts about an hour. The app renews it by going to Google and straight back, so you may see a flicker. Sometimes only you can sign in, and then it asks you.',

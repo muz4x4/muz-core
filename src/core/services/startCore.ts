@@ -1,7 +1,8 @@
-import { changeFormat, checkConfig, checkRecords, ConfigError, countRecords, emptyData, NEVER_CHANGED, readSavedData, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
+import { changeFormat, checkConfig, checkRecords, ConfigError, countRecords, emptyData, NEVER_CHANGED, possibleFilesIn, readSavedData, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
 import {
-  createRepository, createSettings, forgetful, openDatabase, openRollback, openSaved, type ChangeFailure, type LastUpdate, type Opened, type RollbackCopy, type SettingsStore,
+  createRepository, createSettings, forgetful, openDatabase, openFileStore, openRollback, openSaved, type ChangeFailure, type Database, type LastUpdate, type Opened, type Rollback, type RollbackCopy, type FileStore, type SettingsStore,
 } from '../storage';
+import { createAttachedFiles, type AttachedFiles } from './attachedFiles';
 import { createBackups, type Backups } from './backups';
 import { createDataStore, type DataStore } from './dataStore';
 import { createDrafts, type DraftStore } from './drafts';
@@ -57,6 +58,9 @@ export interface Core {
   /** Null unless this version replaced another one. */
   lastUpdate: LastUpdate | null;
   backups: Backups;
+  /** The contents of attached files, for an app with `files` in its settings. */
+  files: AttachedFiles;
+  fileStore: FileStore;
   /** Null in an app that doesn't use Google Drive. */
   drive: Drive | null;
   /** The data as it was before the last format change. */
@@ -75,6 +79,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   const answer = plugin?.takeAnswer(config.repoName);
   const session = sessionKeys(config.repoName);
   const [database, rollback] = await Promise.all([openDatabase(config.repoName), openRollback(config.repoName)]);
+  const fileStore = openFileStore(config.repoName);
   const settings = createSettings(database);
 
   const opened = await openSaved({
@@ -86,6 +91,8 @@ export async function startCore(parts: CoreParts): Promise<Core> {
 
   // Asks the browser not to clear this app's data when space runs low.
   void navigator.storage?.persist?.().catch(() => false);
+
+  if (opened.stage === 'ready' && config.files) void clearUnusedFiles(fileStore, database, rollback).catch(() => undefined);
 
   // While the data can't be edited, a draft would hold up the version that fixes it. It stays on the device until then.
   const canEdit = opened.stage === 'ready' || opened.stage === 'new';
@@ -101,11 +108,11 @@ export async function startCore(parts: CoreParts): Promise<Core> {
 
   const setup = createStore<Setup>((await settings.get('setup')) ?? (opened.stage === 'new' ? 'new' : 'started'));
   watchUser();
-  const backups = await createBackups(config, kinds, settings, version);
+  const backups = await createBackups(config, kinds, settings, version, fileStore);
   const rollbackCopy = async () => (await rollback.get('copy', 'latest')) ?? null;
   const inTheWay = () => whatHolds(workspace.get(), parts.isUnsavedScreen()) ?? (real.isSaving() ? 'moment' : null);
   const drive = (await plugin?.open({
-    config, kinds, settings, real, backups, rollbackCopy,
+    config, kinds, settings, files: fileStore, real, backups, rollbackCopy,
     // Data that can't be read shows as none, and none must never be backed up in its place.
     mayBackUp: () => damage.get() === null && setup.get() !== 'new',
     // A new version goes first, because it reopens the page as well.
@@ -140,6 +147,8 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     },
     lastUpdate,
     backups,
+    files: createAttachedFiles(fileStore),
+    fileStore,
     drive,
     rollbackCopy,
     async restoreRollback({ document }) {
@@ -155,6 +164,14 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     updates: parts.updates,
     hold,
   };
+}
+
+/** Everything on the device that could name a file counts, whatever it is. Read in the same order as things are saved. */
+async function clearUnusedFiles(fileStore: FileStore, database: Database, rollback: Rollback): Promise<void> {
+  const used = new Set<string>();
+  const [draft, data, copy] = await Promise.all([database.get('settings', 'draft'), database.getAll('data'), rollback.get('copy', 'latest')]);
+  for (const place of [draft, ...data, copy]) for (const file of possibleFilesIn(place)) used.add(file);
+  await fileStore.clearUnused(used, Date.now());
 }
 
 /** The same checks as when it is opened, so nothing can be saved that would then be refused. */

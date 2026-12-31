@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isIsoDate, type RecordKind, type SavedRecord } from '../domain';
+import { isFileRef, isIsoDate, type RecordKind, type SavedRecord } from '../domain';
 import { formatDate, formatMoment, Icon, Page, Row, Rows, ScreenHeader } from '../ui';
 import { useCore, useStore } from './hooks';
 
@@ -54,6 +54,8 @@ const labelOf = (field: string) => (field.charAt(0).toUpperCase() + field.slice(
 
 function show(field: string, value: unknown): string {
   if (isIsoDate(value)) return formatDate(value, 'long');
+  if (value === null) return 'None';
+  if (isFileRef(value)) return value.name;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'number') return /At$/.test(field) && Math.abs(value) <= LATEST ? formatMoment(value) : value.toLocaleString(undefined, { maximumFractionDigits: 8 });
   return typeof value === 'string' ? value : JSON.stringify(value);
