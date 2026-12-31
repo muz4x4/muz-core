@@ -212,6 +212,24 @@ describe('an update that is ready', () => {
     expect(core.workspace.get().draft.get()).toBeNull();
   });
 
+  it('is held by Undo only until five minutes after the last touch', async () => {
+    const core = await started();
+    const user = await typing(core, '');
+    await user.click(screen.getByRole('checkbox', { name: 'Bike service is done' }));
+    await vi.waitFor(() => expect(core.hold()).toBe('undo'));
+    await wait(4 * 60_000);
+    await user.click(screen.getByRole('heading', { name: 'Items' }));
+    await wait(299_000);
+    expect(core.hold()).toBe('undo');
+    await wait(2_000);
+    expect(core.hold()).toBeNull();
+    // What isn't saved is held for good.
+    await user.click(screen.getByRole('button', { name: /^Camping stove/ }));
+    await user.type(screen.getByLabelText('Title'), '!');
+    await wait(10 * 60_000);
+    expect(core.hold()).toBe('draft');
+  });
+
   it('says nothing over the screen when nobody is holding it up', async () => {
     await show(ready(await start()).core);
     await wait(60_000);

@@ -5,7 +5,7 @@ import {
 import { createBackups, type Backups } from './backups';
 import { createDataStore, type DataStore } from './dataStore';
 import { createDrafts, type DraftStore } from './drafts';
-import { watchTyping, whatHolds, type Hold } from './holding';
+import { watchUser, whatHolds, type Hold } from './holding';
 import { createStore, type Store } from './store';
 import type { Updates } from './updates';
 
@@ -91,7 +91,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   if (session.has('demo') && damage.get() === null && opened.stage !== 'view-only') enterDemo();
 
   const setup = createStore<Setup>((await settings.get('setup')) ?? (opened.stage === 'new' ? 'new' : 'started'));
-  watchTyping();
+  watchUser();
   const hold = () => whatHolds(workspace.get(), parts.isUnsavedScreen()) ?? (real.isSaving() ? 'moment' : null);
 
   return {

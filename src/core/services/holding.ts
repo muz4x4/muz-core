@@ -1,3 +1,4 @@
+import { TOUCHES } from './quietMoment';
 import type { Workspace } from './startCore';
 
 /** A question that wouldn't come back by itself, a running job, a choice being made, or a passphrase being typed. */
@@ -7,7 +8,12 @@ const FOCUSED = 'input:not([type="checkbox"]):focus, textarea:focus';
 /** What keeps the page from closing and reopening by itself. `moment` passes without the user doing anything about it. */
 export type Hold = 'undo' | 'draft' | 'typing' | 'screen' | 'unsaved' | 'moment';
 
-/** Null when the page could close and reopen by itself without the user losing anything, not even Undo. */
+/** Undo lasts until the app closes, so without an end to this nearly every edit would leave the update waiting for a tap. */
+export const UNDO_HOLDS_FOR = 5 * 60_000;
+let touchedAt = 0;
+export const lastTouch = (): number => touchedAt;
+
+/** Null when the page could close and reopen by itself without the user losing anything but a change they left long ago to undo. */
 export function whatHolds({ data, draft }: Pick<Workspace, 'data' | 'draft'>, isUnsavedScreen: boolean): Hold | null {
   const { past, undone } = data.steps.get();
   if (data.saveProblem.get() !== null) return 'unsaved';
@@ -15,7 +21,7 @@ export function whatHolds({ data, draft }: Pick<Workspace, 'data' | 'draft'>, is
   if (draft.get() !== null) return 'draft';
   if (document.querySelector(FOCUSED) !== null || isAnythingTyped()) return 'typing';
   if (isUnsavedScreen) return 'screen';
-  return past.length + undone.length > 0 ? 'undo' : null;
+  return past.length + undone.length > 0 && Date.now() < touchedAt + UNDO_HOLDS_FOR ? 'undo' : null;
 }
 
 type Box = HTMLInputElement | HTMLTextAreaElement;
@@ -26,8 +32,11 @@ const before = new WeakMap<Element, string>();
 const isBox = (target: EventTarget | null): target is Box =>
   (target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type !== 'checkbox')) && target.dataset['saves'] === undefined;
 
-/** Notes what boxes hold as the user reaches them. Call it once, before any screen shows. */
-export function watchTyping(): void {
+/** Notes when the user last touched the app, and what boxes hold as they are reached. Call it once, before any screen shows. */
+export function watchUser(): void {
+  const touched = () => { touchedAt = Date.now(); };
+  touched();
+  for (const event of TOUCHES) window.addEventListener(event, touched, { capture: true, passive: true });
   document.addEventListener('focusin', ({ target }) => {
     if (isBox(target) && !before.has(target)) before.set(target, target.value);
   });
