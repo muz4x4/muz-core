@@ -46,13 +46,13 @@ async function goThroughGoogle(page: Page, button: Locator): Promise<void> {
   await expect(page.locator('html:not([data-before]) main')).toBeVisible();
 }
 
-async function connect(page: Page): Promise<void> {
+async function connect(page: Page, passphrase = PASSPHRASE): Promise<void> {
   await page.goto('./');
   await skipSetup(page);
   await addItem(page, 'Hat', '20');
   await light(page).click();
   await page.getByRole('button', { name: 'Choose a passphrase first' }).click();
-  await choosePassphrase(page);
+  await choosePassphrase(page, passphrase);
   await goThroughGoogle(page, page.getByRole('button', { name: 'Connect Google Drive' }));
   await expect(page.getByRole('heading', { name: 'Google Drive', exact: true })).toBeVisible();
 }
@@ -141,4 +141,36 @@ test('says what went wrong, and the screens fit at 320 points', async ({ page })
     await expect(page.getByRole('heading', { name: screen === 'backup' ? 'Backup' : 'Restore', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), screen).toBeLessThanOrEqual(0);
   }
+});
+
+test('a backup locked with another passphrase asks for it where it can be seen, below a long list', async ({ page, browser }, { project }) => {
+  const google = createPretendGoogle();
+  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
+  await pretend(other, google);
+  await connect(other, 'four quite different words');
+  await other.getByRole('button', { name: 'Back up to Google Drive' }).click();
+  await expect(other.getByText('Everything here is in it.')).toBeVisible();
+  await other.context().close();
+
+  await pretend(page, google);
+  await connect(page);
+  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
+  await expect(page.getByText('Everything here is in it.')).toBeVisible();
+  const own = google.in('muz-core', 'backup').find(({ appProperties }) => appProperties?.['device'] !== google.in('muz-core', 'backup')[0]?.appProperties?.['device']);
+  for (let day = 10; day < 17; day += 1) google.put({ ...own, id: `old-${day}`, createdTime: `2026-11-${day}T00:00:00Z`, text: own?.text ?? '' });
+  google.put({ name: 'Damaged', createdTime: '2025-10-01T00:00:00Z', appProperties: { app: 'muz-core', role: 'backup', device: 'third', kind: 'iPad' }, text: 'x' });
+
+  await page.getByRole('button', { name: /^Restore/ }).click();
+  await expect(page.getByRole('heading', { name: 'From other devices' })).toBeVisible();
+  const damaged = page.getByRole('button', { name: /iPad/ }).last();
+  await damaged.click();
+  await expect(damaged).toContainText('Nothing was changed.');
+  await expect(damaged.getByText('Nothing was changed.')).toBeInViewport({ ratio: 1 });
+
+  await page.getByRole('heading', { name: 'From other devices' }).locator('xpath=following-sibling::*[1]').getByRole('button').first().click();
+  const box = page.getByLabel('Passphrase for this backup');
+  await expect(box).toBeInViewport();
+  await box.fill('four quite different words');
+  await page.getByRole('button', { name: 'Unlock and check' }).click();
+  await expect(page.getByRole('heading', { name: /^Backup from/ })).toBeInViewport();
 });
