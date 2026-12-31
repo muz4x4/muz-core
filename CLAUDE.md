@@ -8,7 +8,7 @@ The parts every Muz app shares, and a tiny list app that shows and tests them. M
 1. **A test app for good, even after 1.0.** Every copy gets the test versions, so it never holds real data, and it always says so.
 2. **Merging.** A change merges by itself once `test` passes, until an app with real data takes the core. From then on, every change to `src/core/` needs Muz's yes.
 3. **Always ask first** about cost, a new account or permission, weaker privacy, deleting something, or anything that can't be undone.
-4. **Stage two (Google Drive and syncing) isn't built.** It waits for stage one to be used in one new app. The trial on a real iPhone and iPad is done ([spec, section 13](docs/spec.md)).
+4. **Stage two is being built, Google Drive first** (Muz, 31 December 2026). The trial of stage one on a real iPhone and iPad is done ([spec, section 13](docs/spec.md)).
 5. **A fault in the core is a fault in every app.** Anything in `src/core/` that touches saved data, backup or updates needs a test that fails without the change.
 
 ## Where things are

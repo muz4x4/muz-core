@@ -2,7 +2,7 @@
 
 One small, tested module that every Muz app copies at a pinned version. It holds the parts that must behave the same everywhere: saved data, backup, restore, updates and the top bar, with Google Drive and syncing as an optional part.
 
-Approved by Muz on 31 December 2026. **Only stage one is built.** It has been tried on a real iPad and iPhone (section 13). Section 11 has what was settled, and section 12 what stage two still has to test.
+Approved by Muz on 31 December 2026. **Only stage one is built,** and Google Drive is next. Stage one has been tried on a real iPad and iPhone (section 13). Section 11 has what was settled, and section 12 what stage two still has to test.
 
 ## 1. Where the rules live
 
@@ -180,7 +180,7 @@ Section 7 of `version-sync-backup-muz-app` lists what to test. The core adds:
 Muz, 31 December 2026:
 1. **Name:** Muz Core, repo `muz-core`. Never renamed. Public, copyright kept, no open licence.
 2. **It includes the standard starting parts** (demo, setup, help, tests), not only the core.
-3. **Is it worth building?** A shared core also spreads its faults to every app, and pays off only if several apps use it. So: build stage one, use it in one new app, then decide on stage two.
+3. **Is it worth building?** A shared core also spreads its faults to every app, and pays off only if several apps use it. The first plan was to use stage one in one new app before deciding on stage two. After the trial Muz chose to go on with Google Drive straight away.
 4. **An item deleted on one device and edited on another:** the edit wins and the item comes back, with a note. Deleting it again takes one tap, while a lost edit can't be recovered.
 5. **Copied from Portfolio,** except joining field by field, where Cadence is the example. Neither can be copied as it is:
    - Portfolio joins whole records, and a wrong clock can't bring back data it knows was replaced.
