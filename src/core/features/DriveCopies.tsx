@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { sayCounts } from '../domain';
 import type { Drive, DriveCopy } from '../services';
 import { Button, capitalise, formatMoment, Message, Note, Row, Rows, SectionTitle } from '../ui';
 import { DriveSignIn } from './DrivePanel';
-import { useStore } from './hooks';
+import { useCore, useStore } from './hooks';
 
 type Found = Awaited<ReturnType<Drive['list']>>;
 
@@ -28,19 +29,47 @@ export function DriveCopies({ drive, isWorking, onChoose }: { drive: Drive; isWo
       {canLook && !found && !problem && <Message tone="plain">Looking in Google Drive…</Message>}
       {canLook && problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={() => { setProblem(null); void load(); }}>Look again</Button></>}
       {canLook && found && found.backups.length === 0 && <Note>There are no backups from this app in Google Drive.</Note>}
-      {canLook && found && <CopyRows copies={found.backups} isWorking={isWorking} onChoose={(copy) => onChoose(copy, false)} />}
+      {canLook && found && <CopyGroups copies={found.backups} isWorking={isWorking} onChoose={(copy) => onChoose(copy, false)} />}
       {canLook && found && found.rollbacks.length > 0 && (
         <>
           <SectionTitle>Rollback copies in Google Drive</SectionTitle>
           <Note>Made before an update changed how data is saved. Going back loses anything newer.</Note>
-          <CopyRows copies={found.rollbacks} isWorking={isWorking} onChoose={(copy) => onChoose(copy, true)} />
+          <CopyGroups copies={found.rollbacks} isWorking={isWorking} onChoose={(copy) => onChoose(copy, true)} />
         </>
       )}
     </>
   );
 }
 
-function CopyRows({ copies, isWorking, onChoose }: { copies: DriveCopy[]; isWorking: boolean; onChoose(copy: DriveCopy): void }) {
+function CopyRows({ copies, isWorking, onChoose }: CopyProps) {
+  const { kinds } = useCore();
   if (copies.length === 0) return null;
-  return <Rows>{copies.map((copy) => <Row key={copy.id} title={capitalise(formatMoment(copy.madeAt))} detail={`${copy.device || 'Another device'}${copy.isFromHere ? ', this device' : ''}`} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
+  const minuteOf = ({ madeAt }: DriveCopy) => Math.floor(madeAt / 60_000);
+  /** Two made in one minute would otherwise look the same. */
+  const nameOf = (copy: DriveCopy) => capitalise(formatMoment(copy.madeAt, undefined, copies.some((other) => other !== copy && minuteOf(other) === minuteOf(copy))));
+  const detailOf = ({ device, isFromHere, counts, isSameAsHere, restoredAt }: DriveCopy) => [
+    !isFromHere && (device || 'Another device'), counts && sayCounts(counts, kinds),
+    isSameAsHere ? 'Same as this device now' : restoredAt !== null && `Just before you restored ${formatMoment(restoredAt)}`,
+  ].filter(Boolean).join(' · ');
+  return <Rows>{copies.map((copy) => <Row key={copy.id} title={nameOf(copy)} detail={detailOf(copy)} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
 }
+
+/** This device's own come first, because the others may hold different data. */
+function CopyGroups({ copies, ...props }: CopyProps) {
+  const [own, others] = [copies.filter(({ isFromHere }) => isFromHere), copies.filter(({ isFromHere }) => !isFromHere)];
+  return (
+    <>
+      {own.length > 0 && <GroupTitle>From this device</GroupTitle>}
+      <CopyRows {...props} copies={own} />
+      {others.length > 0 && <GroupTitle>From other devices</GroupTitle>}
+      <CopyRows {...props} copies={others} />
+    </>
+  );
+}
+
+interface CopyProps {
+  copies: DriveCopy[];
+  isWorking: boolean;
+  onChoose(copy: DriveCopy): void;
+}
+const GroupTitle = ({ children }: { children: string }) => <h3 style={{ fontSize: 16 }}>{children}</h3>;

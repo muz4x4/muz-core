@@ -1,5 +1,5 @@
 import {
-  backupFileName, BackupError, createLock, deriveLock, isSameLock, readBackup, readEnvelope, seal, sealBackup, shareOrDownload, suggestPassphrase, tidyPassphrase, unseal, type BackupContents, type ShareOutcome,
+  backupFileName, BackupError, createLock, deriveLock, isSameLock, lockName, openNote, readBackup, readEnvelope, seal, sealBackup, sealNote, shareOrDownload, suggestPassphrase, tidyPassphrase, unseal, type BackupContents, type ShareOutcome,
 } from '../backup';
 import { appFormat, checkRecords, deviceKindHere, needsChange, readSavedData, type CoreConfig, type RecordKinds } from '../domain';
 import type { BackupLock, RollbackCopy, SettingsStore, UnfinishedBackup } from '../storage';
@@ -18,7 +18,12 @@ export interface Backups {
   suggestPassphrase(): Promise<string>;
   setPassphrase(passphrase: string): Promise<void>;
   /** Makes the whole file ahead of time, because an iPhone opens the share sheet only straight after a tap. */
-  prepare(data: DataStore): Promise<PreparedBackup>;
+  prepare(data: DataStore, device?: string): Promise<PreparedBackup>;
+  /** Changes with the passphrase. */
+  lockName(): string;
+  sealNote(note: object): Promise<string>;
+  /** Null if this device can't open it. */
+  openNote(note: string): Promise<unknown>;
   /** The rollback copy as a file, to keep somewhere other than this device. */
   prepareRollback(copy: RollbackCopy): Promise<{ fileName: string; text: string }>;
   /** Everything in data that the app can't use, as it was found. Restore refuses it, but a fixed version may open it. */
@@ -74,14 +79,17 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
     hasPassphrase,
     suggestPassphrase,
     setPassphrase: async (passphrase) => keepLock(await createLock(tidyPassphrase(passphrase))),
-    async prepare(store) {
+    async prepare(store, device) {
       const used = lockToUse();
       const { data, backup } = store.get();
       const madeAt = Date.now();
       const text = await sealBackup(app, { data, createdAt: madeAt, appVersion }, used);
       await checkFile(text, used);
-      return { fileName: backupFileName(app, madeAt), text, madeAt, held: backup.unsavedChanges };
+      return { fileName: backupFileName(app, madeAt, device), text, madeAt, held: backup.unsavedChanges };
     },
+    lockName: () => lockName(lock),
+    sealNote: (note) => sealNote(note, lockToUse()),
+    openNote: (note) => openNote(note, config.encrypt ? lock : null),
     async prepareRollback({ document, madeAt, toFormats }) {
       const used = lockToUse();
       const { formats, records, savedBy } = document;

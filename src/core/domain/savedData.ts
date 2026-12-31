@@ -105,14 +105,15 @@ function checkNoneMissing(before: SavedData, after: SavedData, kinds: RecordKind
 export const countRecords = ({ records }: SavedData, kinds: RecordKinds): number =>
   Object.entries(records).reduce((total, [name, saved]) => total + (kinds[name]?.isHidden ? 0 : Object.keys(saved).length), 0);
 
+/** How many of each kind the user would recognise. */
+export const countsIn = ({ records }: SavedData, kinds: RecordKinds): Record<string, number> =>
+  Object.fromEntries(Object.entries(kinds).filter(([, kind]) => !kind.isHidden).map(([name]) => [name, Object.keys(records[name] ?? {}).length]));
+
 /** `7 items`, or `7 items and 2 lists`. */
-export function describeCounts({ records }: SavedData, kinds: RecordKinds): string {
-  const counts = Object.entries(kinds).filter(([, kind]) => !kind.isHidden).map(([name, kind]) => {
-    const count = Object.keys(records[name] ?? {}).length;
-    return `${count} ${(count === 1 ? kind.one : kind.many).toLowerCase()}`;
-  });
-  return counts.join(' and ');
-}
+export const sayCounts = (counts: Record<string, number>, kinds: RecordKinds): string =>
+  Object.entries(kinds).filter(([name]) => Object.hasOwn(counts, name)).map(([name, kind]) => `${counts[name]} ${(counts[name] === 1 ? kind.one : kind.many).toLowerCase()}`).join(' and ');
+
+export const describeCounts = (data: SavedData, kinds: RecordKinds): string => sayCounts(countsIn(data, kinds), kinds);
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
