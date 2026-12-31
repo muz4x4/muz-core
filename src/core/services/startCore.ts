@@ -1,0 +1,178 @@
+import { changeFormat, checkConfig, countRecords, emptyData, NEVER_CHANGED, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
+import {
+  createRepository, createSettings, forgetful, openDatabase, openRollback, openSaved, type ChangeFailure, type LastUpdate, type Opened, type RollbackCopy, type SettingsStore,
+} from '../storage';
+import { createBackups, type Backups } from './backups';
+import { createDataStore, type DataStore } from './dataStore';
+import { watchTyping, whatHolds, type Hold } from './holding';
+import { createStore, type Store } from './store';
+import { createUpdates, type Updates } from './updates';
+
+/** Everything an app gives the core. */
+export interface CoreParts {
+  config: CoreConfig;
+  kinds: RecordKinds;
+  version: string;
+  /** Made-up records that fill every screen. */
+  demo(): Records;
+  /** Whether the open screen holds work that a reload would lose. */
+  isUnsavedScreen(): boolean;
+  /** Called if the saved data has to change format, which can take a while. */
+  onChanging?(): void;
+}
+
+export interface Workspace {
+  mode: 'real' | 'demo';
+  data: DataStore;
+}
+export type Setup = 'new' | 'started' | 'done';
+
+export interface Core {
+  config: CoreConfig;
+  kinds: RecordKinds;
+  version: string;
+  workspace: Store<Workspace>;
+  real: DataStore;
+  enterDemo(): void;
+  leaveDemo(): void;
+  /** Why the last update was undone, while the data is view-only. */
+  failure: ChangeFailure | null;
+  /** Tries a failed update again, by opening the app afresh. */
+  tryAgain(): void;
+  /** Why the saved data couldn't be read, until a good copy has taken its place. */
+  damage: Store<string | null>;
+  endRecovery(): void;
+  setup: Store<Setup>;
+  setSetup(setup: 'started' | 'done'): void;
+  /** Null unless this version replaced another one. */
+  lastUpdate: LastUpdate | null;
+  backups: Backups;
+  /** The data as it was before the last format change. */
+  rollbackCopy(): Promise<RollbackCopy | null>;
+  restoreRollback(copy: RollbackCopy): Promise<string | null>;
+  updates: Updates;
+  hold(): Hold | null;
+}
+
+/** Opens the user's data. Throws, and changes nothing, if a newer version saved it or it can't be reached. */
+export async function startCore(parts: CoreParts): Promise<Core> {
+  const { config, kinds, version } = parts;
+  checkConfig(config);
+  const session = sessionKeys(config.repoName);
+  const [database, rollback] = await Promise.all([openDatabase(config.repoName), openRollback(config.repoName)]);
+  const settings = createSettings(database);
+
+  const opened = await openSaved({
+    repoName: config.repoName, database, rollback, kinds, appVersion: version, isTryingAgain: session.take('try-again'), ...(parts.onChanging ? { onChanging: parts.onChanging } : {}),
+  });
+  const lastUpdate = await noteUpdate(settings, opened, kinds, version);
+  const real = openStore(opened, database, kinds, version);
+  const damage = createStore(opened.stage === 'damaged' ? opened.problem : null);
+
+  // Asks the browser not to clear this app's data when space runs low.
+  void navigator.storage?.persist?.().catch(() => false);
+
+  const workspace = createStore<Workspace>({ mode: 'real', data: real });
+  const enterDemo = () => {
+    session.put('demo');
+    const data = { ...emptyData(kinds), records: { ...emptyData(kinds).records, ...parts.demo() } };
+    workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }) });
+  };
+  // An update may have reopened the app during the demo.
+  if (session.has('demo') && damage.get() === null && opened.stage !== 'view-only') enterDemo();
+
+  const setup = createStore<Setup>((await settings.get('setup')) ?? (opened.stage === 'new' ? 'new' : 'started'));
+  watchTyping();
+  const hold = () => whatHolds(workspace.get().data, parts.isUnsavedScreen()) ?? (real.isSaving() ? 'moment' : null);
+
+  return {
+    config,
+    kinds,
+    version,
+    workspace,
+    real,
+    enterDemo,
+    leaveDemo() {
+      session.take('demo');
+      workspace.set({ mode: 'real', data: real });
+    },
+    failure: opened.stage === 'view-only' ? opened.failure : null,
+    tryAgain() {
+      session.put('try-again');
+      location.reload();
+    },
+    damage,
+    endRecovery: () => damage.set(null),
+    setup,
+    setSetup(next) {
+      setup.set(next);
+      // Forgetting it only means that setup is offered again.
+      void settings.set('setup', next).catch(() => undefined);
+    },
+    lastUpdate,
+    backups: await createBackups(config, kinds, settings, version),
+    rollbackCopy: async () => (await rollback.get('copy', 'latest')) ?? null,
+    async restoreRollback({ document }) {
+      const { formats, records } = document;
+      let data: SavedData;
+      try {
+        data = await changeFormat({ formats, records }, kinds);
+      } catch (error) {
+        return error instanceof Error ? error.message : 'It could not be restored. Nothing was changed.';
+      }
+      return real.replaceAll(data, null);
+    },
+    updates: createUpdates(config.repoName, version, () => hold() === null),
+    hold,
+  };
+}
+
+function openStore(opened: Opened, database: Parameters<typeof createRepository>[0], kinds: RecordKinds, version: string): DataStore {
+  if (opened.stage === 'new' || opened.stage === 'damaged') {
+    return createDataStore(createRepository(database, version, 0, opened.stage === 'damaged'), { data: emptyData(kinds), backup: NEVER_CHANGED });
+  }
+  const { formats, records, revision, backup, savedBy } = opened.document;
+  // While view-only the data stays marked with the version whose format it is in.
+  const isViewOnly = opened.stage === 'view-only';
+  return createDataStore(createRepository(database, isViewOnly ? savedBy : version, revision), { data: { formats, records }, backup }, { isViewOnly });
+}
+
+/** Remembers how the last update went, for the user to check. It never stops the app from opening. */
+async function noteUpdate(settings: SettingsStore, opened: Opened, kinds: RecordKinds, version: string): Promise<LastUpdate | null> {
+  try {
+    const from = await settings.get('lastVersion');
+    if (from !== version) await settings.set('lastVersion', version);
+    const changed = opened.stage === 'ready' ? opened.changed : null;
+    if (from === undefined || opened.stage === 'new' || opened.stage === 'damaged') return null;
+    const last = await settings.get('lastUpdate');
+    // A change that was cut off and then tried again finishes later than the version arrived.
+    if (from === version && !changed) return last?.to === version ? last : null;
+    const next: LastUpdate = {
+      from: from === version ? last?.from ?? from : from,
+      to: version,
+      at: Date.now() satisfies Timestamp,
+      countBefore: countRecords(changed?.before ?? opened.document, kinds),
+      countNow: countRecords(opened.document, kinds),
+      copiedAt: changed?.copiedAt ?? null,
+    };
+    await settings.set('lastUpdate', next);
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+/** Notes that last through a reload, and are gone once the app closes. */
+function sessionKeys(repoName: string) {
+  const name = (key: string) => `${repoName}:${key}`;
+  const has = (key: string) => sessionStorage.getItem(name(key)) !== null;
+  return {
+    has,
+    put: (key: string) => sessionStorage.setItem(name(key), 'yes'),
+    take(key: string): boolean {
+      const was = has(key);
+      sessionStorage.removeItem(name(key));
+      return was;
+    },
+  };
+}

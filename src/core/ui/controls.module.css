@@ -1,0 +1,64 @@
+.button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; padding: 6px 20px; border-radius: 26px; font-size: 17px; font-weight: 700; }
+.linkButton { color: var(--ink); text-decoration: none; }
+.primary { background: var(--brand); }
+.raised { background: var(--card-raised); }
+.link { min-height: 44px; color: var(--accent); }
+.danger { background: var(--danger); }
+.warn { background: var(--card-raised); color: #ff9d94; }
+.dark { width: auto; min-height: 44px; font-size: 15px; background: var(--ink-dark); color: #fff; }
+
+.iconButton { flex: none; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; }
+.filled { background: var(--card); }
+
+.header { display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 10px 14px; }
+.header h1 { flex: 1; min-width: 0; font-size: 24px; }
+
+.page { display: flex; flex-direction: column; gap: 14px; max-width: 640px; margin: 0 auto; padding: 4px 16px 0; }
+.card { border-radius: 20px; background: var(--card); padding: 16px; }
+.note { font-size: 14px; line-height: 1.45; color: var(--muted); }
+.sectionTitle { margin-top: 6px; font-size: 19px; }
+
+.rows { border-radius: 20px; background: var(--card); overflow: hidden; }
+.row { width: 100%; min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 9px 16px; text-align: left; }
+.row + .row { border-top: 1px solid var(--field-line); }
+.rowText { flex: 1; min-width: 0; }
+.rowTitle { display: block; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.rowDetail { display: block; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.row > svg { flex: none; color: var(--muted); }
+
+.field { min-width: 0; }
+.field label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+.inputRow { display: flex; gap: 8px; }
+.input {
+  flex: 1; width: 100%; min-width: 0; height: 52px; border-radius: 12px; border: 1.5px solid var(--field-line); background: #1d1f27;
+  color: var(--ink); font: 400 17px 'Figtree Variable', system-ui, sans-serif; padding: 0 14px; appearance: none; text-align: left;
+}
+.input::-webkit-date-and-time-value { text-align: left; }
+.input[aria-invalid='true'] { border-color: var(--problem); }
+.hint, .problem { display: block; font-size: 14px; color: var(--muted); }
+.hint:not(:empty), .problem { margin-top: 6px; }
+.problem { color: var(--problem); font-weight: 600; }
+
+.switch { display: flex; align-items: center; justify-content: space-between; min-height: 52px; font-size: 16px; font-weight: 700; cursor: pointer; }
+.switch input { flex: none; appearance: none; width: 54px; height: 32px; margin: 0; padding: 3px; border-radius: 16px; background: var(--field-line); }
+.switch input::before { content: ''; display: block; width: 26px; height: 26px; border-radius: 13px; background: #fff; transition: transform 0.15s; }
+.switch input:checked { background: #1f9d63; }
+.switch input:checked::before { transform: translateX(22px); }
+
+.tickBox { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 16px; border: 3px solid var(--mark); background: var(--card); font-size: 17px; font-weight: 600; line-height: 1.35; cursor: pointer; }
+.tickBox:has(input:checked) { border-color: var(--up); }
+.tickBox input { flex: none; width: 34px; height: 34px; margin: 0; accent-color: var(--up); }
+
+.message { border-radius: 16px; padding: 12px 14px; line-height: 1.4; background: var(--card); }
+.message[data-tone='problem'] { background: #4a1c1a; color: #ffd9d5; }
+.message[data-tone='good'] { background: #153a2b; color: #c4ffe1; }
+.message[data-tone='warning'] { background: #433512; color: #ffeab0; }
+
+.backdrop { position: fixed; inset: 0; z-index: 10; background: rgb(8 9 13 / 72%); display: grid; align-items: center; justify-items: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+.dialog { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; border-radius: 24px; background: var(--card); padding: 22px 20px 16px; font-size: 16px; line-height: 1.45; outline: none; }
+.dialog h2 { font-size: 22px; }
+
+.light { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 11px; color: var(--ink-dark); }
+.light[data-colour='green'] { background: var(--up); }
+.light[data-colour='yellow'] { background: var(--warn); }
+.light[data-colour='red'] { background: var(--problem); border-radius: 4px; }

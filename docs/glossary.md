@@ -1,0 +1,26 @@
+# Glossary
+
+One word for one idea, in screens, code and tests.
+
+| Word | Meaning |
+| --- | --- |
+| **core** | Everything in `src/core/`. Copied into each app and never edited there. |
+| **core version** | The Muz Core version an app's copy came from, in its `core.lock.json`. |
+| **kind** | One sort of saved data, such as items. Each has its own check, format changes and samples. |
+| **record** | One saved thing of a kind, such as one item. |
+| **format** | The shape of a kind's records. Its number is the format changes so far, plus one. |
+| **format change** | One step that turns records of one format into the next. On screen, part of an update. |
+| **sample** | Made-up records in an older format, which a test brings up to date. |
+| **rollback copy** | Everything saved, copied on the device just before a format change. It isn't a backup. |
+| **put back** | Replacing the data with the rollback copy after a change failed or was cut off. |
+| **view-only** | The data can be seen and backed up but not edited, because its format change failed. |
+| **backup** | One file the user keeps somewhere else. |
+| **backup light** | The sign in the top bar: green, yellow or red. |
+| **passphrase** | The words that lock and open backups. Never "password". |
+| **restore** | Replacing everything with a backup or the rollback copy. |
+| **hold** | A reason not to switch to a new version yet, such as something being typed. |
+| **quiet moment** | Ten seconds without a touch, or the app being opened or coming back. |
+| **demo** | Made-up data, kept apart from the user's own. |
+| **test version** | A build made only to try updating, numbered such as `0.2.0-t7`. |
+| **test record** | A small record beside the items, which test versions change. |
+| **extras** | What a test version adds to the app. An ordinary app has none. |

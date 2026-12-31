@@ -1,0 +1,29 @@
+.split { height: 100%; display: flex; flex-direction: column; }
+.list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 12px; }
+.action { flex: none; display: grid; gap: 8px; padding: 10px 14px calc(4px + var(--edge)); }
+.item { display: flex; align-items: center; min-height: 60px; }
+.item + .item { border-top: 1px solid var(--field-line); }
+.item[data-open='true'] { background: var(--card-raised); }
+.item button { min-height: 60px; }
+.tick { flex: none; width: 50px; display: grid; place-items: center; }
+.tick span { width: 26px; height: 26px; border: 2px solid var(--muted); border-radius: 13px; display: grid; place-items: center; }
+.tick[data-square='true'] span { border-radius: 7px; }
+.tick[aria-checked='true'] span { background: var(--up); border-color: var(--up); color: var(--ink-dark); }
+.tick[data-square='true'][aria-checked='true'] span { background: var(--accent); border-color: var(--accent); }
+.text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 0; text-align: left; }
+.text > span:first-child { flex: 1; min-width: 0; }
+.title { display: block; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.date { color: var(--muted); font-size: 14px; }
+.amount { font-weight: 700; font-size: 16px; }
+.item[data-done='true'] :is(.title, .amount) { color: var(--muted); }
+.select { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--card-raised); font-weight: 700; }
+.cancel { min-height: 44px; padding: 0 12px; color: var(--accent); font-weight: 700; }
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
+.empty > div { width: 100%; max-width: 280px; display: grid; gap: 10px; }
+.empty h2 { font-size: 20px; }
+.detail { min-height: 0; overflow-y: auto; }
+@media (min-width: 744px) and (min-height: 500px) {
+  .split { display: grid; grid-template-columns: minmax(300px, 38%) 1fr; }
+  .split .list { border-right: 1px solid var(--line); }
+}

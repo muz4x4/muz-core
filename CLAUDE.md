@@ -1,0 +1,54 @@
+# Muz Core: project brief
+
+The parts every Muz app shares, and a tiny list app that shows and tests them. Muz owns it. Its users are Muz, trying updates on real devices, and whoever builds the next app.
+
+**Stage: building (0.x).** [docs/spec.md](docs/spec.md) says what it does and why. [docs/glossary.md](docs/glossary.md) has the words the code uses. Muz's three app skills (`new-muz-app`, `version-sync-backup-muz-app`, `release-muz-app`) hold the rules.
+
+## Rules
+1. **A test app for good, even after 1.0.** Every copy gets the test versions, so it never holds real data, and it always says so.
+2. **Merging.** The first version, stage one, waits for a separate review and Muz's yes. After that, a change merges by itself once `test` passes, until an app with real data takes the core. From then on, every change to `src/core/` needs Muz's yes.
+3. **Always ask first** about cost, a new account or permission, weaker privacy, deleting something, or anything that can't be undone.
+4. **Stage two (Google Drive and syncing) isn't built.** It waits for stage one to be tried on a real iPhone and iPad, and used in one new app.
+5. **A fault in the core is a fault in every app.** Anything in `src/core/` that touches saved data, backup or updates needs a test that fails without the change.
+
+## Where things are
+| Folder | Holds | May use |
+| --- | --- | --- |
+| `src/core/domain` | Rules, with no browser parts | Nothing else |
+| `src/core/storage`, `backup` | The database and format changes, backup files | `domain` |
+| `src/core/services` | Saving, updates, backups, starting up | The three above |
+| `src/core/ui`, `features` | Controls, and the screens every app shares | Everything above |
+| `src/app` | This app: `config.ts`, `records.ts`, `unsavedScreens.ts` and its screens | The core, through `src/core` |
+| `src/test-versions` | The test versions. New apps leave it out | The core, through `src/core` |
+| `scripts` | Copying the core, new apps, publishing, privacy | |
+
+Lint enforces this. The core never uses `src/app`, or it couldn't be copied.
+
+## Commands
+1. `npm run check`: everything but the browser tests. `npm run e2e`: the fast browser tests, after `npm run build`.
+2. `FULL_TESTS=yes npm run e2e`: every size, both engines, and updates between real builds. Safari's engine needs `npx playwright install webkit`.
+3. `node scripts/new-app.ts ../muz-some-app muz-some-app "Muz Some App"`: starts a new app.
+4. `node scripts/copy-core.ts ../muz-some-app`: gives an app this core.
+5. `node scripts/list-apps.ts`: updates [docs/apps.md](docs/apps.md) at each core release.
+
+## Releases
+1. The version is in `package.json` (and its lock file) only: `npm version 0.2.1 --no-git-tag-version`. Add it to `CHANGELOG.md`.
+2. A merge to `main` publishes if the version is newer than the live one. A change with no new version publishes nothing.
+3. **Test version:** Actions › Test version › Run workflow, on `main`. It publishes a number such as `0.2.0-t7`, and commits nothing.
+4. `version.json` on the live site counts the test data changes so far. Each build carries on from there, so nothing builds if it can't be read.
+
+## Data
+1. To change a format, add a step to that kind of data in `records.ts` and a made-up sample of the old format. The format number counts the steps, so it is never typed. Never edit or remove a step that has been released.
+2. If saved data can't be read, the app stops and says so. It never replaces it.
+3. A plain date is `YYYY-MM-DD`. A moment is in UTC. Neither is ever saved as shown on screen.
+4. All Muz's apps share storage at `muz4x4.github.io`, so every name starts with `repoName`, which never changes.
+
+## Keeping personal data out of the repo
+No secrets, email addresses, real people's names or real data in files, commits, pull requests, screenshots or tests. `npm run privacy` looks for them. Your own words to look for go in `.personal-words`, which Git ignores.
+
+## Gotchas
+1. `amount` is formatted when its box loses focus, so the box carries `data-saves`. Without it an untouched box counts as typed in and holds up updates.
+2. An effect must not return what `scrollTo` returns: newer Chromium gives back a promise, and React then tries to call it.
+3. Vite refuses to build while another build or preview of this folder runs. The full tests make their builds one after another, so run nothing else beside them.
+4. A copy is put back only if its own change had begun. Without that check, an old copy could replace newer data.
+5. A browser test on a desktop isn't proof of an iPhone. Installing, the share sheet, Face ID and updates still need real devices.

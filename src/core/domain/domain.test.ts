@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { TEST_CONFIG } from '../testing';
+import { backupStatus, checkConfig, compareVersions, ConfigError, isIsoDate, NEVER_CHANGED, OVERDUE_AFTER, recordBackup, recordChange, shouldRemind, snoozeReminder } from '.';
+
+it('puts versions in order, with test versions between releases', () => {
+  const inOrder = ['nonsense', '0.1.9', '0.2.0', '0.2.0-t7', '0.2.0-t10', '0.2.1', '0.10.0', '1.0.0'];
+  expect([...inOrder].reverse().sort(compareVersions)).toEqual(inOrder);
+  expect(compareVersions('0.2.0-t7', '0.2.0-t7')).toBe(0);
+});
+
+describe('settings', () => {
+  it('accepts an app with no Drive', () => expect(() => checkConfig(TEST_CONFIG)).not.toThrow());
+  it.each([
+    [{ repoName: '' }, 'repoName'],
+    [{ repoName: 'My App' }, 'repoName'],
+    [{ appName: '' }, 'appName'],
+    [{ sync: true }, 'without drive'],
+    [{ drive: true }, 'googleClientId'],
+    [{ drive: true, googleClientId: 'made-up' }, 'no Google Drive part'],
+  ])('refuses %j', (wrong, words) => {
+    expect(() => checkConfig({ ...TEST_CONFIG, ...wrong })).toThrow(ConfigError);
+    expect(() => checkConfig({ ...TEST_CONFIG, ...wrong })).toThrow(words);
+  });
+});
+
+it('knows a real day', () => {
+  expect(['2028-02-29', '2027-01-04'].every(isIsoDate)).toBe(true);
+  expect(['2027-02-29', '2027-1-4', '04/01/2027', '', null, 20270104].some(isIsoDate)).toBe(false);
+});
+
+describe('the backup light', () => {
+  const changed = recordChange(recordChange(NEVER_CHANGED, 1_000), 2_000);
+  it('is green, then yellow, then red after 3 days', () => {
+    expect(backupStatus(NEVER_CHANGED, 0)).toBe('backed-up');
+    expect(backupStatus(changed, 2_000)).toBe('due');
+    expect(backupStatus(changed, 1_000 + OVERDUE_AFTER)).toBe('overdue');
+  });
+  it('stays yellow for what changed after the backup was made', () => {
+    expect(recordBackup(changed, 3_000, 2, 4_000)).toMatchObject({ firstUnsavedChangeAt: null, unsavedChanges: 0 });
+    expect(recordBackup(changed, 1_500, 1, 4_000)).toMatchObject({ firstUnsavedChangeAt: 2_000, unsavedChanges: 1 });
+  });
+  it('reminds once a day', () => {
+    const later = 1_000 + OVERDUE_AFTER;
+    expect(shouldRemind(changed, later)).toBe(true);
+    expect(shouldRemind(snoozeReminder(changed, later), later + 1_000)).toBe(false);
+    expect(shouldRemind(snoozeReminder(changed, later), later + 86_400_000)).toBe(true);
+  });
+});

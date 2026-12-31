@@ -1,0 +1,303 @@
+import { isNewer } from '../domain';
+import { createQuietMoment } from './quietMoment';
+import { createStore, type Store } from './store';
+
+const CHECK_EVERY = 30 * 60_000;
+/** Longer than this and the app opens on the version it has. */
+const SWITCH_WITHIN = 3_000;
+/** How often a download is looked at. A device that slept can miss the event that says it finished. */
+const LOOK_EVERY = 5_000;
+const SLOW_AFTER = 60_000;
+const OVERDUE_AFTER = 60_000;
+/** Waits this long after each failed download. After the last, it waits for the next check. */
+const RETRY_AFTER = [10_000, 60_000, 5 * 60_000];
+const ANSWER_WITHIN = 10_000;
+const ASK_WITHIN = 2_000;
+/** Reopening by itself doesn't always help, so it waits this long before doing it again. */
+const REOPEN_AGAIN_AFTER = 10 * 60_000;
+
+/**
+ * `hasReopened` means the app has already opened itself afresh to get the new version, and that didn't help.
+ * `isOverdue` means that too, or that the new version has been ready for a while without taking over.
+ */
+export type UpdateState =
+  | { stage: 'current' }
+  | { stage: 'downloading'; isSlow: boolean; hasReopened: boolean }
+  | { stage: 'ready'; version: string | null; isOverdue: boolean };
+
+/** `failed` covers no answer from the app's address, and a version that is there but couldn't be fetched. */
+export type CheckResult = 'found' | 'newest' | 'failed';
+
+export interface Updates {
+  version: string;
+  state: Store<UpdateState>;
+  check(): Promise<CheckResult>;
+  /** Reopens the app on the new version. Saved data stays. */
+  switchNow(): void;
+  /** Opens the app afresh, for a download that is going nowhere. Saved data stays. */
+  reopen(): void;
+}
+
+/**
+ * Moves to a version that has already downloaded, before the app shows anything. True if the page is about to reopen.
+ * Left alone when Google has just sent the user back, because its answer is in the address and works only once.
+ */
+export async function switchBeforeStart(): Promise<boolean> {
+  if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller || /[#&]state=/.test(location.hash)) return false;
+  const waiting = (await within(SWITCH_WITHIN, navigator.serviceWorker.getRegistration()))?.waiting;
+  if (!waiting) return false;
+  const hasSwitched = await new Promise<boolean>((resolve) => {
+    navigator.serviceWorker.addEventListener('controllerchange', () => resolve(true), { once: true });
+    setTimeout(() => resolve(false), SWITCH_WITHIN);
+    waiting.postMessage({ type: 'SKIP_WAITING' });
+  });
+  if (hasSwitched) location.reload();
+  return hasSwitched;
+}
+
+/**
+ * New versions download by themselves in the background, and the app switches at the first quiet moment
+ * when `mayReopen` says nothing is half done. The user can also switch at once.
+ *
+ * An iPhone that put the app to sleep seems able to cut it off from its downloads. It then hears nothing more: a
+ * download looks endless, or a new version never takes over. Closing the app fixed it, so the app opens itself afresh.
+ *
+ * An iPad was cut off earlier still: its browser found nothing, or never answered, though a new version was out
+ * (29 December 2026). So each check also reads the published version number and trusts that over the browser.
+ *
+ * A download that never ends outlives opening afresh, and holds up every later version and even letting go of the
+ * version held (seen in Chromium, 31 December 2026). `worker-fetch.js` ends one it can. For the rest only closing the
+ * app fully is known to help, so the user is told that as soon as opening afresh hasn't.
+ */
+export function createUpdates(repoName: string, version: string, mayReopen: () => boolean, reopen = () => location.reload()): Updates {
+  const reopened = reopenings(repoName);
+  const state = createStore<UpdateState>({ stage: 'current' });
+  let registration: ServiceWorkerRegistration | undefined;
+  let isSwitching = false;
+  let watching: ReturnType<typeof setInterval> | undefined;
+  let takingOver: ReturnType<typeof setTimeout> | undefined;
+  let waitingLong: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  /** A newer version is out, but the browser hasn't brought it. The app then says it is ready, and gets it by reopening. */
+  let isCutOff = false;
+  /** The new version has arrived, but only the worker in use can see it. This page has lost touch with it. */
+  let isOutOfTouch = false;
+
+  const quietMoment = createQuietMoment({
+    isWanted: () => !isSwitching && (state.get().stage === 'ready' || isStuck()) && !reopened.isRecent() && !(isCutOff && reopened.wasFrom(version)),
+    isAllowed: () => !document.hidden && mayReopen(),
+    run: () => (isStuck() ? reopenStuck() : switchNow()),
+  });
+
+  function isStuck(): boolean {
+    const now = state.get();
+    return now.stage === 'downloading' && now.isSlow;
+  }
+
+  function reopenStuck(): void {
+    isSwitching = true;
+    reopened.note(version);
+    reopen();
+  }
+
+  /**
+   * Opening afresh is the gentlest, so it comes first. If this version has already tried that, the browser lets go of
+   * the version it holds and loads the app from its address. Saved data is kept apart from that, so it stays.
+   */
+  async function switchCutOff(): Promise<void> {
+    if (reopened.wasFrom(version)) {
+      // Without its stored copy the app needs the internet to open, so make sure that it is there.
+      if ((await publishedVersion()) === null) {
+        isSwitching = false;
+        isCutOff = false;
+        return state.set({ stage: 'current' });
+      }
+      await within(ANSWER_WITHIN, registration?.unregister());
+    }
+    reopenStuck();
+  }
+
+  function switchNow(): void {
+    isSwitching = true;
+    if (registration?.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    else if (isOutOfTouch) navigator.serviceWorker.controller?.postMessage({ type: 'PASS_ON_SKIP_WAITING' });
+    else return isCutOff ? void switchCutOff() : reopen();
+    // The new version should take over at once. If not, opening afresh gives it another chance to.
+    takingOver = setTimeout(reopenStuck, SWITCH_WITHIN);
+  }
+
+  /** Whatever keeps it from taking over, known or not, the main screen says so once it is overdue. */
+  function sayReady(published: string | null): void {
+    clearTimeout(waitingLong);
+    state.set({ stage: 'ready', version: published, isOverdue: reopened.wasFrom(version) });
+    waitingLong = setTimeout(() => {
+      const now = state.get();
+      if (now.stage === 'ready') state.set({ ...now, isOverdue: true });
+    }, OVERDUE_AFTER);
+  }
+
+  /** Ready at once. The number is only for show, so nothing waits for it. */
+  function announce(): void {
+    clearInterval(watching);
+    failures = 0;
+    isCutOff = false;
+    sayReady(null);
+    void publishedVersion().then((published) => {
+      const now = state.get();
+      if (published && now.stage === 'ready') state.set({ ...now, version: published });
+    });
+  }
+
+  function follow(worker: ServiceWorker | null, isHeldOver = false): void {
+    // With no controller this is the first visit, so there is nothing to update from.
+    if (!worker || !navigator.serviceWorker.controller) return;
+    clearInterval(watching);
+    isCutOff = false;
+    isOutOfTouch = false;
+    const startedAt = Date.now();
+    const hasReopened = reopened.wasFrom(version);
+    // Still going after opening afresh, so it was slow already. Another silent minute would look stuck.
+    state.set({ stage: 'downloading', isSlow: isHeldOver, hasReopened });
+
+    const look = () => {
+      if (state.get().stage !== 'downloading') return;
+      if (registration?.waiting) return announce();
+      if (worker.state === 'redundant') return retryLater();
+      if (worker.state !== 'installing') return announce();
+      // Asked only until the app has opened itself again. After that, what helps is closing it, and the main screen says so.
+      if (!hasReopened) void isWaitingUnseen().then((isWaiting) => {
+        if (!isWaiting || state.get().stage !== 'downloading') return;
+        announce();
+        isOutOfTouch = true;
+      });
+      if (Date.now() - startedAt >= SLOW_AFTER) state.set({ stage: 'downloading', isSlow: true, hasReopened });
+    };
+    worker.addEventListener('statechange', look);
+    watching = setInterval(look, LOOK_EVERY);
+  }
+
+  function retryLater(): void {
+    clearInterval(watching);
+    // A newer version still has its own turn.
+    if (registration?.installing) return follow(registration.installing);
+    state.set({ stage: 'current' });
+    const wait = RETRY_AFTER[failures];
+    failures += 1;
+    if (wait !== undefined) setTimeout(() => void check(), wait);
+  }
+
+  /** Asks for the browser's record of this app's versions. It may never answer, so nothing else waits for it. */
+  async function connect(): Promise<void> {
+    const found = await within(ANSWER_WITHIN, navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' }));
+    if (!found || registration) return;
+    registration = found;
+    registration.addEventListener('updatefound', () => follow(registration?.installing ?? null));
+    if (registration.waiting && navigator.serviceWorker.controller) announce();
+    follow(registration.installing, reopened.wasFrom(version));
+  }
+
+  async function start(): Promise<void> {
+    if (!canUpdate()) return;
+    const hadController = navigator.serviceWorker.controller !== null;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (isSwitching) {
+        clearTimeout(takingOver);
+        return reopen();
+      }
+      // Another window switched, which leaves this one an old page on the new version's files.
+      if (hadController) announce();
+    });
+    setInterval(() => void check(), CHECK_EVERY);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      void check();
+      quietMoment.cameBack();
+    });
+    // A finger resting on a chart still moves a little.
+    for (const event of ['pointerdown', 'pointermove', 'touchmove', 'keydown', 'wheel']) window.addEventListener(event, quietMoment.touched, { passive: true });
+    quietMoment.start();
+    await connect();
+    // It opened itself afresh to get a new version, so see whether that worked.
+    if (reopened.wasFrom(version)) void check();
+  }
+
+  async function check(): Promise<CheckResult> {
+    if (!canUpdate()) return 'newest';
+    if (!registration) await connect();
+    const [, published] = await Promise.all([within(ANSWER_WITHIN, registration?.update()), publishedVersion()]);
+    // A device that slept can miss the events that say a version is on its way or here.
+    if (state.get().stage === 'current' && registration?.waiting && navigator.serviceWorker.controller) announce();
+    if (state.get().stage === 'current') follow(registration?.installing ?? null);
+    if (state.get().stage !== 'current') return 'found';
+
+    if (published === null) return 'failed';
+    if (!isNewer(published, version)) return 'newest';
+    // A failed download has its own tries first.
+    if (failures > 0 && failures <= RETRY_AFTER.length) return 'failed';
+    isCutOff = true;
+    sayReady(published);
+    return 'found';
+  }
+
+  void start().catch(() => undefined);
+
+  return {
+    version,
+    state,
+    check,
+    switchNow,
+    reopen: reopenStuck,
+  };
+}
+
+/** Gives undefined if there is no answer in time, or it fails. A phone that has slept may never answer. */
+function within<T>(time: number, answer: Promise<T> | undefined): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(undefined), time);
+    Promise.resolve(answer).then(resolve, () => resolve(undefined));
+  });
+}
+
+/**
+ * Asks the worker in use whether a new version is waiting, because an iPhone page can miss that: one sat on
+ * "Getting update" though closing the app opened the new version at once (31 December 2026).
+ */
+async function isWaitingUnseen(): Promise<boolean> {
+  const { controller } = navigator.serviceWorker;
+  if (!controller) return false;
+  const { port1, port2 } = new MessageChannel();
+  const answer = new Promise<boolean>((resolve) => { port1.onmessage = ({ data }) => resolve(data === true); });
+  controller.postMessage({ type: 'IS_ANY_WAITING' }, [port2]);
+  // An older worker doesn't know the question.
+  const isWaiting = await within(ASK_WITHIN, answer);
+  port1.close();
+  return isWaiting === true;
+}
+
+function canUpdate(): boolean {
+  return 'serviceWorker' in navigator && import.meta.env.PROD;
+}
+
+/** What this app remembers about opening itself afresh. Kept only until the app is closed. */
+function reopenings(repoName: string) {
+  const [atKey, fromKey] = [`${repoName}:reopened-at`, `${repoName}:reopened-from`];
+  return {
+    note(version: string): void {
+      sessionStorage.setItem(atKey, String(Date.now()));
+      sessionStorage.setItem(fromKey, version);
+    },
+    /** True if this version has already opened itself afresh, and is still here. */
+    wasFrom: (version: string) => sessionStorage.getItem(fromKey) === version,
+    isRecent: () => Date.now() - Number(sessionStorage.getItem(atKey)) < REOPEN_AGAIN_AFTER,
+  };
+}
+
+async function publishedVersion(): Promise<string | null> {
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: 'no-store', signal: AbortSignal.timeout(ANSWER_WITHIN) });
+    const { version } = (await response.json()) as { version?: unknown };
+    return typeof version === 'string' ? version : null;
+  } catch {
+    return null;
+  }
+}

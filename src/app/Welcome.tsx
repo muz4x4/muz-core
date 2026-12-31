@@ -1,0 +1,35 @@
+import { go, goInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore } from '../core';
+import { useState } from 'react';
+
+/** The first thing anyone sees. The line about risk shows only here and in Help. */
+export function Welcome() {
+  const { config, enterDemo, setSetup } = useCore();
+  const [isRestoring, setIsRestoring] = useState(false);
+  if (isRestoring) {
+    return (
+      <div data-holds>
+        <ScreenHeader title="Restore" onBack={() => setIsRestoring(false)} />
+        <Page><RestoreSteps onRestored={() => { setSetup('started'); goInstead(''); }} /></Page>
+      </div>
+    );
+  }
+  return (
+    <main style={{ height: '100%', overflowY: 'auto', display: 'grid', alignItems: 'center', padding: 'env(safe-area-inset-top) 4px env(safe-area-inset-bottom)' }}>
+      <div style={{ width: '100%', padding: '20px 0' }}>
+        <Page>
+          <img src={`${import.meta.env.BASE_URL}${config.logo}`} alt="" width={76} height={76} style={{ borderRadius: 18 }} />
+          <h1 style={{ fontSize: 30 }}>Welcome to {config.appName}</h1>
+          <p style={{ color: 'var(--muted)', fontSize: 16, lineHeight: 1.45 }}>A simple list that stays on your device, works offline and backs up when you say so.</p>
+          <TestNotice />
+          <Rows><Row title="Try the demo" detail="Look around with made-up data" onClick={enterDemo} end={<span />} /></Rows>
+          <div style={{ borderRadius: 20, overflow: 'hidden', background: 'var(--brand)' }}><Row title="Set up" detail={<span style={{ color: '#dfe3ff' }}>Start your own list</span>} onClick={() => { setSetup('started'); go('setup'); }} end={<span />} /></div>
+          <Rows><Row title="Restore" detail="From a backup" onClick={() => setIsRestoring(true)} end={<span />} /></Rows>
+          <p style={{ color: 'var(--muted)', fontSize: 14 }}><OwnRiskLine /></p>
+        </Page>
+      </div>
+    </main>
+  );
+}
+
+/** Stays for good, because every copy gets the test versions. */
+export const TestNotice = () => <p style={{ color: 'var(--warn)', fontSize: 16, lineHeight: 1.4 }}>This is a test app. Don’t keep real data in it.</p>;

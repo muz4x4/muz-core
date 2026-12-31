@@ -1,0 +1,46 @@
+name: Test version
+
+# Makes a new version of Muz Core with no change to the code, to try updating on real devices. See docs/spec.md.
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: What the new version should do
+        type: choice
+        options:
+          - Plain update
+          - Data change that works
+          - Data change that fails
+          - Slow data change
+
+permissions:
+  contents: read
+
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+
+  browser:
+    uses: ./.github/workflows/browser.yml
+    with:
+      size: fast
+
+  publish:
+    needs: [code, browser]
+    uses: ./.github/workflows/publish.yml
+    permissions:
+      contents: read
+      deployments: read
+      pages: write
+      id-token: write
+    with:
+      test-kind: ${{ inputs.kind }}
