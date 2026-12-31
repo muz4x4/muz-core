@@ -193,7 +193,7 @@ test('help says where the data is, and has a way to every part', async ({ page }
   await expect(page.getByText('EFF Short Wordlist')).toBeVisible();
   await page.getByRole('button', { name: 'Terms' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: '☰ Menu' }).click();
+  await page.getByRole('button', { name: '↑ Top' }).click();
   await expect(page.getByRole('navigation', { name: 'Help sections' })).toBeInViewport();
 });
 

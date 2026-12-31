@@ -57,7 +57,6 @@ export function HelpScreen() {
   const { config, version } = useCore();
   const [licences, setLicences] = useState('Loading…');
   const top = useRef<HTMLDivElement>(null);
-  const menu = useRef<HTMLElement>(null);
   const headings = useRef(new Map<string, HTMLElement>());
   return (
     <div ref={top} tabIndex={-1} className={styles.help}>
@@ -66,7 +65,7 @@ export function HelpScreen() {
         <p>{config.appName} is a simple list. It’s here to test the parts that all of Muz’s apps share: saving, backup, restore and updates.</p>
         <TestNotice />
       </div>
-      <nav ref={menu} tabIndex={-1} aria-label="Help sections" className={styles.menu}>
+      <nav aria-label="Help sections" className={styles.menu}>
         {SECTIONS.map(({ title }) => <button key={title} type="button" onClick={() => jumpTo(headings.current.get(title))}>{title}</button>)}
       </nav>
       {SECTIONS.map(({ title, points }) => (
@@ -86,10 +85,7 @@ export function HelpScreen() {
         </details>
         <p><OwnRiskLine /></p>
       </footer>
-      <div className={styles.jumps}>
-        <button type="button" onClick={() => jumpTo(menu.current)}>☰ Menu</button>
-        <button type="button" onClick={() => jumpTo(top.current)}>↑ Top</button>
-      </div>
+      <div className={styles.toTop}><button type="button" onClick={() => jumpTo(top.current)}>↑ Top</button></div>
     </div>
   );
 }
