@@ -19,6 +19,8 @@ export interface FormatChange {
   /** What it does, in plain words, for the message if it fails. */
   what: string;
   change(record: SavedRecord): SavedRecord | Promise<SavedRecord>;
+  /** The old name of each field it renames, such as `{ title: 'name' }`. Syncing needs it, or changes to that field are lost. */
+  renamed?: Readonly<Record<string, string>>;
 }
 
 /** One kind of data that the app keeps, such as Items. */
@@ -37,7 +39,14 @@ export interface RecordKind {
   samples: readonly SavedRecord[];
   /** The records a new copy of the app starts with. */
   first?(): Record<string, SavedRecord>;
-  /** Stage two: how each field is joined when two devices changed it. */
-  joining?: Record<string, 'ask' | 'later'>;
+  /** How each field is joined when two devices changed it. Needed only when `sync` is on. */
+  joining?: Record<string, JoiningRule>;
+  /** Fields that only make sense as a set, such as a price and its currency. A change to one counts as a change to all. */
+  together?: readonly (readonly string[])[];
 }
+/**
+ * When two devices changed a field without seeing each other's change: `ask` keeps both and asks the user, and `later`
+ * lets the later one win. `each` is for a list of names or ids in no order, such as labels, and joins it one by one.
+ */
+export type JoiningRule = 'ask' | 'later' | 'each';
 export type RecordKinds = Record<string, RecordKind>;

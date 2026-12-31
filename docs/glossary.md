@@ -8,6 +8,11 @@ One word for one idea, in screens, code and tests.
 | **core version** | The Muz Core version an app's copy came from, in its `core.lock.json`. |
 | **kind** | One sort of saved data, such as items. Each has its own check, format changes and samples. |
 | **record** | One saved thing of a kind, such as one item. |
+| **copy** | Everything one device tells the others, in one file in Drive that only it writes. |
+| **join** | Making one set of data from two devices' copies. |
+| **joining rule** | What happens to a field that two devices changed: `ask`, `later` or `each`. |
+| **part** | What is joined as one: a field, or one name in a list. |
+| **question** | Two values that both devices changed, kept until the user picks one. |
 | **format** | The shape of a kind's records. Its number is the format changes so far, plus one. |
 | **format change** | One step that turns records of one format into the next. On screen, part of an update. |
 | **sample** | Made-up records in an older format, which a test brings up to date. |
