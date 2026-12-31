@@ -221,8 +221,8 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
 function ShowTop() {
   const top = useRef<HTMLSpanElement>(null);
   useEffect(() => { top.current?.scrollIntoView?.(); }, []);
-  // Leaves room for the title of the screen.
-  return <span ref={top} style={{ position: 'absolute', scrollMarginTop: 90 }} />;
+  // Leaves room for the title of the screen, and takes none itself. Not `absolute`, or the page moves instead of what is in it.
+  return <span ref={top} style={{ marginBottom: -14, scrollMarginTop: 90 }} />;
 }
 
 function Facts({ facts }: { facts: [string, string | false | undefined][] }) {

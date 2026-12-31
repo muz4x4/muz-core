@@ -33,13 +33,17 @@ Written before building (1 January 2027), and brought up to date with 0.5.0 as b
 5. **Not in the background.** Safari has no way to go on sending once the app is left, so it pauses, and carries on when the app is open again.
 6. **Counted only when whole.** What arrived must have the checksum of what was sent, as before.
 7. **Progress** names the file: "Sending receipt.pdf, 12 of 40".
+8. **One bad file holds up nothing else.** If a file can't be read or Google refuses it, the others still go, a backup names those, and the app says which one is stuck. It is tried again every 5 minutes. Backups that still wait for a file have the same rights to a place as full ones, so it can't cost the history.
+9. **While a long run goes on, a backup is made each hour** that says where the new files are and what opens them. Without that, a device lost part way would leave locked files that nothing can open.
+10. **A forgotten upload.** For an address Google no longer knows, the browser reports no connection at all. So the app checks that Google can be reached, asks once more, and then starts that file again.
+11. **A file missing from the device** (a browser can lose one database and keep another) is looked for in this device's own backups. If Drive has it, new backups go on naming it, and its item offers **Get it from Google Drive**. If not, the light stays yellow and the app names it.
 
 ## 4. Clearing out
 
 This is where data could be lost, so the rule is narrow. A device puts a file in the Drive bin only if **all** of these are true:
 1. It sent the file itself, and it is just as it was sent.
 2. The app knows what every one of its own backups and rollback copies in Drive uses. If it doesn't know, it reads that backup. If it can't, nothing is cleared.
-3. None of them uses the file, and neither does the data on the device.
+3. None of them uses the file, and neither does the data on the device. A backup made in the last 10 minutes counts even if Google's list doesn't show it yet.
 
 It goes to the bin, never straight away for good, so there are 30 days to get it back.
 
@@ -55,11 +59,12 @@ On the device, a file that nothing uses goes after 7 days, looked at only when t
 
 1. The records are compressed, then locked: locked data doesn't shrink. This is for Drive and files alike.
 2. Backups from older versions still open. An older version refuses a compressed one, and says to update.
-3. A browser that can't compress (Safari before 16.4) writes them as before.
+3. Any backup with attached files is marked version 2, even a small one, so an older app refuses it instead of leaving the files out without a word. The size of the pieces is written in it too.
+4. A browser that can't compress (Safari before 16.4) writes them as before.
 
 ## 7. A backup to a file
 
-It holds everything, attached files too: the records on the first line, then the files' pieces. The share sheet needs the whole file at once, so it stops at 100 MB of attached files, and says that Google Drive holds more. That limit is a cautious guess. An iPhone's real limit has to be tried. So an app with many big files should have `drive` on.
+It holds everything, attached files too: the records on the first line, then the files' pieces. The share sheet needs the whole file at once, so it stops at 100 MB of attached files, and says that Google Drive holds more. That limit is a cautious guess. An iPhone's real limit has to be tried. So an app with many big files should have `drive` on. If a file isn't on the device, the app says that it isn't in the backup, and the light doesn't change.
 
 ## 8. Not in this version
 
