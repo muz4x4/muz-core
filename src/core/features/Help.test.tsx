@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { Core } from '../services';
-import { Help, HOW_BACKUPS_WORK } from './Help';
+import { Help } from './Help';
 import { CoreContext } from './hooks';
 
 const core = { config: { appName: 'Some App', encrypt: true, drive: false }, drive: null, version: '1.0.0' } as unknown as Core;
@@ -39,11 +39,4 @@ it('is as it was left after going to an answer and back, and closed when opened 
   history.pushState({ steps: 1 }, '', '#/help');
   show();
   expect(screen.queryByText('Tap twice.')).toBeNull();
-});
-
-it('opens the detail about backups on a page of its own', () => {
-  history.replaceState(null, '', `#/help/${HOW_BACKUPS_WORK}`);
-  show();
-  expect(screen.getByRole('heading', { name: 'How backups work' })).toBeTruthy();
-  expect(screen.getByText(/asks for the one it was locked with/)).toBeTruthy();
 });

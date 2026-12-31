@@ -38,7 +38,7 @@ export function coreTopics({ encrypt, drive, files, isDriveOn, whyInstall }: Hel
       ),
       more: [
         ...(drive ? driveHelp(files, encrypt) : []),
-        { title: 'Backing up to a file', points: some('Tap Backup, then Back up to a file. Keep the file somewhere other than this device, such as iCloud Drive.', files && 'A file holds up to 100 MB of attached files.') },
+        { title: 'Backing up to a file', points: some(`Tap Backup, then ${isDriveOn ? 'More options, then Back up to a file' : 'back up to a file'}. Keep the file somewhere other than this device, such as iCloud Drive.`, files && 'A file holds up to 100 MB of attached files.') },
         ...(encrypt ? [{ title: 'Passphrases', points: [
           'Each backup is locked with your passphrase before it leaves this device. A lost passphrase can’t be recovered.',
           'This device knows only the passphrase it uses now. A backup from another device, or from before you changed it, asks for the one it was locked with.',

@@ -14,7 +14,7 @@ function useHelpFor(): HelpFor {
   return { ...config, drive: drive !== null, isDriveOn, whyInstall: installReasonHere().why };
 }
 
-/** Problems first, then each topic: what the app adds, then what every app shares. `help/<id>` opens one answer. */
+/** Problems first, then each topic: what the app adds, then what every app shares. The app's screen for it is called `help`, and `help/<id>` opens one answer. */
 export function Help({ intro, topics }: { intro: ReactNode; topics: readonly HelpTopic[] }) {
   const about = useHelpFor();
   const { id } = useRoute();
@@ -24,7 +24,6 @@ export function Help({ intro, topics }: { intro: ReactNode; topics: readonly Hel
   const top = useRef<HTMLDivElement>(null);
   const headings = useRef(new Map<string, HTMLElement>());
 
-  if (id === HOW_BACKUPS_WORK) return <Answer title="How backups work"><Details topic={coreTopics(about)[0]} /></Answer>;
   if (answer) {
     const { title, points, button } = answer;
     return <Answer title={title}><Points points={points} />{button && <Button onClick={() => go(button.screen)}>{button.label}</Button>}</Answer>;
@@ -53,8 +52,11 @@ export function Help({ intro, topics }: { intro: ReactNode; topics: readonly Hel
   );
 }
 
-/** For a button on another screen: `go('help', HOW_BACKUPS_WORK)`. */
-export const HOW_BACKUPS_WORK = 'how-backups-work';
+/** The same words as in Help, for the screens about backups. */
+export function HowBackupsWork() {
+  const topic = coreTopics(useHelpFor()).find(({ title }) => title === 'Backups');
+  return <div className={styles.details}><Details topic={topic} /></div>;
+}
 
 const Points = ({ points }: { points: string[] }) => <ul className={styles.points}>{points.map((point) => <li key={point}>{point}</li>)}</ul>;
 const Details = ({ topic }: { topic: HelpTopic | undefined }) => topic?.more.map(({ title, points }) => <div key={title ?? points[0]}>{title && <h3>{title}</h3>}<Points points={points} /></div>);

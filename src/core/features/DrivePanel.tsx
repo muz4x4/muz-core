@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Drive } from '../services';
-import { Button, Card, Dialog, formatMoment, formatSize, Message, Note, plural, Row } from '../ui';
+import { Button, Card, Dialog, formatMoment, formatSize, Message, Note, Row } from '../ui';
 import { useCore, useStore } from './hooks';
-import { whenFree } from './router';
+import { go, whenFree } from './router';
 
 /** Shows how far a job has got, in the place of the button that started it. */
 export function DriveProgress({ drive }: { drive: Drive }) {
@@ -72,7 +72,7 @@ export function DrivePassNeeded({ drive, pass, why }: { drive: Drive; pass: Driv
 }
 
 /** On every screen that needs Google, so the user never has to look for it. Google sends them back to the same screen. */
-export function DriveSignIn({ drive, label = 'Reconnect Google Drive' }: { drive: Drive; label?: string }) {
+export function DriveSignIn({ drive, label = 'Reconnect Google Drive', look = 'raised' }: { drive: Drive; label?: string; look?: 'primary' | 'raised' }) {
   const { problem } = useStore(drive.state);
   const [isLeaving, setIsLeaving] = useState(false);
   async function signIn(): Promise<void> {
@@ -82,30 +82,34 @@ export function DriveSignIn({ drive, label = 'Reconnect Google Drive' }: { drive
   return (
     <>
       {problem && <Message tone="problem">{problem}</Message>}
-      <Button look="raised" disabled={isLeaving} onClick={() => whenFree(() => void signIn())}>{isLeaving ? 'Opening Google…' : label}</Button>
+      <Button look={look} disabled={isLeaving} onClick={() => whenFree(() => void signIn())}>{isLeaving ? 'Opening Google…' : label}</Button>
     </>
   );
 }
 
-/** Google Drive on the Backup screen: connecting it, how it is going, and a backup now. */
-export function DrivePanel({ drive }: { drive: Drive }) {
-  const { backups, config } = useCore();
-  const { isOn, email, step, problem, needsUser, isBackedUp, lastBackupAt, space, isNearlyFull, waiting } = useStore(drive.state);
-  const hasPassphrase = useStore(backups.hasPassphrase);
-  const canLock = hasPassphrase || !backups.isEncrypted;
-  const [isStarting, setIsStarting] = useState(false);
+/** The way in, for a user who hasn't connected Google Drive. The passphrase comes first, because it locks what is sent. */
+export function DriveConnect({ drive, children }: { drive: Drive; /** Another way to back up. */ children?: ReactNode }) {
+  const { backups } = useCore();
+  const canLock = useStore(backups.hasPassphrase) || !backups.isEncrypted;
+  return (
+    <Card>
+      <div style={{ display: 'grid', gap: 12 }}>
+        <h2 style={{ fontSize: 19 }}>Back up by itself</h2>
+        <p>The app keeps a {backups.isEncrypted && 'locked '}copy in your own Google Drive, about 20 seconds after each change. It can see only the files that Muz’s apps made there. {canLock ? 'Now sign in to Google.' : 'You choose a passphrase, then sign in to Google.'}</p>
+        {canLock ? <DriveSignIn look="primary" drive={drive} label="Connect Google Drive" /> : <Button onClick={() => go('passphrase')}>Set up Google Drive</Button>}
+        {children}
+      </div>
+    </Card>
+  );
+}
 
-  if (!isOn) {
-    return (
-      <Card>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <h2 style={{ fontSize: 19 }}>Back up by itself to Google Drive</h2>
-          <p>About 20 seconds after you change something, the app puts a locked copy in your own Google Drive. It can see only the files that Muz’s apps made there.</p>
-          {canLock ? <DriveSignIn drive={drive} label="Connect Google Drive" /> : <Note>Choose a passphrase below first.</Note>}
-        </div>
-      </Card>
-    );
-  }
+/** A backup to Google Drive now, or whatever is in the way of one. Every warning about Drive shows here, never behind a tap. */
+export function DriveNow({ drive, pass }: { drive: Drive; pass: DrivePass }) {
+  const { backups, real } = useCore();
+  const { step, problem, isNearlyFull } = useStore(drive.state);
+  const { backup } = useStore(real);
+  const canLock = useStore(backups.hasPassphrase) || !backups.isEncrypted;
+  const [isStarting, setIsStarting] = useState(false);
 
   async function backUp(): Promise<void> {
     setIsStarting(true);
@@ -115,30 +119,32 @@ export function DrivePanel({ drive }: { drive: Drive }) {
       setIsStarting(false);
     }
   }
+  const act = () => {
+    if (step) return <DriveProgress drive={drive} />;
+    if (!canLock) return <><Message tone="problem"><strong>Backups haven’t started.</strong> They need a passphrase first, so that nobody else can read them.</Message><Button onClick={() => go('passphrase')}>Choose a passphrase</Button></>;
+    if (pass === 'ask') return <><Message tone="problem"><strong>Backups to Google Drive have stopped.</strong> Your Google sign-in has run out. Your data is safe on this device.</Message><DriveSignIn look="primary" drive={drive} /></>;
+    if (pass !== 'ready') return <DrivePassNeeded drive={drive} pass={pass} why="" />;
+    return (
+      <>
+        {problem && <Message tone="problem">{problem}</Message>}
+        <Button look={backup.firstUnsavedChangeAt === null ? 'raised' : 'primary'} disabled={isStarting} onClick={() => whenFree(() => void backUp())}>{isStarting ? 'Starting…' : 'Back up now'}</Button>
+      </>
+    );
+  };
+  return <>{isNearlyFull && <NearlyFull drive={drive} />}{act()}</>;
+}
+
+/** Whose Google Drive it is, and how much room it has. */
+export function DriveAbout({ drive }: { drive: Drive }) {
+  const { config } = useCore();
+  const { email, lastBackupAt, space } = useStore(drive.state);
   return (
-    <>
-      <Card>
-        <h2 style={{ fontSize: 19 }}>Google Drive</h2>
-        <p style={{ marginTop: 8, color: 'var(--muted)', overflowWrap: 'anywhere' }}>
-          {email ? `Connected as ${email}. ` : ''}{lastBackupAt === null ? 'No backup there from this device yet.' : `Last backup from this device: ${formatMoment(lastBackupAt)}.`} {isBackedUp ? 'Everything here is in it.' : needsUser ? '' : 'It backs up by itself.'}
-        </p>
-        {waiting > 0 && !step && (
-          <p style={{ marginTop: 8, color: 'var(--muted)' }}>{plural(waiting, 'attached file')} still to go there. The rest of your data is there already.</p>
-        )}
-        {space && (
-          <p style={{ marginTop: 8, color: 'var(--muted)' }}>
-            {config.appName} takes up {formatSize(space.own)} there. {space.left === null || space.limit === null ? 'Your Google Drive has no limit of its own.' : `Your Google Drive has ${formatSize(space.left)} free of ${formatSize(space.limit)}.`}
-          </p>
-        )}
-      </Card>
-      {isNearlyFull && <NearlyFull drive={drive} />}
-      {step ? <DriveProgress drive={drive} /> : needsUser ? <DriveSignIn drive={drive} /> : (
-        <>
-          {problem && <Message tone="problem">{problem}</Message>}
-          {canLock && <Button disabled={isStarting} onClick={() => whenFree(() => void backUp())}>{isStarting ? 'Starting…' : 'Back up to Google Drive'}</Button>}
-        </>
-      )}
-    </>
+    <Card>
+      <div style={{ display: 'grid', gap: 8, color: 'var(--muted)', overflowWrap: 'anywhere' }}>
+        <p>{email ? `Connected as ${email}. ` : ''}{lastBackupAt === null ? 'No backup there from this device yet.' : `Last backup from this device: ${formatMoment(lastBackupAt)}.`}</p>
+        {space && <p>{config.appName} takes up {formatSize(space.own)} there. {space.left === null || space.limit === null ? 'Your Google Drive has no limit of its own.' : `Your Google Drive has ${formatSize(space.left)} free of ${formatSize(space.limit)}.`}</p>}
+      </div>
+    </Card>
   );
 }
 

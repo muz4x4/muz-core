@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
+import { classes } from './controls';
 import { Icon } from './Icon';
 import styles from './more.module.css';
 
@@ -9,7 +10,7 @@ const openHere = (): string[] => (history.state as { open?: string[] } | null)?.
  * was left, because that is kept with this step in the browser's history. `name` tells it from others on the screen.
  * Never put a warning in here.
  */
-export function More({ name, label, openLabel, children }: { name: string; label: string; openLabel: string; children: ReactNode }) {
+export function More({ name, label, openLabel, isCentred = false, children }: { name: string; isCentred?: boolean; label: string; openLabel: string; children: ReactNode }) {
   const id = useId();
   const [isOpen, setIsOpen] = useState(() => openHere().includes(name));
 
@@ -20,7 +21,7 @@ export function More({ name, label, openLabel, children }: { name: string; label
   }
   return (
     <>
-      <button type="button" className={styles.more} aria-expanded={isOpen} aria-controls={id} onClick={toggle}>{isOpen ? openLabel : label}<Icon name="next" size={18} /></button>
+      <button type="button" className={classes(styles.more, isCentred && styles.centred)} aria-expanded={isOpen} aria-controls={id} onClick={toggle}>{isOpen ? openLabel : label}<Icon name="next" size={18} /></button>
       <div id={id} hidden={!isOpen} className={styles.rest}>{isOpen && children}</div>
     </>
   );

@@ -1,7 +1,8 @@
 .help { max-width: 640px; margin: 0 auto; font-size: 16px; line-height: 1.5; outline: none; }
 .help section, .menu, .intro, .footer { padding-left: 16px; padding-right: 16px; }
 .help h2 { padding: 18px 0 8px; font-size: 22px; outline: none; }
-.help h3 { margin-top: 6px; font-size: 17px; }
+.details { display: grid; gap: 14px; font-size: 15px; line-height: 1.45; }
+:is(.help, .details) h3 { margin-top: 6px; font-size: 17px; }
 .points { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
 .menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 14px 0; }
 .menu button { min-height: 48px; border-radius: 16px; background: var(--card); padding: 0 14px; font-weight: 600; text-align: left; }
