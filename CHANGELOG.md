@@ -2,6 +2,9 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.3.4
+- Help has one button at the bottom right, **↑ Top**. The Menu button went to almost the same place.
+
 ## 0.3.3
 From the first trial on a real iPhone.
 - The first Restore screen no longer sits under the clock, where its back button couldn't be tapped. The three screens for a problem at start-up, a data change and a broken screen had the same fault.
