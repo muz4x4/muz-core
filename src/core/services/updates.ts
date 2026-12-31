@@ -12,6 +12,11 @@ const SLOW_AFTER = 60_000;
 const OVERDUE_AFTER = 60_000;
 /** Waits this long after each failed download. After the last, it waits for the next check. */
 const RETRY_AFTER = [10_000, 60_000, 5 * 60_000];
+/**
+ * When a newer version is out but the browser finds nothing, it looks again 1, 5 and 10 minutes after the first time. For up to
+ * 10 minutes after a release GitHub can give the new number with the old files, and that needs only a later look.
+ */
+const LOOK_AGAIN_AFTER = [60_000, 4 * 60_000, 5 * 60_000];
 const ANSWER_WITHIN = 10_000;
 const ASK_WITHIN = 2_000;
 /** Reopening by itself doesn't always help, so it waits this long before doing it again. */
@@ -100,6 +105,8 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   let takingOver: ReturnType<typeof setTimeout> | undefined;
   let waitingLong: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
+  let looks = 0;
+  let lookingAgain: ReturnType<typeof setTimeout> | undefined;
   /** A newer version is out, but the browser hasn't brought it. The app then says it is ready, and gets it by reopening. */
   let isCutOff = false;
   /** The new version has arrived, but only the worker in use can see it. This page has lost touch with it. */
@@ -228,7 +235,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     state.set({ stage: 'current' });
     const wait = RETRY_AFTER[failures];
     failures += 1;
-    if (wait !== undefined) setTimeout(() => void check(), wait);
+    if (wait !== undefined) setTimeout(() => void look(), wait);
   }
 
   /** Asks for the browser's record of this app's versions. It may never answer, so nothing else waits for it. */
@@ -254,7 +261,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
       // Another window switched, which leaves this one an old page on the new version's files.
       if (hadController) announce();
     });
-    setInterval(() => void check(), CHECK_EVERY);
+    setInterval(() => void look(), CHECK_EVERY);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       const now = state.get();
@@ -263,17 +270,19 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
         // Time asleep doesn't count, because the app couldn't switch then.
         sayReady(now.version);
       }
-      void check();
+      void look();
       quietMoment.cameBack();
     });
     for (const event of TOUCHES) window.addEventListener(event, quietMoment.touched, { passive: true });
     quietMoment.start();
     await connect();
-    // It opened itself afresh to get a new version, so see whether that worked.
-    if (reopened.wasFrom(version)) void check();
+    // Always, because a new version can take over just as this page opens. Nothing here hears of that, so an old page would
+    // stay until the next look, half an hour later (31 December 2026). It also shows whether opening afresh has worked.
+    void look(true);
   }
 
-  async function check(): Promise<CheckResult> {
+  /** `isPatient` is for a look that the user didn't ask for. It waits for later ones before it says that something is wrong. */
+  async function find(isPatient: boolean): Promise<CheckResult> {
     if (!canUpdate()) return 'newest';
     if (!registration) await connect();
     const [, published] = await Promise.all([within(ANSWER_WITHIN, registration?.update()), publishedVersion()]);
@@ -291,11 +300,29 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
       follow(registration.installing);
       return 'found';
     }
+    if (isPatient && lookAgainLater()) return 'found';
     isCutOff = true;
     history.note('A new version is out, but the browser hasn’t brought it');
     sayReady(published);
     return 'found';
   }
+
+  /** False once it has looked often enough. */
+  function lookAgainLater(): boolean {
+    if (lookingAgain) return true;
+    const wait = LOOK_AGAIN_AFTER[looks];
+    if (wait === undefined) return false;
+    looks += 1;
+    lookingAgain = setTimeout(() => {
+      lookingAgain = undefined;
+      void look();
+    }, wait);
+    return true;
+  }
+
+  /** The app's own look. On its first find it opens afresh at once, but not while it is still opening, or if that was tried. */
+  const look = (isOpening = false) => find(isOpening || reopened.wasFrom(version));
+  const check = () => find(false);
 
   void start().catch(() => undefined);
 

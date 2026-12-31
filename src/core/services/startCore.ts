@@ -1,11 +1,13 @@
-import { changeFormat, checkConfig, checkRecords, countRecords, emptyData, NEVER_CHANGED, readSavedData, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
+import { changeFormat, checkConfig, checkRecords, ConfigError, countRecords, emptyData, NEVER_CHANGED, readSavedData, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
 import {
   createRepository, createSettings, forgetful, openDatabase, openRollback, openSaved, type ChangeFailure, type LastUpdate, type Opened, type RollbackCopy, type SettingsStore,
 } from '../storage';
 import { createBackups, type Backups } from './backups';
 import { createDataStore, type DataStore } from './dataStore';
 import { createDrafts, type DraftStore } from './drafts';
-import { watchUser, whatHolds, type Hold } from './holding';
+import type { Drive, DrivePlugin } from './driveTypes';
+import { lastTouch, watchUser, whatHolds, type Hold } from './holding';
+import { QUIET_FOR } from './quietMoment';
 import { createStore, type Store } from './store';
 import type { Updates } from './updates';
 
@@ -20,6 +22,8 @@ export interface CoreParts {
   demo(): Records;
   /** Whether the open screen holds work that a reload would lose. */
   isUnsavedScreen(): boolean;
+  /** Needed when `drive` is on. */
+  drivePlugin?: DrivePlugin | undefined;
   /** Called if the saved data has to change format, which can take a while. */
   onChanging?(): void;
 }
@@ -53,6 +57,8 @@ export interface Core {
   /** Null unless this version replaced another one. */
   lastUpdate: LastUpdate | null;
   backups: Backups;
+  /** Null in an app that doesn't use Google Drive. */
+  drive: Drive | null;
   /** The data as it was before the last format change. */
   rollbackCopy(): Promise<RollbackCopy | null>;
   restoreRollback(copy: RollbackCopy): Promise<string | null>;
@@ -64,6 +70,9 @@ export interface Core {
 export async function startCore(parts: CoreParts): Promise<Core> {
   const { config, kinds, version } = parts;
   checkConfig(config);
+  const plugin = config.drive ? parts.drivePlugin : undefined;
+  if (config.drive && !plugin) throw new ConfigError('config.ts turns drive on, but this copy of the core has no src/core/drive. Copy the core again.');
+  const answer = plugin?.takeAnswer(config.repoName);
   const session = sessionKeys(config.repoName);
   const [database, rollback] = await Promise.all([openDatabase(config.repoName), openRollback(config.repoName)]);
   const settings = createSettings(database);
@@ -92,7 +101,17 @@ export async function startCore(parts: CoreParts): Promise<Core> {
 
   const setup = createStore<Setup>((await settings.get('setup')) ?? (opened.stage === 'new' ? 'new' : 'started'));
   watchUser();
-  const hold = () => whatHolds(workspace.get(), parts.isUnsavedScreen()) ?? (real.isSaving() ? 'moment' : null);
+  const backups = await createBackups(config, kinds, settings, version);
+  const rollbackCopy = async () => (await rollback.get('copy', 'latest')) ?? null;
+  const inTheWay = () => whatHolds(workspace.get(), parts.isUnsavedScreen()) ?? (real.isSaving() ? 'moment' : null);
+  const drive = (await plugin?.open({
+    config, kinds, settings, real, backups, rollbackCopy,
+    // Data that can't be read shows as none, and none must never be backed up in its place.
+    mayBackUp: () => damage.get() === null && setup.get() !== 'new',
+    // A new version goes first, because it reopens the page as well.
+    mayLeave: () => !document.hidden && inTheWay() === null && Date.now() >= lastTouch() + QUIET_FOR && parts.updates.state.get().stage !== 'ready',
+  }, answer)) ?? null;
+  const hold = () => inTheWay() ?? (drive?.isBusy() ? 'moment' : null);
 
   return {
     config,
@@ -120,8 +139,9 @@ export async function startCore(parts: CoreParts): Promise<Core> {
       void settings.set('setup', next).catch(() => undefined);
     },
     lastUpdate,
-    backups: await createBackups(config, kinds, settings, version),
-    rollbackCopy: async () => (await rollback.get('copy', 'latest')) ?? null,
+    backups,
+    drive,
+    rollbackCopy,
     async restoreRollback({ document }) {
       const { formats, records } = document;
       let data: SavedData;

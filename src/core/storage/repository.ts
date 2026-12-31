@@ -8,6 +8,8 @@ export interface DataState {
 
 export interface Repository {
   save(state: DataState): Promise<void>;
+  /** False once another window has saved something that this one hasn't read. */
+  isCurrent(): Promise<boolean>;
 }
 
 /** A save that would lose something. The message says why, in words for the user. */
@@ -20,6 +22,7 @@ export function createRepository(database: Database, appVersion: string, opened:
   let revision = opened;
   let keepAside = isDamaged;
   return {
+    isCurrent: async () => ((await database.get('data', 'current'))?.revision ?? 0) === revision,
     async save({ data, backup }) {
       const transaction = database.transaction('data', 'readwrite');
       const saved = await transaction.store.get('current');
@@ -38,4 +41,4 @@ export function createRepository(database: Database, appVersion: string, opened:
 }
 
 /** Keeps nothing. Used by the demo, which is gone once the app closes. */
-export const forgetful: Repository = { save: async () => undefined };
+export const forgetful: Repository = { save: async () => undefined, isCurrent: async () => true };

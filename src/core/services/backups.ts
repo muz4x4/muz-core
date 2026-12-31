@@ -1,8 +1,8 @@
 import {
   backupFileName, BackupError, createLock, deriveLock, isSameLock, readBackup, readEnvelope, seal, sealBackup, shareOrDownload, suggestPassphrase, tidyPassphrase, unseal, type BackupContents, type ShareOutcome,
 } from '../backup';
-import { checkRecords, needsChange, readSavedData, type CoreConfig, type RecordKinds } from '../domain';
-import type { BackupLock, SettingsStore, UnfinishedBackup } from '../storage';
+import { appFormat, checkRecords, deviceKindHere, needsChange, readSavedData, type CoreConfig, type RecordKinds } from '../domain';
+import type { BackupLock, RollbackCopy, SettingsStore, UnfinishedBackup } from '../storage';
 import type { DataStore } from './dataStore';
 import { createStore, type Store } from './store';
 
@@ -19,6 +19,8 @@ export interface Backups {
   setPassphrase(passphrase: string): Promise<void>;
   /** Makes the whole file ahead of time, because an iPhone opens the share sheet only straight after a tap. */
   prepare(data: DataStore): Promise<PreparedBackup>;
+  /** The rollback copy as a file, to keep somewhere other than this device. */
+  prepareRollback(copy: RollbackCopy): Promise<{ fileName: string; text: string }>;
   /** Everything in data that the app can't use, as it was found. Restore refuses it, but a fixed version may open it. */
   prepareDamaged(document: unknown): Promise<{ fileName: string; text: string }>;
   /** A file handed over but not yet confirmed. It is remembered if the app closes. */
@@ -31,8 +33,8 @@ export interface Backups {
   drop(): Promise<void>;
   /** Checks a whole backup without changing anything. Null if it needs a passphrase that wasn't given. */
   open(text: string, passphrase?: string): Promise<OpenedBackup | null>;
-  /** Everything or nothing. */
-  restore(data: DataStore, opened: OpenedBackup): Promise<string | null>;
+  /** Everything or nothing. A rollback copy isn't a backup, so it leaves the light yellow. */
+  restore(data: DataStore, opened: OpenedBackup, isRollback?: boolean): Promise<string | null>;
 }
 
 export async function createBackups(config: CoreConfig, kinds: RecordKinds, settings: SettingsStore, appVersion: string): Promise<Backups> {
@@ -80,6 +82,14 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
       await checkFile(text, used);
       return { fileName: backupFileName(app, madeAt), text, madeAt, held: backup.unsavedChanges };
     },
+    async prepareRollback({ document, madeAt, toFormats }) {
+      const used = lockToUse();
+      const { formats, records, savedBy } = document;
+      const text = await sealBackup(app, { data: { formats, records }, createdAt: madeAt, appVersion: savedBy }, used);
+      await checkFile(text, used);
+      const name = `${app}-ROLLBACK-format${appFormat(formats)}-to-${appFormat(toFormats)}-app${savedBy}`;
+      return { fileName: backupFileName(name, madeAt, deviceKindHere()), text };
+    },
     async prepareDamaged(document) {
       const madeAt = Date.now();
       const contents = { ...(typeof document === 'object' ? document : { document }), createdAt: madeAt, appVersion };
@@ -112,8 +122,8 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
       });
       return { ...(await readBackup(contents, kinds)), lock: used };
     },
-    async restore(store, opened) {
-      const problem = await store.replaceAll(opened.data, opened.createdAt);
+    async restore(store, opened, isRollback = false) {
+      const problem = await store.replaceAll(opened.data, isRollback ? null : opened.createdAt);
       // The data is back by now. Without this the user is only asked to choose a passphrase again.
       if (problem === null && !lock && opened.lock) await keepLock(opened.lock).catch(() => undefined);
       return problem;

@@ -9,9 +9,11 @@ export interface CoreConfig {
   themeColour: string;
   /** Backups are locked with a passphrase. Changing it after release is a major change. */
   encrypt: boolean;
-  /** Google Drive and syncing are stage two, so both must be off for now. */
+  /** Backs up to the user's own Google Drive too. Needs `src/core/drive`. */
   drive: boolean;
+  /** Not built yet, so it must be off. */
   sync: boolean;
+  /** Public. Never a client secret. */
   googleClientId?: string;
 }
 
@@ -31,6 +33,6 @@ function configProblem({ repoName, appName, drive, sync, googleClientId }: CoreC
   if (!appName) return 'config.ts has no appName.';
   if (sync && !drive) return 'config.ts turns sync on without drive. Syncing works through Google Drive.';
   if (drive && !googleClientId) return 'config.ts turns drive on without a googleClientId.';
-  if (drive) return 'config.ts turns drive on, but this version of the core has no Google Drive part.';
+  if (sync) return 'config.ts turns sync on, but this version of the core can’t sync yet.';
   return null;
 }

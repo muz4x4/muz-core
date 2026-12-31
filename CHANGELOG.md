@@ -2,6 +2,17 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.4.0
+- **Backs up to your own Google Drive, by itself.** Connect it from the Backup screen. Backups are locked with your passphrase, and go in `MUZ-APPS`, in a folder for the app. Each device keeps 7, spread over the days it was used.
+- **Restore lists what is in Google Drive,** also on a new device.
+- **Rollback copies go to Drive too,** as a second copy, listed apart from the backups.
+- A backup that was cut off is made again. When Google wants a new sign-in, the app asks.
+- It is backup only. Syncing isn't built yet. A backup over 5 MB isn't sent, and the app says so.
+- **An old page no longer stays when a new version takes over just as it opens.** It switches about a minute later. Before, it could stay on the old version for half an hour, or until it was left and opened again.
+- **Fewer false alarms just after a release.** GitHub can give out the new version number before the new files. The app now looks again after 1, 5 and 10 minutes before it says that an update hasn't taken over.
+- The passphrase box says how to save the passphrase by hand, if the device doesn't offer to.
+- For apps: `drive` in `config.ts` turns it on, with a `googleClientId`. Then run `copy-core.ts` again to get `src/core/drive`, add the app's address to the Google project, and take the new `vite.config.ts`. `DataStore` and `Repository` have `isCurrent`.
+
 ## 0.3.6
 - **An update can no longer leave the app blank.** Just after a release, GitHub can hand out the page of the version before with the new files. The app stored both, and then opened blank from then on. It now refuses any file that isn't the new version's own, and tries again.
 - **A copy that is already blank is repaired** by the next version, which takes over by itself. Saved data stays.

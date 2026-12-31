@@ -1,6 +1,7 @@
 import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Changing, CoreContext, CrashScreen, SlowStartError, StartProblem } from './features';
+import { drivePlugin } from './plugins';
 import { createUpdates, startCore, switchBeforeStart, type Core, type CoreParts } from './services';
 import './ui/theme.css';
 
@@ -11,7 +12,7 @@ const SHOW_AFTER = 250;
 const SLOW_AFTER = 10_000;
 
 /** Opens the data, then shows the app. */
-export async function openApp(parts: Omit<CoreParts, 'updates' | 'onChanging'>, app: ReactNode): Promise<void> {
+export async function openApp(parts: Omit<CoreParts, 'updates' | 'onChanging' | 'drivePlugin'>, app: ReactNode): Promise<void> {
   const holder = document.getElementById('root');
   if (!holder) throw new Error('The page has no #root element');
   const root = createRoot(holder);
@@ -36,7 +37,7 @@ export async function openApp(parts: Omit<CoreParts, 'updates' | 'onChanging'>, 
     showing = setTimeout(() => root.render(<Changing />), SHOW_AFTER);
   };
   try {
-    core = await startCore({ ...parts, updates, onChanging });
+    core = await startCore({ ...parts, drivePlugin, updates, onChanging });
     root.render(<StrictMode><CrashScreen><CoreContext value={core}>{app}</CoreContext></CrashScreen></StrictMode>);
   } catch (error) {
     fail(error);

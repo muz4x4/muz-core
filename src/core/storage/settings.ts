@@ -37,6 +37,38 @@ export interface Draft {
   values: Record<string, string | boolean>;
 }
 
+/** The sign-in to Google. It stays on this device, and never goes in a backup. */
+export interface GoogleSession {
+  token: string;
+  expiresAt: Timestamp;
+  /** Which account this device backs up to. Null until Google has said. */
+  email: string | null;
+  /** Google won't renew the pass without the user. */
+  mustAsk: boolean;
+  /** When the app last tried to renew it by itself. */
+  renewedAt: Timestamp;
+}
+/** What this device has put in Google Drive. */
+export interface DriveRecord {
+  deviceId: string;
+  /** Which data the newest backup there holds: how many changes had been made, and when the last was. Undefined until there is one. */
+  holds?: string;
+  lastBackupAt: Timestamp | null;
+  /** The newest backup there. */
+  newest: string | null;
+  /** The newest backup at the time of each restore on one day, so a wrong restore can't cost the good one. */
+  beforeRestores: { id: string; at: Timestamp }[];
+  /** A file being sent. If the answer is lost, it can be found by its ID and checked. */
+  attempt: { id: string; sum: string; role: 'backup' | 'rollback'; /** What it holds. */ key: string; madeAt: Timestamp; held: number } | null;
+  /** When the app last made sure that the newest backup is still there. */
+  checkedAt: Timestamp;
+  /** `asked` waits for a sign-in. `started` means that one was cut off. */
+  unfinished: 'asked' | 'started' | null;
+  /** Which rollback copy was sent last. */
+  rollbackSent: string | null;
+  remindAfter: Timestamp;
+}
+
 interface Settings {
   backupLock: BackupLock;
   unfinishedBackup: UnfinishedBackup;
@@ -45,6 +77,8 @@ interface Settings {
   lastVersion: string;
   lastUpdate: LastUpdate;
   draft: Draft;
+  googleSession: GoogleSession;
+  drive: DriveRecord;
 }
 
 export interface SettingsStore {

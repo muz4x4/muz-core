@@ -5,7 +5,7 @@ The parts every Muz app shares: saved data, backup, restore, updates and the top
 **[Open the app](https://muz4x4.github.io/muz-core/)**. It is a test app for good, so never keep real data in it.
 
 ## Your data
-- It stays on your device. There is no server.
+- It stays on your device. There is no server. If you connect Google Drive, backups also go to your own Drive.
 - Backups are encrypted with your passphrase before they leave the device. Nobody can recover a lost one.
 
 ## For programmers

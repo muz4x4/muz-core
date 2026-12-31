@@ -1,17 +1,19 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addItem, skipSetup } from '../steps';
-import { openSite } from './site';
+import { explainFailure, openSite } from './site';
+
+test.afterEach(({ page }, info) => explainFailure(page, info));
 
 const BUILD = 'dist';
 
-async function openWithData(page: Page, address: string, screen = 'settings'): Promise<void> {
-  await page.goto(address);
+async function openWithData(page: Page, site: Awaited<ReturnType<typeof openSite>>, screen = 'settings'): Promise<void> {
+  await page.goto(site.address);
   await skipSetup(page);
   await addItem(page, 'Hat', '20');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await page.evaluate((name) => { location.hash = `#/${name}`; }, screen);
   // Opening it again clears Undo, which an update would wait for.
-  await page.reload();
+  await site.waitForLook(() => page.reload());
 }
 const askBrowser = (page: Page) => page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
 const isWaiting = (page: Page) => page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting));
@@ -31,7 +33,7 @@ test('an update waits while a change can be undone, says so, and goes ahead when
   test.setTimeout(60_000);
   const site = await openSite(BUILD);
   try {
-    await openWithData(page, site.address, '');
+    await openWithData(page, site, '');
     await page.getByRole('checkbox', { name: 'Hat is done' }).click();
     site.release(BUILD);
     await askBrowser(page);
@@ -61,7 +63,7 @@ test('an update held by an unsaved item asks, then saves it and updates', async 
   test.setTimeout(60_000);
   const site = await openSite(BUILD);
   try {
-    await openWithData(page, site.address, '');
+    await openWithData(page, site, '');
     await page.getByRole('button', { name: /^Hat/ }).click();
     await page.getByLabel('Title', { exact: true }).fill('Hatter');
     site.release(BUILD);
@@ -84,7 +86,7 @@ test('a screen left open doesn’t hold an update, and one that holds work does'
   test.setTimeout(60_000);
   const site = await openSite(BUILD);
   try {
-    await openWithData(page, site.address, 'backup');
+    await openWithData(page, site, 'backup');
     site.release(BUILD);
     await askBrowser(page);
     await expect(page.getByText('Finish or leave this screen to update.')).toBeVisible();
@@ -105,7 +107,7 @@ test('an update that never takes over is tried again by opening the app afresh',
   });
   const site = await openSite(BUILD);
   try {
-    await openWithData(page, site.address);
+    await openWithData(page, site);
     site.release(BUILD);
     const opened = page.waitForEvent('load', { timeout: 25_000 });
     await check(page);
@@ -121,7 +123,7 @@ test('a download that stalls while saving is dropped, so the next version can ar
   test.setTimeout(60_000);
   const site = await openSite(BUILD);
   try {
-    await openWithData(page, site.address);
+    await openWithData(page, site);
     site.releaseStuck();
     await check(page);
     await expect(page.getByText(/Getting the new version/)).toBeVisible();
@@ -141,10 +143,11 @@ test('a new version that the browser never brings is loaded from the start, and 
   const site = await openSite(BUILD);
   const isHeld = () => page.evaluate(() => navigator.serviceWorker.controller !== null);
   try {
-    await openWithData(page, site.address);
+    await openWithData(page, site);
     site.publishNumberOnly('99.0.0');
-    await check(page);
     for (const isHeldAfter of [true, false]) {
+      // After opening afresh it says nothing by itself for 10 minutes, but it answers when asked.
+      await check(page);
       const ready = page.getByRole('button', { name: /A new version is ready$/ });
       await expect(ready).toBeVisible({ timeout: 15_000 });
       const dialog = page.getByRole('alertdialog');

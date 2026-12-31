@@ -38,12 +38,12 @@ it('counts changes that aren’t backed up, and a restored backup counts as back
   await data.edit((records) => records);
   expect(data.get().backup.unsavedChanges).toBe(1);
   await data.replaceAll(state.data, 77);
-  expect(data.get().backup).toEqual({ ...NEVER_CHANGED, lastBackupAt: 77, lastChangeAt: 77 });
+  expect(data.get().backup).toEqual({ ...NEVER_CHANGED, lastBackupAt: 77, lastChangeAt: 77, changes: expect.any(Number) });
   expect(data.steps.get().past).toEqual([]);
 });
 
 it('never shows a change that wasn’t saved', async () => {
-  const data = store({ save: () => Promise.reject(new DOMException('Full', 'QuotaExceededError')) });
+  const data = store({ save: () => Promise.reject(new DOMException('Full', 'QuotaExceededError')), isCurrent: async () => true });
   expect(await data.edit(title('A'))).toContain('wouldn’t save');
   expect(titleOf(data)).toBe('Note 0');
   expect(data.saveProblem.get()).toContain('wouldn’t save');

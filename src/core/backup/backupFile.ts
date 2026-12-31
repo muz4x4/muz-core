@@ -20,7 +20,7 @@ export async function readBackup(contents: unknown, kinds: RecordKinds): Promise
   return { data, createdAt: contents['createdAt'], appVersion: String(contents['appVersion']) };
 }
 
-export function backupFileName(app: string, time: Timestamp): string {
+export function backupFileName(app: string, time: Timestamp, device?: string): string {
   const at = new Date(time);
-  return `${app}-${localDate(time)}-${pad(at.getHours())}${pad(at.getMinutes())}.backup`;
+  return `${app}-${localDate(time)}-${pad(at.getHours())}${pad(at.getMinutes())}${device ? `-${device}` : ''}.backup`;
 }

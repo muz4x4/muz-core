@@ -4,7 +4,7 @@ import { extras } from './extras';
 import { TestNotice } from './Welcome';
 
 export function SettingsScreen() {
-  const { version, setup, failure, enterDemo, leaveDemo } = useCore();
+  const { version, setup, drive, failure, enterDemo, leaveDemo } = useCore();
   const isDemo = useWorkspace().mode === 'demo';
   const isSetUp = useStore(setup) === 'done';
   const [isAskingUpdate, setIsAskingUpdate] = useState(false);
@@ -14,7 +14,7 @@ export function SettingsScreen() {
       <Page>
         <TestNotice />
         <Rows>
-          {!isDemo && <Row title="Backup and restore" detail="To a file, with a passphrase" onClick={() => go('backup')} />}
+          {!isDemo && <Row title="Backup and restore" detail={`To ${drive ? 'Google Drive or ' : ''}a file, with a passphrase`} onClick={() => go('backup')} />}
           {!isDemo && !failure && <Row title={isSetUp ? 'Setup' : 'Finish setup'} detail="An icon, a passphrase, your first item and a backup" onClick={() => go('setup')} />}
           {!failure && (isDemo
             ? <Row title="Leave the demo" detail="Go back to your own list" onClick={() => { leaveDemo(); go(''); }} />
