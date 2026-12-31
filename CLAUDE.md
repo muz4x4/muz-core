@@ -51,4 +51,5 @@ No secrets, email addresses, real people's names or real data in files, commits,
 2. An effect must not return what `scrollTo` returns: newer Chromium gives back a promise, and React then tries to call it.
 3. Vite refuses to build while another build or preview of this folder runs. The full tests make their builds one after another, so run nothing else beside them.
 4. A copy is put back only if its own change had begun. Without that check, an old copy could replace newer data.
-5. A browser test on a desktop isn't proof of an iPhone. Installing, the share sheet, Face ID and updates still need real devices.
+5. A change shows only once it has saved, a moment after the key was pressed. `Field` keeps what was typed until then, so use it for every box. A plain input loses letters. Test boxes with real key presses, because `fill` hides this.
+6. A browser test on a desktop isn't proof of an iPhone. Installing, the share sheet, Face ID and updates still need real devices.

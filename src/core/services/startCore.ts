@@ -1,4 +1,4 @@
-import { changeFormat, checkConfig, countRecords, emptyData, NEVER_CHANGED, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
+import { changeFormat, checkConfig, checkRecords, countRecords, emptyData, NEVER_CHANGED, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
 import {
   createRepository, createSettings, forgetful, openDatabase, openRollback, openSaved, type ChangeFailure, type LastUpdate, type Opened, type RollbackCopy, type SettingsStore,
 } from '../storage';
@@ -6,13 +6,15 @@ import { createBackups, type Backups } from './backups';
 import { createDataStore, type DataStore } from './dataStore';
 import { watchTyping, whatHolds, type Hold } from './holding';
 import { createStore, type Store } from './store';
-import { createUpdates, type Updates } from './updates';
+import type { Updates } from './updates';
 
 /** Everything an app gives the core. */
 export interface CoreParts {
   config: CoreConfig;
   kinds: RecordKinds;
   version: string;
+  /** Started first, so a fixed version can still arrive when the data can't be opened. */
+  updates: Updates;
   /** Made-up records that fill every screen. */
   demo(): Records;
   /** Whether the open screen holds work that a reload would lose. */
@@ -41,6 +43,8 @@ export interface Core {
   tryAgain(): void;
   /** Why the saved data couldn't be read, until a good copy has taken its place. */
   damage: Store<string | null>;
+  /** The data that couldn't be read, as it was found. */
+  damagedDocument: unknown;
   endRecovery(): void;
   setup: Store<Setup>;
   setSetup(setup: 'started' | 'done'): void;
@@ -76,7 +80,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   const enterDemo = () => {
     session.put('demo');
     const data = { ...emptyData(kinds), records: { ...emptyData(kinds).records, ...parts.demo() } };
-    workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }) });
+    workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { check: (next) => checkRecords(next, kinds) }) });
   };
   // An update may have reopened the app during the demo.
   if (session.has('demo') && damage.get() === null && opened.stage !== 'view-only') enterDemo();
@@ -102,6 +106,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
       location.reload();
     },
     damage,
+    damagedDocument: opened.stage === 'damaged' ? opened.document : null,
     endRecovery: () => damage.set(null),
     setup,
     setSetup(next) {
@@ -122,19 +127,20 @@ export async function startCore(parts: CoreParts): Promise<Core> {
       }
       return real.replaceAll(data, null);
     },
-    updates: createUpdates(config.repoName, version, () => hold() === null),
+    updates: parts.updates,
     hold,
   };
 }
 
 function openStore(opened: Opened, database: Parameters<typeof createRepository>[0], kinds: RecordKinds, version: string): DataStore {
+  const check = (data: SavedData) => checkRecords(data, kinds);
   if (opened.stage === 'new' || opened.stage === 'damaged') {
-    return createDataStore(createRepository(database, version, 0, opened.stage === 'damaged'), { data: emptyData(kinds), backup: NEVER_CHANGED });
+    return createDataStore(createRepository(database, version, 0, opened.stage === 'damaged'), { data: emptyData(kinds), backup: NEVER_CHANGED }, { check });
   }
   const { formats, records, revision, backup, savedBy } = opened.document;
   // While view-only the data stays marked with the version whose format it is in.
   const isViewOnly = opened.stage === 'view-only';
-  return createDataStore(createRepository(database, isViewOnly ? savedBy : version, revision), { data: { formats, records }, backup }, { isViewOnly });
+  return createDataStore(createRepository(database, isViewOnly ? savedBy : version, revision), { data: { formats, records }, backup }, { isViewOnly, check });
 }
 
 /** Remembers how the last update went, for the user to check. It never stops the app from opening. */

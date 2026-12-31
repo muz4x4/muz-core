@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Button, Dialog, Field, formatMoment, goBack, goInstead, isIsoDate, Note, Page, ScreenHeader, Switch, useData } from '../core';
 import { changeItem, deleteItems, formatAmount, readAmount, titleOf, type Item } from './items';
 import { UndoButtons } from './ItemsScreen';
@@ -11,6 +11,7 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item; isAl
   const [amount, setAmount] = useState<string | null>(null);
   const [isDateMissing, setIsDateMissing] = useState(false);
   const [visit, setVisit] = useState(0);
+  const hasJustEntered = useRef(false);
   const editor = useId();
   const isAmountWrong = amount !== null && readAmount(amount) === null;
 
@@ -35,7 +36,14 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item; isAl
       <Page>
         <Field label="Title" data-saves autoCorrect="on" spellCheck value={item.title} placeholder="What is it?" onBlur={leave} onChange={(event) => save({ title: event.target.value }, 'title')} />
         <Field
-          label="Amount" data-saves={isAmountWrong ? undefined : true} inputMode="decimal" value={amount ?? formatAmount(item.amount)} onBlur={leave} onFocus={(event) => event.target.select()}
+          label="Amount" data-saves={isAmountWrong ? undefined : true} inputMode="decimal" value={amount ?? formatAmount(item.amount)} onBlur={leave}
+          onFocus={(event) => { hasJustEntered.current = true; event.target.select(); }}
+          // Safari puts the cursor where the tap was once the tap is over, so the first one selects again after that.
+          onClick={({ currentTarget: box }) => {
+            const before = box.value;
+            if (hasJustEntered.current) setTimeout(() => { if (box.value === before) box.select(); });
+            hasJustEntered.current = false;
+          }}
           problem={isAmountWrong ? 'That isn’t an amount, so it isn’t saved. Try something like 42.50.' : undefined}
           onChange={(event) => {
             const typed = event.target.value;

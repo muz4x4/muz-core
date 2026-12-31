@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { UnreadableDataError } from '../domain';
 import type { PreparedBackup } from '../services';
 import { useCore, useStore } from './hooks';
 
@@ -16,7 +17,7 @@ export function useFileBackup() {
     let isCurrent = true;
     backups.prepare(real).then(
       (next) => { if (isCurrent) setPrepared(next); },
-      () => { if (isCurrent) setProblem('The backup couldn’t be made. Close and reopen the app, then try again.'); },
+      (error: unknown) => { if (isCurrent) setProblem(`The backup couldn’t be made. ${error instanceof UnreadableDataError ? error.message : 'Close and reopen the app, then try again.'}`); },
     );
     return () => { isCurrent = false; };
   }, [backups, real, state, canPrepare]);

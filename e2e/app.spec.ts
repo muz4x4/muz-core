@@ -105,6 +105,29 @@ test('backs up to a file, and restores it over later changes', async ({ page }) 
   await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
 });
 
+test('keeps every letter typed one key at a time, also in the middle of a word', async ({ page }) => {
+  await page.goto('./');
+  await skipSetup(page);
+  await page.getByRole('button', { name: 'Add item' }).click();
+  const title = page.getByLabel('Title', { exact: true });
+  await expect(title).toHaveValue('');
+  await title.click();
+  await page.keyboard.type('the quick brown fox jumps');
+  await expect(title).toHaveValue('the quick brown fox jumps');
+  for (let step = 0; step < 6; step += 1) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('ily red', { delay: 20 });
+  await expect(title).toHaveValue('the quick brown foxily red jumps');
+  await page.getByLabel('Amount').click();
+  await page.keyboard.type('1234.5');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByLabel('Amount')).toHaveValue('0.00');
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await expect(page.getByLabel('Amount')).toHaveValue('1,234.50');
+  await backToList(page);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^the quick brown foxily red jumps.*1,234\.50/ })).toBeVisible();
+});
+
 test('works offline once it has been opened', async ({ page, context, browserName }) => {
   test.skip(browserName === 'webkit', 'Playwright can’t take WebKit offline with a service worker.');
   await page.goto('./');

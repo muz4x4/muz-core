@@ -1,4 +1,4 @@
-import { NEVER_CHANGED, recordBackup, recordChange, snoozeReminder, type Records, type SavedData, type Timestamp } from '../domain';
+import { NEVER_CHANGED, recordBackup, recordChange, snoozeReminder, UnreadableDataError, type Records, type SavedData, type Timestamp } from '../domain';
 import { SaveRefusedError, type DataState, type Repository } from '../storage';
 import { createStore, type Store } from './store';
 
@@ -39,7 +39,14 @@ export interface DataStore extends Store<DataState> {
   isSaving(): boolean;
 }
 
-export function createDataStore(repository: Repository, initial: DataState, { isViewOnly = false, now = Date.now } = {}): DataStore {
+interface Options {
+  isViewOnly?: boolean;
+  now?(): Timestamp;
+  /** Throws if the app couldn't open this data again. One bad record would lock the user out of all the rest. */
+  check(data: SavedData): void;
+}
+
+export function createDataStore(repository: Repository, initial: DataState, { isViewOnly = false, now = Date.now, check }: Options): DataStore {
   const store = createStore(initial);
   const steps = createStore(NO_STEPS);
   const saveProblem = createStore<string | null>(null);
@@ -54,12 +61,13 @@ export function createDataStore(repository: Repository, initial: DataState, { is
         const before = store.get();
         const next = change(before);
         if (next === before) return null;
+        if (next.data !== before.data) check(next.data);
         await repository.save(next);
         steps.set(nextSteps(before.data.records));
         store.set(next);
         return null;
       } catch (error) {
-        const problem = error instanceof SaveRefusedError ? error.message : NOT_SAVED;
+        const problem = error instanceof SaveRefusedError ? error.message : error instanceof UnreadableDataError ? `${error.message} Your data is as it was before.` : NOT_SAVED;
         saveProblem.set(problem);
         return problem;
       } finally {
@@ -99,7 +107,7 @@ export function createDataStore(repository: Repository, initial: DataState, { is
       return { past: [...past, { records: before, name: null }], undone: undone.slice(0, -1) };
     }),
     replaceAll: (data, backedUpAt) => (isViewOnly ? Promise.resolve(VIEW_ONLY) : update(
-      ({ backup }) => ({ data, backup: backedUpAt === null ? recordChange(backup, now()) : { ...NEVER_CHANGED, lastBackupAt: backedUpAt } }),
+      ({ backup }) => ({ data, backup: backedUpAt === null ? recordChange(backup, now()) : { ...NEVER_CHANGED, lastBackupAt: backedUpAt, lastChangeAt: backedUpAt } }),
       () => NO_STEPS,
     )),
     confirmBackup: (madeAt, held) => update((state) => ({ ...state, backup: recordBackup(state.backup, madeAt, held, now()) })),

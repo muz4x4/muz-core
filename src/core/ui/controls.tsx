@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 import styles from './controls.module.css';
 import { Icon, type IconName } from './Icon';
 
@@ -47,13 +47,35 @@ export function Row({ title, detail, end, onClick }: { title: ReactNode; detail?
   return onClick ? <button type="button" className={styles.row} onClick={onClick}>{content}</button> : <div className={styles.row}>{content}</div>;
 }
 
-export function Field({ label, hint, problem, action, ...input }: { label: string; hint?: ReactNode; problem?: string | undefined; action?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
+/**
+ * What a box shows. `value` may be a saved value that follows a moment behind the typing. Shown as it is, it would put
+ * old text back under the user's fingers, and the next letter would build on that. So the box shows what was typed
+ * until `value` has caught up. Any other new value, such as from Undo, shows at once.
+ */
+function useTyped(value: string) {
+  const [{ seen, ahead }, setTyped] = useState<{ seen: string; ahead: readonly string[] }>({ seen: value, ahead: [] });
+  if (value !== seen) {
+    const place = ahead.indexOf(value);
+    setTyped({ seen: value, ahead: place < 0 ? [] : ahead.slice(place + 1) });
+  }
+  return {
+    shown: ahead.at(-1) ?? value,
+    typed: (text: string) => setTyped((now) => ({ ...now, ahead: [...now.ahead, text] })),
+    /** Whatever couldn't be saved is dropped, so the box never shows it as if it had been. */
+    left: () => setTyped((now) => ({ ...now, ahead: [] })),
+  };
+}
+
+type FieldProps = { label: string; value: string; hint?: ReactNode; problem?: string | undefined; action?: ReactNode } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value'>;
+
+export function Field({ label, value, hint, problem, action, onChange, onBlur, ...input }: FieldProps) {
   const id = useId();
+  const { shown, typed, left } = useTyped(value);
   return (
     <div className={styles.field}>
       <label htmlFor={id}>{label}</label>
       <div className={styles.inputRow}>
-        <input id={id} type="text" autoComplete="off" autoCorrect="off" spellCheck={false} {...input} className={styles.input} aria-invalid={problem !== undefined} aria-describedby={`${id}-note`} />
+        <input id={id} type="text" autoComplete="off" autoCorrect="off" spellCheck={false} {...input} value={shown} onChange={(event) => { typed(event.target.value); onChange?.(event); }} onBlur={(event) => { left(); onBlur?.(event); }} className={styles.input} aria-invalid={problem !== undefined} aria-describedby={`${id}-note`} />
         {action}
       </div>
       <span id={`${id}-note`} className={problem ? styles.problem : styles.hint}>{problem ?? hint}</span>

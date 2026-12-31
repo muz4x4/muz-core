@@ -8,7 +8,7 @@ export type Opened =
   | { stage: 'ready'; document: SavedDocument; /** Set when the format has just been changed. */ changed: { before: SavedDocument; copiedAt: Timestamp } | null }
   /** The change failed. The data is as it was, in its old format. */
   | { stage: 'view-only'; document: SavedDocument; failure: ChangeFailure }
-  | { stage: 'damaged'; problem: string };
+  | { stage: 'damaged'; problem: string; /** As it was found, whatever it is. */ document: unknown };
 
 interface Parts {
   repoName: string;
@@ -39,9 +39,11 @@ async function open(parts: Parts): Promise<Opened> {
   const { database, rollback, kinds, appVersion, now = Date.now } = parts;
   // Only one window gets here at a time, so a marker means that the change was cut off, not that it is still going.
   const marker = (await rollback.get('state', 'marker')) as ChangeMarker | undefined;
-  if (marker) {
+  const cutOff: ChangeFailure | undefined = marker && { at: now(), appVersion: marker.appVersion, reason: CUT_OFF };
+  if (cutOff) {
     await putBack(parts);
-    await undone(rollback, { at: now(), appVersion: marker.appVersion, reason: CUT_OFF });
+    // On a full device this can fail. The data is safe by now, so the app still opens, and tidies up another time.
+    await undone(rollback, cutOff).catch(() => undefined);
   }
 
   const document = await database.get('data', 'current');
@@ -57,10 +59,10 @@ async function open(parts: Parts): Promise<Opened> {
   } catch (error) {
     // Data from a newer version isn't damaged, so it stops the app instead.
     if (error instanceof NewerVersionError || !(error instanceof UnreadableDataError)) throw error;
-    return { stage: 'damaged', problem: error.message };
+    return { stage: 'damaged', problem: error.message, document };
   }
 
-  const failure = (await rollback.get('state', 'failure')) as ChangeFailure | undefined;
+  const failure = cutOff ?? ((await rollback.get('state', 'failure')) as ChangeFailure | undefined);
   if (failure?.appVersion === appVersion && !parts.isTryingAgain) return { stage: 'view-only', document, failure };
   parts.onChanging?.();
   return change(parts, document);
@@ -121,14 +123,15 @@ async function checkSaved(database: Database, next: SavedDocument, kinds: Record
 
 /**
  * Puts the copy back, unless the data is still in its old format. The change only ever saves the new format, so then
- * nothing was changed, and anything different was saved since by another window.
+ * nothing was changed, and anything different was saved since by another window. That window may also have given a new
+ * kind of data its place, so only the kinds in the copy count.
  */
 async function putBack({ database, rollback }: Parts): Promise<SavedDocument> {
   const copy = await rollback.get('copy', 'latest');
   const transaction = database.transaction('data', 'readwrite');
   const current = await transaction.store.get('current');
   let document = current;
-  if (copy && !isSame(current?.formats, copy.document.formats)) {
+  if (copy && Object.entries(copy.document.formats).some(([name, format]) => current?.formats?.[name] !== format)) {
     // A higher number than either, so a window still holding the changed data can't save over this.
     document = { ...copy.document, revision: Math.max(current?.revision ?? 0, copy.document.revision) + 1 };
     await transaction.store.put(document, 'current');

@@ -49,7 +49,7 @@ describe('items', () => {
     expect(changeItem(start, 'none', { title: 'x' }, 1)).toBe(start);
   });
 
-  it.each([['42.5', 42.5], ['1,234.56', 1234.56], ['', 0], ['-3', -3], ['7.', 7], ['.5', 0.5], ['abc', null], ['1,23', null], ['1.234', null], ['-', null], ['.', null]])('reads %j as %j', (typed, amount) => {
+  it.each([['42.5', 42.5], ['1,234.56', 1234.56], ['', 0], ['-3', -3], ['7.', 7], ['.5', 0.5], ['abc', null], ['1,23', null], ['1.234', null], ['-', null], ['.', null], ['9'.repeat(400), null]])('reads %j as %j', (typed, amount) => {
     expect(readAmount(typed)).toBe(amount);
     if (amount !== null) expect(readAmount(formatAmount(amount))).toBe(amount);
   });

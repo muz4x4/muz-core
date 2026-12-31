@@ -21,6 +21,9 @@ const open = (kinds: RecordKinds, appVersion = '1.1.0', isTryingAgain = false) =
 const current = () => database.get('data', 'current');
 const marker = () => rollback.get('state', 'marker');
 
+/** A kind of data that an earlier release brought in. */
+const lists = { one: 'List', many: 'Lists', problem: () => null, changes: [], samples: [] };
+
 /** Lets everything through except what a test wants to go wrong. */
 function breaking<T extends object>(target: T, method: string, replacement: (real: (...args: never[]) => unknown, ...args: never[]) => unknown): T {
   return new Proxy(target, {
@@ -58,6 +61,18 @@ describe('a format change that works', () => {
     } };
     expect(await open(notes(slow))).toMatchObject({ stage: 'ready', document: { records: { notes: { n9: { title: 'New here' } } }, revision: 7 } });
   });
+});
+
+it('starts over from what an older window saved meanwhile, though it also gave a new kind of data its place', async () => {
+  let hasSaved = false;
+  const slow = { what: 'Slow', change: async (record: Record<string, unknown>) => {
+    if (!hasSaved) {
+      hasSaved = true;
+      await database.put('data', { ...old, formats: { ...old.formats, lists: 1 }, records: { notes: { n9: { title: 'New here' } }, lists: {} }, revision: 6 }, 'current');
+    }
+    return record;
+  } };
+  expect(await open({ ...notes(slow), lists })).toMatchObject({ stage: 'ready', document: { records: { notes: { n9: { title: 'New here' } } } } });
 });
 
 describe('a format change that fails', () => {
@@ -146,6 +161,21 @@ describe('a change that was cut off', () => {
     await database.put('data', since, 'current');
     await open(notes(works));
     expect(await current()).toEqual(since);
+  });
+
+  it('keeps what an older window saved since, though it also gave a new kind of data its place', async () => {
+    const since = { ...old, formats: { ...old.formats, lists: 1 }, records: { notes: { n9: { title: 'New here' } }, lists: {} }, revision: 6 };
+    await database.put('data', since, 'current');
+    await open({ ...notes(works), lists });
+    expect(await current()).toEqual(since);
+  });
+
+  it('still opens, to look and back up, when there is no room to note the reason', async () => {
+    const real = rollback;
+    rollback = breaking(real, 'transaction', () => { throw new DOMException('Full', 'QuotaExceededError'); });
+    expect(await open(notes(works))).toMatchObject({ stage: 'view-only', document: old, failure: { reason: 'The app was closed before the update had finished.' } });
+    rollback = real;
+    expect(await open(notes(works), '1.1.1')).toMatchObject({ stage: 'ready' });
   });
 
   it('goes straight to a newer version’s change', async () => {

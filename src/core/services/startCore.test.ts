@@ -5,6 +5,7 @@ import type { Records } from '../domain';
 import { openDatabase } from '../storage';
 import { fails, notes, savedNotes, TEST_CONFIG, works } from '../testing';
 import { startCore, type CoreParts } from './startCore';
+import { createUpdates } from './updates';
 
 vi.mock('../backup/shareFile', () => ({ shareOrDownload: vi.fn(async () => 'handed-over') }));
 
@@ -16,7 +17,7 @@ beforeEach(() => {
 });
 
 const start = (parts: Partial<CoreParts> = {}) =>
-  startCore({ config: { ...TEST_CONFIG, repoName }, kinds: notes(), version: '1.0.0', demo: () => ({ notes: { d: { title: 'Made up' } } }), isUnsavedScreen: () => false, ...parts });
+  startCore({ config: { ...TEST_CONFIG, repoName }, kinds: notes(), version: '1.0.0', demo: () => ({ notes: { d: { title: 'Made up' } } }), isUnsavedScreen: () => false, updates: createUpdates(repoName, '1.0.0', () => false), ...parts });
 const write = (words: string) => (records: Records): Records => ({ ...records, notes: { ...records['notes'], [words]: { title: words } } });
 const PASSPHRASE = 'made up words for tests';
 
@@ -103,6 +104,45 @@ describe('backups', () => {
     expect((await core.backups.open(text))?.data.records['notes']).toEqual({ Plain: { title: 'Plain' } });
     await expect(core.backups.open(text.replace('"formats"', '"formots"'))).rejects.toThrow('damaged');
   });
+});
+
+describe('a file that can’t be trusted', () => {
+  it('is never handed over as a backup when Restore would refuse it', async () => {
+    const core = await start();
+    await core.backups.setPassphrase(PASSPHRASE);
+    const wrong = { ...core.real, get: () => ({ ...core.real.get(), data: { formats: { notes: 1 }, records: { notes: { n: { title: Infinity } } } } }) };
+    await expect(core.backups.prepare(wrong)).rejects.toThrow('One note has no title.');
+  });
+
+  it('holds damaged data as it was found, for a fixed version to open', async () => {
+    const damaged = { ...savedNotes(notes()), records: { notes: { n0: { title: 5 }, n1: { title: 'Fine' } } } };
+    await (await openDatabase(repoName)).put('data', damaged, 'current');
+    const core = await start();
+    expect(core.damagedDocument).toEqual(damaged);
+    await expect(core.backups.prepareDamaged(damaged)).rejects.toThrow('passphrase');
+    await core.backups.setPassphrase(PASSPHRASE);
+    const { fileName, text } = await core.backups.prepareDamaged(core.damagedDocument);
+    expect(fileName).toContain('DAMAGED');
+    await expect(core.backups.open(text)).rejects.toThrow('One note has no title.');
+    const { notes: kind } = notes();
+    if (kind) expect((await (await start({ kinds: { notes: { ...kind, problem: () => null } } })).backups.open(text))?.data.records).toEqual(damaged.records);
+  });
+});
+
+it('finishes a restore even if the passphrase can’t be kept', async () => {
+  const core = await start();
+  await core.real.edit(write('First'));
+  await core.backups.setPassphrase(PASSPHRASE);
+  const { text } = await core.backups.prepare(core.real);
+  const database = await openDatabase(repoName);
+  await database.clear('data');
+  await database.clear('settings');
+  const fresh = await start();
+  const opened = await fresh.backups.open(text, PASSPHRASE);
+  // A lock that can't be saved, as on a full device.
+  if (opened) expect(await fresh.backups.restore(fresh.real, { ...opened, lock: { key: (() => undefined) as never, salt: new Uint8Array(1), iterations: 1, madeAt: 1 } })).toBeNull();
+  expect(Object.keys(fresh.real.get().data.records['notes'] ?? {})).toEqual(['First']);
+  expect(fresh.backups.hasPassphrase.get()).toBe(false);
 });
 
 describe('an update that changes the format', () => {

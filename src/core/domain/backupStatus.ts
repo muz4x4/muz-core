@@ -34,11 +34,12 @@ export function recordChange(record: BackupRecord, now: Timestamp): BackupRecord
 
 /** `madeAt` is when the backup was prepared, and `held` how many changes were waiting then. The user may confirm it a while later. */
 export function recordBackup(record: BackupRecord, madeAt: Timestamp, held: number, now: Timestamp): BackupRecord {
-  const changedSince = record.lastChangeAt !== null && record.lastChangeAt > madeAt;
+  // The count as well as the time, because a device's clock can be put back.
+  const changedSince = record.unsavedChanges > held || (record.lastChangeAt !== null && record.lastChangeAt > madeAt);
   return {
     ...record,
     lastBackupAt: now,
-    firstUnsavedChangeAt: changedSince ? record.lastChangeAt : null,
+    firstUnsavedChangeAt: changedSince ? record.lastChangeAt ?? now : null,
     remindAfter: null,
     unsavedChanges: changedSince ? Math.max(1, record.unsavedChanges - held) : 0,
   };

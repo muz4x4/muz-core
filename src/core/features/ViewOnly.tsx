@@ -18,7 +18,7 @@ export function ViewOnly() {
   ));
 }
 
-function KindList({ kind, records }: { kind: RecordKind; records: Record<string, SavedRecord> }) {
+export function KindList({ kind, records }: { kind: RecordKind; records: Record<string, SavedRecord> }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const entries = Object.entries(records);
   if (entries.length === 0) return <p>There are none.</p>;
@@ -46,12 +46,15 @@ export function describe(record: SavedRecord): { title: string | null; details: 
   return { title: named ? String(named[1]) : null, details };
 }
 
+/** The last moment a date can hold. Damaged data may have anything. */
+const LATEST = 8.64e15;
+
 /** `savedAt` as `Saved at`. */
 const labelOf = (field: string) => (field.charAt(0).toUpperCase() + field.slice(1)).replace(/([a-z])([A-Z])/g, (_, before: string, after: string) => `${before} ${after.toLowerCase()}`);
 
 function show(field: string, value: unknown): string {
   if (isIsoDate(value)) return formatDate(value, 'long');
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value === 'number') return /At$/.test(field) ? formatMoment(value) : value.toLocaleString(undefined, { maximumFractionDigits: 8 });
+  if (typeof value === 'number') return /At$/.test(field) && Math.abs(value) <= LATEST ? formatMoment(value) : value.toLocaleString(undefined, { maximumFractionDigits: 8 });
   return typeof value === 'string' ? value : JSON.stringify(value);
 }

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { NEVER_CHANGED, type Records } from '../domain';
+import { checkRecords, NEVER_CHANGED, type Records } from '../domain';
 import { createRepository, forgetful, openDatabase, type Database, type Repository } from '../storage';
 import { notes, savedNotes } from '../testing';
 import { createDataStore } from './dataStore';
@@ -8,7 +8,7 @@ import { createDataStore } from './dataStore';
 const first = savedNotes(notes(), 1, 0);
 const state = { data: { formats: first.formats, records: first.records }, backup: NEVER_CHANGED };
 const title = (words: string) => (records: Records): Records => ({ ...records, notes: { n0: { title: words } } });
-const store = (repository: Repository = forgetful, isViewOnly = false) => createDataStore(repository, state, { isViewOnly, now: () => 1 });
+const store = (repository: Repository = forgetful, isViewOnly = false) => createDataStore(repository, state, { isViewOnly, now: () => 1, check: (data) => checkRecords(data, notes()) });
 const titleOf = (data: ReturnType<typeof store>) => data.get().data.records['notes']?.['n0']?.['title'];
 
 describe('undo and redo', () => {
@@ -47,7 +47,7 @@ it('counts changes that aren’t backed up, and a restored backup counts as back
   await data.edit((records) => records);
   expect(data.get().backup.unsavedChanges).toBe(1);
   await data.replaceAll(state.data, 77);
-  expect(data.get().backup).toEqual({ ...NEVER_CHANGED, lastBackupAt: 77 });
+  expect(data.get().backup).toEqual({ ...NEVER_CHANGED, lastBackupAt: 77, lastChangeAt: 77 });
   expect(data.steps.get().past).toEqual([]);
 });
 
@@ -57,6 +57,14 @@ it('never shows a change that wasn’t saved', async () => {
   expect(titleOf(data)).toBe('Note 0');
   expect(data.saveProblem.get()).toContain('wouldn’t save');
   expect(data.isSaving()).toBe(false);
+});
+
+it('refuses a change that would leave a record the app couldn’t open again', async () => {
+  const data = store();
+  expect(await data.edit((records) => ({ ...records, notes: { n0: { title: 5 } } }))).toContain('One note has no title.');
+  expect(await data.replaceAll({ ...state.data, records: { notes: { n0: {} } } }, 1)).toContain('One note has no title.');
+  expect(titleOf(data)).toBe('Note 0');
+  expect(data.saveProblem.get()).toContain('One note has no title.');
 });
 
 it('changes nothing while view-only, except that a backup was made', async () => {

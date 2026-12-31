@@ -57,5 +57,7 @@ export function readAmount(typed: string): number | null {
   const tidy = typed.trim().replace('−', '-');
   if (tidy === '') return 0;
   if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)?(?:\.\d{0,2})?$/.test(tidy) || !/\d/.test(tidy)) return null;
-  return Number(tidy.replaceAll(',', ''));
+  const amount = Number(tidy.replaceAll(',', ''));
+  // A few hundred digits are more than a number can hold.
+  return Number.isFinite(amount) ? amount : null;
 }

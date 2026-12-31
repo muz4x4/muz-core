@@ -1,7 +1,7 @@
 import {
-  backupFileName, BackupError, createLock, deriveLock, isSameLock, readBackup, readEnvelope, sealBackup, shareOrDownload, suggestPassphrase, tidyPassphrase, unseal, type BackupContents, type ShareOutcome,
+  backupFileName, BackupError, createLock, deriveLock, isSameLock, readBackup, readEnvelope, seal, sealBackup, shareOrDownload, suggestPassphrase, tidyPassphrase, unseal, type BackupContents, type ShareOutcome,
 } from '../backup';
-import type { CoreConfig, RecordKinds } from '../domain';
+import { checkRecords, needsChange, readSavedData, type CoreConfig, type RecordKinds } from '../domain';
 import type { BackupLock, SettingsStore, UnfinishedBackup } from '../storage';
 import type { DataStore } from './dataStore';
 import { createStore, type Store } from './store';
@@ -19,6 +19,8 @@ export interface Backups {
   setPassphrase(passphrase: string): Promise<void>;
   /** Makes the whole file ahead of time, because an iPhone opens the share sheet only straight after a tap. */
   prepare(data: DataStore): Promise<PreparedBackup>;
+  /** Everything in data that the app can't use, as it was found. Restore refuses it, but a fixed version may open it. */
+  prepareDamaged(document: unknown): Promise<{ fileName: string; text: string }>;
   /** A file handed over but not yet confirmed. It is remembered if the app closes. */
   unfinished: Store<UnfinishedBackup | null>;
   /** True if the app was closed with a backup unfinished. */
@@ -52,17 +54,36 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
     await settings.remove('unfinishedBackup');
   }
 
+  function lockToUse(): BackupLock | null {
+    if (config.encrypt && !lock) throw new Error('Choose a backup passphrase first.');
+    return config.encrypt ? lock : null;
+  }
+
+  /** Reads a new file as Restore would, because one that can't be opened is worse than none. */
+  async function checkFile(text: string, used: BackupLock | null): Promise<void> {
+    const envelope = readEnvelope(app, text);
+    const saved = readSavedData(envelope.isLocked && used ? await unseal(envelope, used) : !envelope.isLocked && envelope.contents, kinds);
+    // While an update has failed the data is in its old format, which only a fixed version can check.
+    if (!needsChange(saved, kinds)) checkRecords(saved, kinds);
+  }
+
   return {
     isEncrypted: config.encrypt,
     hasPassphrase,
     suggestPassphrase,
     setPassphrase: async (passphrase) => keepLock(await createLock(tidyPassphrase(passphrase))),
     async prepare(store) {
-      if (config.encrypt && !lock) throw new Error('Choose a backup passphrase first.');
+      const used = lockToUse();
       const { data, backup } = store.get();
       const madeAt = Date.now();
-      const text = await sealBackup(app, { data, createdAt: madeAt, appVersion }, config.encrypt ? lock : null);
+      const text = await sealBackup(app, { data, createdAt: madeAt, appVersion }, used);
+      await checkFile(text, used);
       return { fileName: backupFileName(app, madeAt), text, madeAt, held: backup.unsavedChanges };
+    },
+    async prepareDamaged(document) {
+      const madeAt = Date.now();
+      const contents = { ...(typeof document === 'object' ? document : { document }), createdAt: madeAt, appVersion };
+      return { fileName: backupFileName(`${app}-DAMAGED`, madeAt), text: await seal(app, contents, lockToUse()) };
     },
     unfinished,
     wasInterrupted,
@@ -93,7 +114,8 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
     },
     async restore(store, opened) {
       const problem = await store.replaceAll(opened.data, opened.createdAt);
-      if (problem === null && !lock && opened.lock) await keepLock(opened.lock);
+      // The data is back by now. Without this the user is only asked to choose a passphrase again.
+      if (problem === null && !lock && opened.lock) await keepLock(opened.lock).catch(() => undefined);
       return problem;
     },
   };

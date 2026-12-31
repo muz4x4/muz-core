@@ -1,4 +1,4 @@
-import type { RecordKind, RecordKinds, SavedData, SavedRecord } from './types';
+import type { RecordKind, RecordKinds, Records, SavedData, SavedRecord } from './types';
 
 /** Data that can't be used. The message is for the user. */
 export class UnreadableDataError extends Error {
@@ -82,6 +82,15 @@ export function checkRecords({ records }: SavedData, kinds: RecordKinds): void {
       if (problem) throw new UnreadableDataError(`One ${kind.one.toLowerCase()} ${problem}.`);
     }
   }
+}
+
+/** Whatever can still be made out in damaged data, for the user to look at. */
+export function readableRecords(document: unknown, kinds: RecordKinds): Records {
+  const records = isRecord(document) && isRecord(document['records']) ? document['records'] : {};
+  return Object.fromEntries(Object.keys(kinds).map((name) => {
+    const saved = Object.hasOwn(records, name) ? records[name] : undefined;
+    return [name, isRecord(saved) ? Object.fromEntries(Object.entries(saved).filter((entry): entry is [string, SavedRecord] => isRecord(entry[1]))) : {}];
+  }));
 }
 
 function checkNoneMissing(before: SavedData, after: SavedData, kinds: RecordKinds): void {

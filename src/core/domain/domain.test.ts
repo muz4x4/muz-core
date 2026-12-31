@@ -38,6 +38,8 @@ describe('the backup light', () => {
   it('stays yellow for what changed after the backup was made', () => {
     expect(recordBackup(changed, 3_000, 2, 4_000)).toMatchObject({ firstUnsavedChangeAt: null, unsavedChanges: 0 });
     expect(recordBackup(changed, 1_500, 1, 4_000)).toMatchObject({ firstUnsavedChangeAt: 2_000, unsavedChanges: 1 });
+    // The clock went back after the backup was made, so later changes look older than it.
+    expect(recordBackup(changed, 9_000, 1, 9_500)).toMatchObject({ firstUnsavedChangeAt: 2_000, unsavedChanges: 1 });
   });
   it('reminds once a day', () => {
     const later = 1_000 + OVERDUE_AFTER;

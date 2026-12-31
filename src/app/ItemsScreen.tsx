@@ -83,12 +83,17 @@ function listOf(titles: string[]): string {
   return new Intl.ListFormat('en-AU').format(shown);
 }
 
+/** Safari leaves the user in a box when they tap a button, and the box would go on showing what they had typed. */
+function leaveBox(): void {
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+}
+
 export function UndoButtons({ store }: { store: DataStore }) {
   const { past, undone } = useStore(store.steps);
   return (
     <>
-      <IconButton isFilled icon="undo" label="Undo" disabled={past.length === 0} onClick={() => void store.undo()} />
-      <IconButton isFilled icon="redo" label="Redo" disabled={undone.length === 0} onClick={() => void store.redo()} />
+      <IconButton isFilled icon="undo" label="Undo" disabled={past.length === 0} onClick={() => { leaveBox(); void store.undo(); }} />
+      <IconButton isFilled icon="redo" label="Redo" disabled={undone.length === 0} onClick={() => { leaveBox(); void store.redo(); }} />
     </>
   );
 }
