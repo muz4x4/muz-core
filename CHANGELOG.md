@@ -2,6 +2,9 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.3.2
+- The message after a failed update says that the data is safe and that nothing needs doing.
+
 ## 0.3.1
 - Undo holds up an update only until five minutes after the last touch. Before, nearly every edit left it waiting for a tap.
 

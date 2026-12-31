@@ -51,7 +51,7 @@ test('every kind of test version, then a normal release, with the same data all 
     await goHome(page);
 
     await update(VERSIONS.fails);
-    await expect(page.getByRole('alert')).toContainText('Your data is back as it was.This test version is meant to fail, and it did.');
+    await expect(page.getByRole('alert')).toContainText('Why: This test version is meant to fail, and it did.');
     await expectAllItems(page);
     await expect(page.getByRole('button', { name: 'Add item' })).toBeHidden();
     await page.getByRole('button', { name: 'Try again' }).click();

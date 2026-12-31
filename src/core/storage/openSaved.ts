@@ -22,7 +22,7 @@ interface Parts {
   now?(): Timestamp;
 }
 
-const CUT_OFF = 'The app was closed before the update had finished.';
+const CUT_OFF = 'The app was closed before the update had finished. Tap Try again to finish it.';
 const NO_ROOM = 'There isn’t enough free space on this device for a safety copy of your data.';
 const MOST_TRIES = 3;
 

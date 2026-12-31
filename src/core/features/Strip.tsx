@@ -18,7 +18,7 @@ export function Strip() {
 }
 
 function Messages() {
-  const { failure, tryAgain, updates } = useCore();
+  const { failure, tryAgain, updates, kinds } = useCore();
   const { screen } = useRoute();
   const update = useStore(updates.state);
   const [isAsking, setIsAsking] = useState(false);
@@ -37,9 +37,13 @@ function Messages() {
     );
   }
   if (failure) {
+    const shown = Object.values(kinds).filter((kind) => !kind.isHidden);
+    /** Such as `items`. */
+    const what = shown.length === 1 && shown[0] ? shown[0].many.toLowerCase() : 'data';
     return (
-      <Bar tone="problem" title="The update didn’t work. Your data is back as it was." buttons={<><Button look="dark" onClick={tryAgain}>Try again</Button>{screen !== 'backup' && <Button look="dark" onClick={() => go('backup')}>Back up</Button>}</>}>
-        {failure.reason} You can look and back up, but not edit, until a fixed version arrives.
+      <Bar tone="problem" title="The update didn’t work" buttons={<><Button look="dark" onClick={tryAgain}>Try again</Button>{screen !== 'backup' && <Button look="dark" onClick={() => go('backup')}>Back up</Button>}</>}>
+        Your data is safe, and is back as it was. You don’t need to do anything. You can look at your {what} and back up, and editing will return when a fixed version arrives.
+        <span style={{ display: 'block', marginTop: 6 }}>Why: {failure.reason}</span>
       </Bar>
     );
   }

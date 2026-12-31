@@ -250,7 +250,7 @@ it('shows old data in a plain list when an update failed, with backup but no edi
   const items = records['items'];
   if (!items) throw new Error('No items');
   await show(await start({ items: { ...items, changes: [fails] } }, '1.1.0'));
-  expect(screen.getByRole('alert').textContent).toMatch(/Your data is back as it was\.One note had a date/);
+  expect(screen.getByRole('alert').textContent).toMatch(/^The update didn’t workYour data is safe, and is back as it was\. You don’t need to do anything\. You can look at your items and back up, and editing will return when a fixed version arrives\.Why: One note had a date/);
   expect(screen.getByText('View only')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Add item' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: /^Bike service/ }));

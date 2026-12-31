@@ -144,7 +144,7 @@ describe('a change that was cut off', () => {
 
   it('puts the copy back first, says so, and waits to be asked', async () => {
     await database.put('data', { ...old, formats: { notes: 2 }, records: { notes: {} }, revision: 6 }, 'current');
-    expect(await open(notes(works))).toMatchObject({ stage: 'view-only', failure: { reason: 'The app was closed before the update had finished.' } });
+    expect(await open(notes(works))).toMatchObject({ stage: 'view-only', failure: { reason: 'The app was closed before the update had finished. Tap Try again to finish it.' } });
     expect(await current()).toEqual({ ...old, revision: 7 });
     expect(await marker()).toBeUndefined();
     expect(await open(notes(works), '1.1.0', true)).toMatchObject({ stage: 'ready' });
@@ -173,7 +173,7 @@ describe('a change that was cut off', () => {
   it('still opens, to look and back up, when there is no room to note the reason', async () => {
     const real = rollback;
     rollback = breaking(real, 'transaction', () => { throw new DOMException('Full', 'QuotaExceededError'); });
-    expect(await open(notes(works))).toMatchObject({ stage: 'view-only', document: old, failure: { reason: 'The app was closed before the update had finished.' } });
+    expect(await open(notes(works))).toMatchObject({ stage: 'view-only', document: old, failure: { reason: 'The app was closed before the update had finished. Tap Try again to finish it.' } });
     rollback = real;
     expect(await open(notes(works), '1.1.1')).toMatchObject({ stage: 'ready' });
   });
