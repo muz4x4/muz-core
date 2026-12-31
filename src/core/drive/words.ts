@@ -18,6 +18,5 @@ export const DRIVE_WORDS: Record<DriveProblem, string> = {
   busy: 'Google Drive is busy. Try again in a few minutes.',
   refused: 'Google Drive refused. If it keeps happening, disconnect and connect again.',
   damaged: 'The backup didn’t reach Google Drive whole, so it isn’t counted. Try again.',
-  'too-big': 'Your backup is too big for this version to send to Google Drive. Back up to a file instead.',
   'not-ours': 'That file doesn’t belong to this app, so it was left alone.',
 };

@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
-import { AskToSave, Button, Dialog, Field, formatMoment, goBack, goInstead, localDate, Message, Note, Page, ScreenHeader, Switch, useData, useStore, useWorkspace } from '../core';
+import { AskToSave, AttachedFileBox, Button, Dialog, Field, formatMoment, goBack, goInstead, localDate, Message, Note, Page, ScreenHeader, Switch, useData, useStore, useWorkspace } from '../core';
 import styles from './items.module.css';
-import { amountProblem, dateProblem, deleteItems, formatAmount, formOf, readAmount, readForm, saveItem, titleOf, type Item, type ItemForm } from './items';
+import { amountProblem, dateProblem, deleteItems, fileOf, formatAmount, formOf, readAmount, readForm, saveItem, titleOf, type Item, type ItemForm } from './items';
 
-const NEW: Omit<ItemForm, 'date'> = { title: '', amount: formatAmount(0), isDone: false };
+const NEW: Omit<ItemForm, 'date'> = { title: '', amount: formatAmount(0), isDone: false, file: '' };
 
 /** What is typed is a draft until it is saved. `item` is null for a new one. `isAlone` is on a phone, where it covers the list. */
 export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | null; isAlone: boolean }) {
@@ -75,6 +75,7 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | nul
         />
         <Field label="Date" type="date" data-saves value={form.date} problem={dateProblem(form)} onChange={(event) => change({ date: event.target.value })} />
         <Switch label="Done" isOn={form.isDone} onChange={(isDone) => change({ isDone })} />
+        <AttachedFileBox file={fileOf(form)} onChange={(file) => change({ file: file ? JSON.stringify(file) : '' })} />
         <Note>{draft ? 'Not saved yet.' : item ? `Saved ${formatMoment(item.savedAt)}.` : 'Fill it in, then tap Save.'}</Note>
         {item && <Button look="warn" onClick={() => setIsAsking(true)}>Delete item</Button>}
       </Page>

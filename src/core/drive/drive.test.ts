@@ -387,12 +387,18 @@ describe('backing up', () => {
     expect(backupsThere()).toHaveLength(1);
   });
 
-  it('says when a backup is too big for Google to take in one go', async () => {
+  it('sends one that is too big for a single request in parts, and carries on after a cut', async () => {
     const core = await connected();
-    await core.real.edit(write('x'.repeat(4 * 1024 * 1024)));
+    // Random, so that it doesn't shrink.
+    const words = Array.from({ length: 130 }, () => Buffer.from(crypto.getRandomValues(new Uint8Array(48_000))).toString('base64')).join('');
+    await core.real.edit(write(words));
+    google.cutParts = 2;
     await wait(core.drive);
-    expect(core.drive.state.get()).toMatchObject({ isBackedUp: false, problem: expect.stringContaining('too big') });
-    // Locking that much takes seconds on a busy machine.
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, problem: null });
+    expect(google.biggest).toBeLessThanOrEqual(4 * 1024 * 1024);
+    const { backups: [copy] } = await core.drive.list();
+    const opened = copy && (await core.backups.open(await core.drive.read(copy)));
+    expect(Object.keys(opened?.data.records['notes'] ?? {})).toContain(words);
   }, 20_000);
 
   it.each([
@@ -740,10 +746,10 @@ describe('restoring', () => {
     google.answer = (address, ...rest) => {
       const found = answer(address, ...rest);
       if (!found || !address.includes('q=')) return found;
-      return { ...found, body: JSON.stringify({ files: [...JSON.parse(found.body).files, { ...theirs, size: '6' }] }) };
+      return { ...found, body: JSON.stringify({ files: [...JSON.parse(String(found.body)).files, { ...theirs, size: '6' }] }) };
     };
     expect((await core.drive.list()).backups).toHaveLength(1);
-    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true, counts: null, isSameAsHere: false, restoredAt: null, size: 0, keptUntil: null, keptAs: null })).rejects.toThrow('no longer');
+    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true, counts: null, isSameAsHere: false, restoredAt: null, size: 0, keptUntil: null, keptAs: null, files: 0, waiting: 0 })).rejects.toThrow('no longer');
     for (let made = 0; made < 9; made += 1) {
       await core.real.edit(write(`Note ${made}`));
       await core.drive.backUpNow();
@@ -794,7 +800,7 @@ describe('rollback copies', () => {
     const updated = await start({ kinds: notes(works), version: '1.1.0' });
     await updated.real.edit(write('Newer'));
     const sending = google.fetch;
-    vi.stubGlobal('fetch', (address: string, options: RequestInit) => (String(options?.body).includes('ROLLBACK') ? Promise.resolve(new Response('no', { status: 403 })) : sending(address, options)));
+    vi.stubGlobal('fetch', (address: string, options: RequestInit) => (new TextDecoder().decode(options?.body as Uint8Array | undefined).includes('ROLLBACK') ? Promise.resolve(new Response('no', { status: 403 })) : sending(address, options)));
     await wait(updated.drive);
     expect(updated.drive.state.get()).toMatchObject({ isBackedUp: true, problem: expect.stringContaining('refused') });
     expect(rollbacksThere()).toHaveLength(0);

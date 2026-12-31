@@ -72,6 +72,8 @@ export interface DriveRecord {
   /** The room in Google Drive, and when that was. */
   space?: { own: number; left: number | null; limit: number | null; at: Timestamp };
   spaceRemindAfter?: Timestamp;
+  /** How many attached files the newest backup is still waiting for. The data itself is in it. */
+  waiting?: number;
 }
 
 interface Settings {

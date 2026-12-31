@@ -1,3 +1,4 @@
+export * from './AttachedFileBox';
 export * from './BareScreen';
 export { DriveProblem } from './DrivePanel';
 export * from './Frame';

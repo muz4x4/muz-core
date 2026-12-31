@@ -2,6 +2,22 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.5.0
+- **Items can have a file attached,** such as a PDF or a photo. Tap **Attach a file** in an item.
+- **Big backups to Google Drive.** Each attached file is sent once, and later backups send only what's new. A big file goes in parts, and carries on from the same place after the app is left, closed or loses its connection.
+- **The app can be used while files are sent.** It says which file it's on, such as "Sending receipt.pdf, 12 of 40". A change you make goes to Drive first, and the files carry on after it.
+- **The backup light stays yellow until every file is there.** Until then Restore says how many a backup is still missing.
+- **Restore downloads the files before it replaces anything.** If it's cut off, trying again fetches only the rest. If some can't be had, it names them first.
+- **Backups are compressed,** in Google Drive and in files. Older backups still open. A version before 0.5.0 can't open a new one, and says to update.
+- A backup over 5 MB now goes to Google Drive.
+- **Test version** has a row that adds 80 MB of made-up files, to try all this on a real device.
+- The items' data format changes, so the first start makes a rollback copy.
+
+- For apps:
+  - `files` in `config.ts` is `'locked'`, `'open'` or left out. `open` keeps attached files as ordinary PDFs and photos in Google Drive. It can be changed later.
+  - A record keeps what `core.files.add` gives back, and `AttachedFileBox` is a ready-made box for it. The core finds the files in records by itself.
+  - A backup file holds up to 100 MB of attached files, so an app with more needs `drive`.
+
 ## 0.4.2
 - **The last backup of each month stays in Google Drive for a year,** on top of the 7 recent ones. Before, a mistake found a month later could be past recovering.
 - **A backup from just before a restore stays for a week,** also on top of the 7, so restoring no longer costs earlier days their places.

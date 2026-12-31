@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Drive } from '../services';
-import { Button, Card, Dialog, formatMoment, formatSize, Message, Note, Row } from '../ui';
+import { Button, Card, Dialog, formatMoment, formatSize, Message, Note, plural, Row } from '../ui';
 import { useCore, useStore } from './hooks';
 import { whenFree } from './router';
 
@@ -13,7 +13,7 @@ export function DriveProgress({ drive }: { drive: Drive }) {
       <div aria-busy="true" role="status" style={{ display: 'grid', gap: 8 }}>
         <strong>{step.text}…</strong>
         <progress aria-label={step.text} value={step.fraction} max={1} style={{ width: '100%', accentColor: 'var(--up)' }} />
-        <Note>Don’t leave the app.</Note>
+        <Note>{step.mayLeave ? 'You can go on using the app. If you leave it, this carries on when you come back.' : 'Don’t leave the app.'}</Note>
       </div>
     </Card>
   );
@@ -44,7 +44,7 @@ export function DriveSignIn({ drive, label = 'Sign in to Google' }: { drive: Dri
 /** Google Drive on the Backup screen: connecting it, how it is going, and a backup now. */
 export function DrivePanel({ drive }: { drive: Drive }) {
   const { backups, config } = useCore();
-  const { isOn, email, step, problem, needsUser, isBackedUp, lastBackupAt, space, isNearlyFull } = useStore(drive.state);
+  const { isOn, email, step, problem, needsUser, isBackedUp, lastBackupAt, space, isNearlyFull, waiting } = useStore(drive.state);
   const hasPassphrase = useStore(backups.hasPassphrase);
   const canLock = hasPassphrase || !backups.isEncrypted;
   const [isStarting, setIsStarting] = useState(false);
@@ -76,6 +76,9 @@ export function DrivePanel({ drive }: { drive: Drive }) {
         <p style={{ marginTop: 8, color: 'var(--muted)', overflowWrap: 'anywhere' }}>
           {email ? `Connected as ${email}. ` : ''}{lastBackupAt === null ? 'No backup there from this device yet.' : `Last backup from this device: ${formatMoment(lastBackupAt)}.`} {isBackedUp ? 'Everything here is in it.' : needsUser ? '' : 'It backs up by itself.'}
         </p>
+        {waiting > 0 && !step && (
+          <p style={{ marginTop: 8, color: 'var(--muted)' }}>{plural(waiting, 'attached file')} still to go there. The rest of your data is there already.</p>
+        )}
         {space && (
           <p style={{ marginTop: 8, color: 'var(--muted)' }}>
             {config.appName} takes up {formatSize(space.own)} there. {space.left === null || space.limit === null ? 'Your Google Drive has no limit of its own.' : `Your Google Drive has ${formatSize(space.left)} free of ${formatSize(space.limit)}.`}

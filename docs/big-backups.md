@@ -1,0 +1,79 @@
+# Big backups: the design
+
+Written before building (1 January 2027), and brought up to date with 0.5.0 as built. Muz asked for it because new apps start from this core and may hold a lot: "Also backups that big should run in the background or done in steps." Then: compression for backups in Google Drive and in files, progress that names the item it is on, and a choice for the developer to leave attached files unlocked, "because I may want to just access PDF directly from google".
+
+## 1. The parts
+
+1. **An attached file is kept apart from the records.** A record holds only `{ file, name, type, size }`. `file` is the SHA-256 of its contents, so a file never changes: another version is another file. The same file attached twice is kept once.
+2. **On the device** files are in a database of their own, `<repoName>-files`, in pieces of 4 MB. Nothing ever holds a whole big file in memory. Pieces are plain bytes, not `Blob`s, because Safari's engine can't store those everywhere.
+3. **In Drive** each file is sent once. A backup is the records, plus a list of where each file is in Drive and the key that opens it. So the next backup sends only what is new.
+4. **Each device keeps its own files in Drive.** Sharing one copy between devices would save room, but then one device could clear out what another's backup still needs. Two devices with the same library take twice the room.
+
+## 2. Locked or open
+
+`files` in `config.ts`, for each app: `'locked'`, `'open'`, or left out for an app with no attached files.
+
+| | `locked` | `open` |
+| --- | --- | --- |
+| In Drive | Opens only in the app | An ordinary PDF or photo, with its own name, that opens in Google Drive |
+| Compressed | If that saves a tenth or more | Never |
+| Needs | `encrypt` on | Nothing |
+
+1. The records follow `encrypt`, whatever `files` says. In a backup file on the device, so do the attached files.
+2. **Every locked file has a random key of its own,** kept in the locked backup. So a new passphrase doesn't mean sending every file again, and an old passphrase never opens a newer file.
+3. **Changing the setting later:** the files go up again in the new form. The old ones stay until no backup uses them, so older backups still restore. The catch: after `open` becomes `locked`, open copies can stay in Drive for up to a year, because one backup a month is kept that long.
+4. **Someone can edit, rename or bin an open file in Drive.** The app goes by Google's ID, so a new name does no harm. Google gives a checksum of what is there now. If it isn't what was sent, the app sends a good copy again and leaves the edited one alone, because that is somebody's work. Restore checks every file against its SHA-256, and never brings back an altered one as if it were the original.
+
+## 3. Sending
+
+1. **The records go first.** On a phone that is open for a few minutes a day, a large library could take days. If the records waited for it, a change to them would be in no Drive backup all that time. So a backup goes up at once and says how many files are still to come. The light stays yellow. When the last file is there, a full backup takes its place. Only when little is waiting do the files go first, to save making two.
+2. **In steps.** A file over 4 MB goes up by Google's resumable upload, in pieces of 4 MB. The place is kept on the device. After an app switch, a closed app or a lost connection, Google is asked how much arrived, and it carries on from there. Google keeps an unfinished one for a week. After that the file starts again, and the ones already there don't.
+3. **While it sends** the app can be used. An edit, an update or a tap on Restore cuts in at once, and sending carries on afterwards. The backup that finishes it is made from the data as it is then, so an edit part way through is never missed or mixed in.
+4. **Several at a time.** Files up to 2 MB go five at a time, because most of the time each takes is spent waiting for Google.
+5. **Not in the background.** Safari has no way to go on sending once the app is left, so it pauses, and carries on when the app is open again.
+6. **Counted only when whole.** What arrived must have the checksum of what was sent, as before.
+7. **Progress** names the file: "Sending receipt.pdf, 12 of 40".
+
+## 4. Clearing out
+
+This is where data could be lost, so the rule is narrow. A device puts a file in the Drive bin only if **all** of these are true:
+1. It sent the file itself, and it is just as it was sent.
+2. The app knows what every one of its own backups and rollback copies in Drive uses. If it doesn't know, it reads that backup. If it can't, nothing is cleared.
+3. None of them uses the file, and neither does the data on the device.
+
+It goes to the bin, never straight away for good, so there are 30 days to get it back.
+
+On the device, a file that nothing uses goes after 7 days, looked at only when the app opens. The rollback copy, a draft and data that couldn't be read all count as using it.
+
+## 5. Restoring
+
+1. The list and the details come first, as now: how many files, how big, how many must be downloaded, and by name any that Drive no longer has.
+2. The files are fetched piece by piece, each checked, and put beside what is there. **Nothing is replaced until every file that can be had is on the device.** If it is cut off, the next try fetches only the rest.
+3. Then the records are replaced in one step, as now.
+
+## 6. Compression
+
+1. The records are compressed, then locked: locked data doesn't shrink. This is for Drive and files alike.
+2. Backups from older versions still open. An older version refuses a compressed one, and says to update.
+3. A browser that can't compress (Safari before 16.4) writes them as before.
+
+## 7. A backup to a file
+
+It holds everything, attached files too: the records on the first line, then the files' pieces. The share sheet needs the whole file at once, so it stops at 100 MB of attached files, and says that Google Drive holds more. That limit is a cautious guess. An iPhone's real limit has to be tried. So an app with many big files should have `drive` on.
+
+## 8. Not in this version
+
+1. Copying files between two devices' folders inside Google, so a new phone needn't send again what it has just downloaded.
+2. Syncing attached files. That comes with syncing. `neededBy` in `fileSender.ts` takes a list of whoever uses files, so that syncing can add the other devices.
+3. **Records alone that come to more than 4 MB once compressed** go in parts too, but start again if the app closes part way. An app with that much text would be better off with files.
+
+## 9. How fast
+
+Measured on 1 January 2027 with 32 made-up files that come to 80 MB, which can't be compressed. The pretend Google was on the same machine, so this is the app's own work and not a connection. Real speed depends mostly on the upload speed: 80 MB at 20 megabits a second takes at least 32 seconds.
+
+| | Safari's engine | Chromium |
+| --- | --- | --- |
+| First backup | 12 s | 16 s |
+| A later one, with one item changed | 0.4 s | 0.9 s |
+| Restore on a new device | 4.6 s | 3.6 s |
+| Longest the screen was held up during the first backup | 0.08 s | 0.14 s |

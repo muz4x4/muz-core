@@ -1,3 +1,4 @@
+export * from './attachedFiles';
 export * from './backups';
 export * from './dataStore';
 export * from './drafts';

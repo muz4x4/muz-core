@@ -14,7 +14,7 @@ test.beforeEach(({ page }) => {
 });
 test.afterEach(({ page }) => expect(problems.get(page)).toEqual([]));
 
-const HEADERS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
+const HEADERS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Access-Control-Expose-Headers': 'Location, Range' };
 /** `answers` is what the sign-in page says each time, in order. The last one stays. */
 async function pretend(page: Page, google: PretendGoogle, answers: Record<string, string>[] = [{ access_token: 'good-pass', expires_in: '3600' }]) {
   const visits: URLSearchParams[] = [];
@@ -29,8 +29,8 @@ async function pretend(page: Page, google: PretendGoogle, answers: Record<string
   await page.route('https://www.googleapis.com/**', (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: HEADERS });
-    const found = google.answer(request.url(), request.method(), request.headers()['authorization']?.replace('Bearer ', ''), request.postData() ?? '');
-    return found ? route.fulfill({ ...found, headers: HEADERS }) : route.abort();
+    const found = google.answer(request.url(), request.method(), request.headers()['authorization']?.replace('Bearer ', ''), request.postDataBuffer() ?? '', request.headers());
+    return found ? route.fulfill({ ...found, headers: { ...HEADERS, ...found.headers } }) : route.abort();
   });
   return visits;
 }

@@ -11,8 +11,8 @@ export const records: RecordKinds = {
     many: 'Items',
     nameOf: (record) => titleOf(record as unknown as Item),
     problem: itemProblem,
-    changes: [],
-    samples: [],
-    joining: { title: 'later', amount: 'ask', date: 'later', isDone: 'later', savedAt: 'later' },
+    changes: [{ what: 'Give every item a place for an attached file', change: (item) => ({ ...item, file: null }) }],
+    samples: [{ title: 'Made-up kettle', amount: 59.95, date: '2026-12-28', isDone: false, savedAt: 1_798_000_000_000 }],
+    joining: { title: 'later', amount: 'ask', date: 'later', isDone: 'later', file: 'later', savedAt: 'later' },
   },
 };

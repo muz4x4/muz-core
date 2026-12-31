@@ -8,7 +8,7 @@ The parts every Muz app shares, and a tiny list app that shows and tests them. M
 1. **A test app for good, even after 1.0.** Every copy gets the test versions, so it never holds real data, and it always says so.
 2. **Merging.** A change merges by itself once `test` passes, until an app with real data takes the core. From then on, every change to `src/core/` needs Muz's yes.
 3. **Always ask first** about cost, a new account or permission, weaker privacy, deleting something, or anything that can't be undone.
-4. **Stage two is being built, Google Drive first** (Muz, 31 December 2026). Drive backups are built, and syncing isn't. The trial of stage one on a real iPhone and iPad is done ([spec, section 13](docs/spec.md)).
+4. **Stage two is being built, Google Drive first** (Muz, 31 December 2026). Drive backups are built, also with attached files ([design](docs/big-backups.md)), and syncing isn't. The trial of stage one on a real iPhone and iPad is done ([spec, section 13](docs/spec.md)).
 5. **A fault in the core is a fault in every app.** Anything in `src/core/` that touches saved data, backup or updates needs a test that fails without the change.
 
 ## Where things are
@@ -59,4 +59,5 @@ No secrets, email addresses, real people's names or real data in files, commits,
 9. `public/start-help.js` runs when the app can't, so it uses nothing of the app's and its name never changes.
 10. Workbox asks for `index.html` at its plain address, and GitHub keeps a file for up to 10 minutes whatever follows the `?`. Just after a release that can be the old page.
 11. **Muz Core shares its Google project with Portfolio and Spend Analyser, which hold real data.** Reach Drive only through `src/core/drive/googleDrive.ts`, which refuses files that aren't this app's own.
-12. Browser tests that pretend to be Google need `serviceWorkers: 'block'`, or the requests never reach the test.
+12. **Never clear an attached file out of Drive any other way than `clearOut` in `fileSender.ts`.** It first makes sure that no backup needs the file. `PIECE` in `fileStore.ts` never changes, because released backups are cut in those places.
+13. Browser tests that pretend to be Google need `serviceWorkers: 'block'`, or the requests never reach the test.

@@ -11,6 +11,12 @@ export interface CoreConfig {
   encrypt: boolean;
   /** Backs up to the user's own Google Drive too. Needs `src/core/drive`. */
   drive: boolean;
+  /**
+   * For an app whose records can have files attached, such as PDFs or photos. `locked`: in Google Drive only the app can
+   * open them. `open`: they are ordinary files there, with their own names, for anyone who can see that Drive. It can be
+   * changed later. A backup file on the device follows `encrypt`.
+   */
+  files?: 'locked' | 'open';
   /** Not built yet, so it must be off. */
   sync: boolean;
   /** Public. Never a client secret. */
@@ -27,12 +33,13 @@ export function checkConfig(config: CoreConfig): void {
   if (problem) throw new ConfigError(problem);
 }
 
-function configProblem({ repoName, appName, drive, sync, googleClientId }: CoreConfig): string | null {
+function configProblem({ repoName, appName, drive, sync, files, encrypt, googleClientId }: CoreConfig): string | null {
   if (!repoName) return 'config.ts has no repoName, so the app can’t tell which saved data is its own.';
   if (!/^[a-z0-9][a-z0-9-]*$/.test(repoName)) return 'repoName in config.ts must be the repo’s name: small letters, numbers and dashes.';
   if (!appName) return 'config.ts has no appName.';
   if (sync && !drive) return 'config.ts turns sync on without drive. Syncing works through Google Drive.';
   if (drive && !googleClientId) return 'config.ts turns drive on without a googleClientId.';
+  if (files === 'locked' && !encrypt) return 'config.ts sets files to locked with encrypt off. The keys that open the files would then be there for anyone to read.';
   if (sync) return 'config.ts turns sync on, but this version of the core can’t sync yet.';
   return null;
 }
