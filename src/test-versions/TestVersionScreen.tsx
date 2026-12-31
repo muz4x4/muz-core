@@ -1,4 +1,4 @@
-import { capitalise, formatMoment, goBack, Icon, Light, LinkButton, Message, Note, Page, Row, Rows, ScreenHeader, SectionTitle, useCore, type Core } from '../core';
+import { formatMoment, goBack, Icon, Light, LinkButton, Message, Note, Page, Row, Rows, ScreenHeader, SectionTitle, useCore, type Core } from '../core';
 import { kindName, readTestBuild, type TestKind } from './kinds';
 
 const ACTIONS = 'https://github.com/muz4x4/muz-core/actions/workflows/test-version.yml';
@@ -53,6 +53,6 @@ export function checksFor({ lastUpdate, failure }: Pick<Core, 'lastUpdate' | 'fa
   const copied: Check = { title: 'A rollback copy was made', detail: copiedAt === null ? 'There is no new one' : `In Restore, from ${formatMoment(copiedAt)}`, isRight: copiedAt !== null };
   if (kind === 'works') return [arrived, kept, copied];
   if (kind !== 'slow') return [arrived, kept];
-  if (failure) return [{ title: 'Your data went back as it was', detail: `${capitalise(failure.reason)} Tap Try again to finish it`, isRight: true }];
+  if (failure) return [{ title: 'Your data went back as it was', detail: failure.reason, isRight: true }];
   return [arrived, { title: 'It took a while', detail: 'If you closed the app part way, your data came back whole', isRight: null }, kept, copied];
 }
