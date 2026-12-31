@@ -345,7 +345,8 @@ describe('backing up', () => {
     await core.real.edit(write('x'.repeat(4 * 1024 * 1024)));
     await wait(core.drive);
     expect(core.drive.state.get()).toMatchObject({ isBackedUp: false, problem: expect.stringContaining('too big') });
-  });
+    // Locking that much takes seconds on a busy machine.
+  }, 20_000);
 
   it.each([
     [{ status: 403, body: 'storageQuotaExceeded' }, 'is full'],
