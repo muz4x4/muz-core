@@ -7,6 +7,8 @@ import { useCore, useStore } from './hooks';
 
 /** How often an open list is brought up to date. */
 const LOOK_AGAIN = 30_000;
+/** After something went wrong, because looking again also clears the message about it. */
+const LOOK_LATER = 2 * 60_000;
 type Found = Awaited<ReturnType<Drive['list']>>;
 
 /** The backups in Google Drive, read again by itself while the screen is open. `isPaused` while one of them is being opened. */
@@ -28,14 +30,14 @@ export function useDriveList(drive: Drive, isPaused = false) {
   }, [load]);
   // Straight away, so the list is there when Google sends the user back. And again once this device has made another.
   useEffect(() => { if (canLook) void load(); }, [canLook, load, lastBackupAt]);
-  // Another device's can take a while to show. It never cuts in on something that is being sent, or
-  // wipes a message that the user still has to read.
-  const isIdle = canLook && !isPaused && step === null && isFailing === null;
+  // Another device's can take a while to show. It never cuts in on something that is being sent.
+  const isIdle = canLook && !isPaused && step === null;
+  const wait = isFailing === null && problem === null ? LOOK_AGAIN : LOOK_LATER;
   useEffect(() => {
     if (!isIdle) return;
-    const timer = setInterval(() => { if (!document.hidden) again(); }, LOOK_AGAIN);
+    const timer = setInterval(() => { if (!document.hidden) again(); }, wait);
     return () => clearInterval(timer);
-  }, [isIdle, again]);
+  }, [isIdle, again, wait]);
   return { pass, found, problem, isLooking, lookAgain: () => { setProblem(null); again(); } };
 }
 
@@ -59,7 +61,7 @@ export function DriveCopies({ drive, isWorking, said, wanted = null, onChoose }:
       {canLook && problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={lookAgain}>Look again</Button></>}
       {canLook && found && found.backups.length === 0 && <Note>There are no backups from this app in Google Drive.</Note>}
       {canLook && found && found.backups.length > 0 && <HowItWorks />}
-      {canLook && found && <Note>{isLooking ? 'Checking for newer backups…' : 'This list updates by itself. One from another device can take a minute to show.'}</Note>}
+      {canLook && found && !problem && <Note>{isLooking ? 'Checking for newer backups…' : 'This list updates by itself. One from another device can take a minute to show.'}</Note>}
       {canLook && found && <CopyGroups hasDates copies={found.backups} isWorking={isWorking} said={said} onChoose={(copy) => onChoose(copy, false)} />}
       {canLook && found && found.rollbacks.length > 0 && (
         <>
