@@ -21,7 +21,7 @@ export function App() {
   const Screen = SCREENS[screen as ScreenName] ?? extras.find((extra) => extra.screen === screen)?.Screen;
   return (
     <Frame about="help" settings="settings" withoutData={extras.map((extra) => extra.screen)}>
-      {Screen ? <Screen /> : <ItemsScreen openId={screen === 'item' ? id : null} />}
+      {Screen ? <Screen /> : <ItemsScreen openId={screen === 'item' || screen === 'add' ? id : null} isAdding={screen === 'add'} />}
     </Frame>
   );
 }

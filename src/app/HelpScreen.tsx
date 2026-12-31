@@ -8,7 +8,7 @@ const SECTIONS: { title: string; points: string[] }[] = [
   {
     title: 'Using the list',
     points: [
-      'Tap Add item, then type. Every change saves by itself.',
+      'Tap Add item, type, then tap Save. If the app closes before you save, what you typed is there when you open it again.',
       'Tap the circle to mark an item done. Tap the item to change it.',
       'Tap Select to delete several at once.',
       'Undo and Redo work until you close the app.',
@@ -29,7 +29,7 @@ const SECTIONS: { title: string; points: string[] }[] = [
     title: 'Updates',
     points: [
       'New versions arrive by themselves. The app switches after 10 seconds without a touch, or when you next open it.',
-      'It waits while you’re typing, backing up, or can still undo. Tap the version number to update at once.',
+      'It waits while you’re typing, have an item you haven’t saved, are backing up, or can still undo. If it’s waiting for you, it says so. Tap the version number to update at once.',
       'Some updates change how your data is saved. The app first keeps a copy on this device, called a rollback copy. If the change fails, it puts the copy back and says why. You can then look and back up, but not edit, until a fixed version arrives.',
       'If an update seems stuck, close the app fully, by swiping it away in the app switcher, and open it again. Never remove the app, because that deletes your data.',
     ],

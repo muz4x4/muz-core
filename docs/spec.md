@@ -77,10 +77,10 @@ These hold back an update while they are open. A test asks about every new scree
 | 4 | Backup light | The same | Open the backup screen |
 | 5 | Gear, always far right | The same | Settings |
 
-1. Undo and redo sit beside the content, on screens that edit data.
+1. Undo and redo sit beside the content, on screens that change saved data.
 2. The version is always visible, because tapping it is the way out of a stuck update.
 3. The light and the sync sign use a shape or word as well as a colour, for people who can't tell red from green.
-4. Messages, such as an update being held up, go in one strip under the bar. If there are several, the most serious shows first.
+4. Messages, such as an update being held up, go in one strip under the bar. If there are several, the most serious shows first. If the user is what an update waits for, a pop-up says so once they have paused for 10 seconds, names what to do, and offers to do it. After **Later** only the strip stays, for an hour.
 5. In the demo, the coloured demo bar sits under the top bar, and the sync sign and backup light are hidden, because the demo is never backed up.
 
 ## 5. Changing the data format
@@ -114,9 +114,10 @@ A real but tiny app in its own repo, `muz-core`. It is the working example, the 
 | Done | yes or no | Later change wins, with a note |
 | Saved at | moment in UTC | Set by the app |
 
-1. Actions: add, edit, delete, undo, redo, and select several to delete.
+1. Actions: add, edit, save, delete, undo, redo, and select several to delete. A record is saved with its **Save** button. Settings save by themselves.
 2. When only the amount clashes, the other fields are still joined. Until the question is answered, the list shows both amounts and nothing is lost.
-3. "Later" means the change that had seen the other one. The clock decides only when neither had.
+3. What is typed is a **draft** until it is saved: kept on this device only, shown again if the app closes first, and never counted by undo, backup or syncing. Leaving it asks Save or Discard. A draft holds back an update.
+4. "Later" means the change that had seen the other one. The clock decides only when neither had.
 
 ## 7. Test versions, for trying updates on real devices
 

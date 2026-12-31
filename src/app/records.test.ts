@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { changeFormat, formatOf, newestFormats, type RecordKinds } from '../core/domain';
 import { config } from './config';
 import { demo } from './demo';
-import { addItem, changeItem, deleteItems, formatAmount, inOrder, itemsIn, readAmount } from './items';
+import { deleteItems, formatAmount, inOrder, itemsIn, readAmount, readForm, saveItem } from './items';
 import { records } from './records';
 
 /** The rules every app's `records.ts` has to keep. */
@@ -41,12 +41,18 @@ describe('items', () => {
   });
 
   it('adds, changes and deletes without touching the rest', () => {
-    const added = addItem(start, 'new', 5);
-    const changed = changeItem(added, 'new', { title: 'Hat', amount: 12.5 }, 6);
+    const added = saveItem(start, 'new', {}, 5);
+    const changed = saveItem(added, 'new', { title: 'Hat', amount: 12.5 }, 6);
     expect(itemsIn(changed)['new']).toMatchObject({ title: 'Hat', amount: 12.5, savedAt: 6 });
     expect(deleteItems(changed, new Set(['new']))).toEqual(start);
     expect(deleteItems(start, new Set(['none']))).toBe(start);
-    expect(changeItem(start, 'none', { title: 'x' }, 1)).toBe(start);
+  });
+
+  it('reads only what was typed, and nothing if a box can’t be saved', () => {
+    expect(readForm({ title: 'Hat' })).toEqual({ title: 'Hat' });
+    expect(readForm({ amount: '1,200', isDone: true })).toEqual({ amount: 1200, isDone: true });
+    expect(readForm({ title: 'Hat', amount: '12x' })).toBeNull();
+    expect(readForm({ title: 'Hat', date: '' })).toBeNull();
   });
 
   it.each([['42.5', 42.5], ['1,234.56', 1234.56], ['', 0], ['-3', -3], ['7.', 7], ['.5', 0.5], ['abc', null], ['1,23', null], ['1.234', null], ['-', null], ['.', null], ['9'.repeat(400), null]])('reads %j as %j', (typed, amount) => {

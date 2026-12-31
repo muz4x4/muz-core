@@ -1,17 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { Button } from '../ui';
 import styles from './bar.module.css';
-import { useCore, useNow, useStore, useWorkspace } from './hooks';
-import { go, useRoute } from './router';
+import { useCore, useStore, useWorkspace } from './hooks';
+import { HeldUpdate, useReadyUpdate } from './HeldUpdate';
+import { go, useRoute, whenFree } from './router';
 import { UpdateDialog } from './TopBar';
-
-const LOOK_EVERY = 1_000;
-const REASONS = {
-  undo: 'you can still undo a change',
-  typing: 'you’re typing',
-  screen: 'the open screen may be part way through something',
-  unsaved: 'your last change couldn’t be saved',
-};
 
 /** Messages go in one place, under the bar. If there are several, the most serious shows. */
 export function Strip() {
@@ -19,34 +12,29 @@ export function Strip() {
     <>
       {useWorkspace().mode === 'demo' && <DemoBar />}
       <Messages />
+      <HeldUpdate />
     </>
   );
 }
 
 function Messages() {
-  const { failure, tryAgain, updates, hold } = useCore();
+  const { failure, tryAgain, updates } = useCore();
   const { screen } = useRoute();
   const update = useStore(updates.state);
   const [isAsking, setIsAsking] = useState(false);
-  // What holds an update can change without anything telling this.
-  useNow(LOOK_EVERY);
+  const ready = useReadyUpdate();
 
   const ask = <Button look="dark" onClick={() => setIsAsking(true)}>Update now</Button>;
   const dialog = isAsking && <UpdateDialog onClose={() => setIsAsking(false)} />;
-  if (update.stage === 'ready') {
-    const held = hold();
-    const reason = held === null || held === 'moment' ? null : REASONS[held];
-    const title = update.version ? `Version ${update.version} is ready` : 'A new version is ready';
-    if (failure || reason || update.isOverdue) {
-      return (
-        <>
-          <Bar tone="warning" title={title} buttons={ask}>
-            {reason ? `Waiting because ${reason}.` : update.isOverdue ? 'It hasn’t taken over by itself, and the cause isn’t known. If Update now doesn’t help, close the app fully and open it again. Your data stays.' : 'It may fix the update that failed.'}
-          </Bar>
-          {dialog}
-        </>
-      );
-    }
+  if (ready && (failure || ready.ask || ready.isOverdue)) {
+    return (
+      <>
+        <Bar tone="warning" title={ready.ask ? 'Update ready' : ready.version ? `Version ${ready.version} is ready` : 'A new version is ready'} buttons={ask}>
+          {ready.ask ? ready.ask : ready.isOverdue ? 'It hasn’t taken over by itself, and the cause isn’t known. If Update now doesn’t help, close the app fully and open it again. Your data stays.' : 'It may fix the update that failed.'}
+        </Bar>
+        {dialog}
+      </>
+    );
   }
   if (failure) {
     return (
@@ -68,7 +56,7 @@ function Messages() {
 function DemoBar() {
   const { leaveDemo, enterDemo } = useCore();
   return (
-    <Bar tone="demo" title="Demo" buttons={<><Button look="dark" onClick={() => { enterDemo(); go(''); }}>Reset</Button><Button look="dark" onClick={() => { leaveDemo(); go(''); }}>Leave demo</Button></>}>
+    <Bar tone="demo" title="Demo" buttons={<><Button look="dark" onClick={() => whenFree(() => { enterDemo(); go(''); })}>Reset</Button><Button look="dark" onClick={() => whenFree(() => { leaveDemo(); go(''); })}>Leave demo</Button></>}>
       Nothing here is real
     </Bar>
   );

@@ -15,32 +15,70 @@ test.afterEach(({ page }) => expect(problems.get(page)).toEqual([]));
 
 const light = (page: Page) => page.getByRole('button', { name: /^Backup: / });
 
-test('a new user sets up, adds an item, and it is there when the app opens again', async ({ page }) => {
+test('a new user sets up, makes a first backup through the share sheet, and the light turns green', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'standalone', { value: true });
+    Object.defineProperty(navigator, 'canShare', { value: () => true });
+    // The share sheet takes a while, and the app hears that it was covered and came back.
+    Object.defineProperty(navigator, 'share', { value: async () => { await new Promise((done) => setTimeout(done, 500)); document.dispatchEvent(new Event('visibilitychange')); } });
+  });
   await page.goto('./');
   await expect(page.getByText('This is a test app')).toBeVisible();
   await page.getByRole('button', { name: /^Set up/ }).click();
-  await page.getByRole('button', { name: 'Skip this and carry on here' }).click();
+  await expect(page.getByRole('heading', { name: 'Setup, step 1 of 4' })).toBeVisible();
+  await expect(page.getByText('this step is done')).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('heading', { name: 'Setup, step 2 of 4' })).toBeVisible();
+  await choosePassphrase(page);
   await page.getByLabel('Title', { exact: true }).fill('Hat');
   await page.getByRole('button', { name: 'Add and go on' }).click();
-  await choosePassphrase(page);
   await expect(page.getByRole('heading', { name: 'Make your first backup' })).toBeVisible();
-  await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  await addItem(page, 'Scarf', '1,234.5');
+  await expect(light(page)).toHaveAccessibleName('Backup: changes not backed up');
+  await page.getByRole('button', { name: 'Back up to a file' }).click();
+  await page.getByRole('button', { name: 'Yes, it saved' }).click();
+  await expect(page.getByText('Your first backup is done')).toBeVisible();
+  await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
+  await page.getByRole('button', { name: 'Finish' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Scarf.*1,234\.50/ })).toBeVisible();
+  await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
+  // Looking at an item, or typing without saving, isn't a change.
+  await page.getByRole('button', { name: /^Hat/ }).click();
+  await page.getByLabel('Amount').fill('5');
+  await expect(page.getByText('Not saved yet.')).toBeVisible();
+  await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(light(page)).toHaveAccessibleName('Backup: changes not backed up');
 });
 
-test('as an installed app, setup starts at its second step', async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+test('what was typed comes back after the app closes, and going back asks first', async ({ page }) => {
   await page.goto('./');
-  await page.getByRole('button', { name: /^Set up/ }).click();
-  await expect(page.getByRole('heading', { name: 'Setup, step 1 of 3' })).toBeVisible();
-  await expect(page.getByText('this step is done')).toBeVisible();
-  await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByRole('heading', { name: 'Setup, step 2 of 3' })).toBeVisible();
-  await expect(page.getByLabel('Title', { exact: true })).toBeVisible();
+  await skipSetup(page);
+  await addItem(page, 'Scarf', '1,234.5');
+  await expect(page.getByRole('button', { name: /^Scarf.*1,234\.50/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Add item' }).click();
+  const title = page.getByLabel('Title', { exact: true });
+  await title.pressSequentially('Hat', { delay: 50 });
+  // Nobody closes an app in the same instant as a key press, which can beat the write.
+  await page.waitForTimeout(300);
+  await page.goto('about:blank');
+  await page.goto('./');
+  await expect(title).toHaveValue('Hat');
+  await expect(page.getByText('before the app closed')).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('button', { name: /^Hat/ })).toBeHidden();
+  await page.getByRole('button', { name: /^Scarf/ }).click();
+  await title.press('End');
+  await title.pressSequentially('!');
+  await page.evaluate(() => history.back());
+  const question = page.getByRole('alertdialog');
+  await question.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(title).toHaveValue('Scarf!');
+  await page.evaluate(() => history.back());
+  await question.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('button', { name: /^Scarf!/ })).toBeVisible();
+  await expect(page).not.toHaveURL(/#\/item/);
 });
 
 test('selects several and deletes them, and undo brings them back', async ({ page }) => {
@@ -119,11 +157,14 @@ test('keeps every letter typed one key at a time, also in the middle of a word',
   await expect(title).toHaveValue('the quick brown foxily red jumps');
   await page.getByLabel('Amount').click();
   await page.keyboard.type('1234.5');
+  // The return key saves, as it does in any form.
+  await page.keyboard.press('Enter');
+  const row = page.getByRole('button', { name: /^the quick brown/ });
+  await expect(row).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByLabel('Amount')).toHaveValue('0.00');
+  await expect(row).toBeHidden();
   await page.getByRole('button', { name: 'Redo' }).click();
-  await expect(page.getByLabel('Amount')).toHaveValue('1,234.50');
-  await backToList(page);
+  await expect(row).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: /^the quick brown foxily red jumps.*1,234\.50/ })).toBeVisible();
 });
@@ -163,7 +204,7 @@ test('nothing runs off the side, and the bar fits, at 320 points and up', async 
   const { height = 800, width = 320 } = page.viewportSize() ?? {};
   for (const size of [320, width]) {
     await page.setViewportSize({ width: size, height });
-    for (const screen of ['', 'item/none', 'settings', 'help', 'setup', 'backup', 'restore', 'passphrase', 'test-version']) {
+    for (const screen of ['', 'item/none', 'add/none', 'settings', 'help', 'setup', 'backup', 'restore', 'passphrase', 'test-version']) {
       await page.evaluate((name) => { location.hash = `#/${name}`; }, screen);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${screen} at ${size}`).toBeLessThanOrEqual(0);
       const gear = await page.getByRole('button', { name: 'Settings', exact: true }).boundingBox();

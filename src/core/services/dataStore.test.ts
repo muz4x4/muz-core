@@ -30,15 +30,6 @@ describe('undo and redo', () => {
     expect(titleOf(data)).toBe('Note 0');
   });
 
-  it('undoes the letters typed in one box together', async () => {
-    const data = store();
-    for (const typed of ['H', 'He', 'Hey']) await data.edit(title(typed), 'box 1');
-    await data.edit(title('Hey you'), 'box 2');
-    await data.undo();
-    expect(titleOf(data)).toBe('Hey');
-    await data.undo();
-    expect(titleOf(data)).toBe('Note 0');
-  });
 });
 
 it('counts changes that aren’t backed up, and a restored backup counts as backed up', async () => {

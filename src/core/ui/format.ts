@@ -1,9 +1,11 @@
 /** Turns saved values into text. Dates and times follow the device, with no fixed country. */
 
+/** Made once each, because making one for every row of a long list is slow. */
+const plainDate = (month: 'short' | 'long') => new Intl.DateTimeFormat(undefined, { day: 'numeric', month, year: 'numeric', timeZone: 'UTC' });
+const PLAIN_DATES = { short: plainDate('short'), long: plainDate('long') };
+
 /** `2026-01-31` as `31 Jan 2026`, or however the device's own language writes it. */
-export function formatDate(isoDate: string, month: 'short' | 'long' = 'short'): string {
-  return new Date(`${isoDate}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month, year: 'numeric', timeZone: 'UTC' });
-}
+export const formatDate = (isoDate: string, month: 'short' | 'long' = 'short'): string => PLAIN_DATES[month].format(new Date(`${isoDate}T00:00:00Z`));
 
 export function formatTime(time: number): string {
   return new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });

@@ -23,14 +23,11 @@ export const itemsIn = (records: Records): Items => (records['items'] ?? {}) as 
 
 const withItems = (records: Records, items: Items): Records => ({ ...records, items: items as unknown as Record<string, SavedRecord> });
 
-export function addItem(records: Records, id: string, now: Timestamp): Records {
-  return withItems(records, { ...itemsIn(records), [id]: { title: '', amount: 0, date: localDate(now), isDone: false, savedAt: now } });
-}
-
-export function changeItem(records: Records, id: string, change: Partial<Omit<Item, 'savedAt'>>, now: Timestamp): Records {
+/** Adds the item if there is none by that id. What `fields` leaves out stays as it was. */
+export function saveItem(records: Records, id: string, fields: Partial<Omit<Item, 'savedAt'>>, now: Timestamp): Records {
   const items = itemsIn(records);
-  const item = items[id];
-  return item ? withItems(records, { ...items, [id]: { ...item, ...change, savedAt: now } }) : records;
+  const item = items[id] ?? { title: '', amount: 0, date: localDate(now), isDone: false };
+  return withItems(records, { ...items, [id]: { ...item, ...fields, savedAt: now } });
 }
 
 export function deleteItems(records: Records, ids: ReadonlySet<string>): Records {
@@ -49,8 +46,10 @@ export function inOrder(items: Items): [string, Item][] {
 
 export const titleOf = ({ title }: Item): string => title.trim() || 'Untitled item';
 
+/** Made once, because making one for every row of a long list is slow. */
+const AMOUNT = new Intl.NumberFormat('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Amounts stay in one style, because the box reads them back the way they are shown. */
-export const formatAmount = (amount: number): string => amount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const formatAmount = (amount: number): string => AMOUNT.format(amount);
 
 /** Null if it isn't an amount. An empty box is nothing, and commas may only split thousands. */
 export function readAmount(typed: string): number | null {
@@ -60,4 +59,21 @@ export function readAmount(typed: string): number | null {
   const amount = Number(tidy.replaceAll(',', ''));
   // A few hundred digits are more than a number can hold.
   return Number.isFinite(amount) ? amount : null;
+}
+
+/** An item as it stands in the boxes, where an amount can be half typed. */
+export type ItemForm = { title: string; amount: string; date: string; isDone: boolean };
+
+export const formOf = ({ title, amount, date, isDone }: Item): ItemForm => ({ title, amount: formatAmount(amount), date, isDone });
+
+export const amountProblem = ({ amount }: Partial<ItemForm>): string | undefined =>
+  amount !== undefined && readAmount(amount) === null ? 'That isn’t an amount. Try something like 42.50.' : undefined;
+export const dateProblem = ({ date }: Partial<ItemForm>): string | undefined =>
+  date !== undefined && !isIsoDate(date) ? 'Every item needs a date.' : undefined;
+
+/** Null if a box holds something that can't be saved. */
+export function readForm({ amount: typed, ...rest }: Partial<ItemForm>): Partial<Item> | null {
+  if (amountProblem({ ...(typed === undefined ? {} : { amount: typed }) }) || dateProblem(rest)) return null;
+  const amount = typed === undefined ? null : readAmount(typed);
+  return { ...rest, ...(amount === null ? {} : { amount }) };
 }

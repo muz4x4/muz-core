@@ -25,16 +25,47 @@ function decode(part: string): string {
 
 const addressOf = (screen: string, id?: string) => `#/${screen}${id === undefined ? '' : `/${encodeURIComponent(id)}`}`;
 
-export function go(screen: string, id?: string): void {
-  history.pushState({ steps: stepsBack() + 1 }, '', addressOf(screen, id));
-  window.dispatchEvent(new HashChangeEvent('hashchange'));
+/** What is on screen and would be lost by leaving it. */
+interface Guard {
+  isNeeded(): boolean;
+  /** Asks the user, and calls `leave` if they are happy to go. */
+  ask(leave: () => void): void;
+  save(): Promise<boolean>;
+}
+let guard: Guard | null = null;
+
+/** Gives back what ends it. */
+export function guardLeaving(next: Guard): () => void {
+  guard = next;
+  return () => {
+    if (guard === next) guard = null;
+  };
+}
+/** False if there was nothing to save, or it couldn't be. */
+export const saveUnsaved = async (): Promise<boolean> => (await guard?.save()) ?? false;
+
+/** Safari leaves the user in a box when they tap a button, and the box would go on showing what they had typed. */
+function leaveBox(): void {
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
 }
 
+/** Runs it now, or once the user has saved or discarded what they typed. */
+export function whenFree(run: () => void): void {
+  leaveBox();
+  if (guard?.isNeeded()) guard.ask(run);
+  else run();
+}
+
+export const go = (screen: string, id?: string): void => whenFree(() => {
+  history.pushState({ steps: stepsBack() + 1 }, '', addressOf(screen, id));
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+});
+
 /** Moves without adding a step to go back to. */
-export function goInstead(screen: string, id?: string): void {
+export const goInstead = (screen: string, id?: string): void => whenFree(() => {
   history.replaceState({ steps: stepsBack() }, '', addressOf(screen, id));
   window.dispatchEvent(new HashChangeEvent('hashchange'));
-}
+});
 
 /** How many of the app's own screens lie behind this one. */
 function stepsBack(): number {
@@ -42,9 +73,26 @@ function stepsBack(): number {
 }
 
 /** Every other screen has a button for this, because an app opened from the Home Screen has no Back button of its own. */
-export function goBack(): void {
+export const goBack = (): void => whenFree(() => {
   if (stepsBack() > 0) history.back();
   else goInstead('');
+});
+
+/**
+ * The phone's own back gesture can't be stopped, only undone, so this puts the address back and then asks. It is set up
+ * before any screen starts to listen, so none of them sees the address change.
+ */
+if (typeof window !== 'undefined') {
+  let shown = location.hash;
+  const moved = () => {
+    if (location.hash !== shown && guard?.isNeeded()) {
+      history.pushState({ steps: stepsBack() + 1 }, '', shown || '#/');
+      whenFree(() => history.back());
+    }
+    shown = location.hash;
+  };
+  window.addEventListener('popstate', moved);
+  window.addEventListener('hashchange', moved);
 }
 
 export function useRoute(): Route {

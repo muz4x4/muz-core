@@ -24,6 +24,19 @@ export interface LastUpdate {
   copiedAt: Timestamp | null;
 }
 
+/** What has been typed into one record and not saved. */
+export interface Draft {
+  id: string;
+  /** The kind of data it belongs to. */
+  kind: string;
+  /** What to call it when asking about it. */
+  name: string;
+  /** False while a box holds something that can't be saved, such as half an amount. */
+  canSave: boolean;
+  /** Only what the user changed, as it stood in the boxes. */
+  values: Record<string, string | boolean>;
+}
+
 interface Settings {
   backupLock: BackupLock;
   unfinishedBackup: UnfinishedBackup;
@@ -31,6 +44,7 @@ interface Settings {
   setup: 'started' | 'done';
   lastVersion: string;
   lastUpdate: LastUpdate;
+  draft: Draft;
 }
 
 export interface SettingsStore {

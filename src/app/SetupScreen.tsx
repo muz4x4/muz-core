@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { BackupButton, Button, goBack, goInstead, installReasonHere, installStepsHere, isIsoDate, localDate, Message, Note, Page, PassphraseForm, ScreenHeader, useCore, useData, useStore, Field } from '../core';
-import { addItem, changeItem, itemsIn } from './items';
+import { BackupButton, backupStatus, Button, goBack, goInstead, installReasonHere, installStepsHere, isIsoDate, localDate, Message, Note, Page, PassphraseForm, ScreenHeader, useCore, useData, useStore, Field } from '../core';
+import { itemsIn, saveItem } from './items';
 
-const STEPS = [InstallStep, FirstItemStep, BackupStep];
+const STEPS = [InstallStep, PassphraseStep, FirstItemStep, BackupStep];
 
 /** One step a screen, and every step can be skipped. */
 export function SetupScreen() {
@@ -39,6 +39,13 @@ function InstallStep({ onNext }: { onNext(): void }) {
   );
 }
 
+function PassphraseStep({ onNext }: { onNext(): void }) {
+  const { backups } = useCore();
+  const [hadPassphrase] = useState(() => backups.hasPassphrase.get());
+  if (hadPassphrase || !backups.isEncrypted) return <><Title>Your backups</Title><Message tone="good">{backups.isEncrypted ? 'You’ve already chosen a passphrase.' : 'They need no passphrase.'}</Message><Button onClick={onNext}>Next</Button></>;
+  return <><Title>Choose a backup passphrase</Title><PassphraseForm onDone={onNext} /><Button look="link" onClick={onNext}>Skip</Button></>;
+}
+
 function FirstItemStep({ onNext }: { onNext(): void }) {
   const { data, store } = useData();
   const [title, setTitle] = useState('');
@@ -51,7 +58,7 @@ function FirstItemStep({ onNext }: { onNext(): void }) {
     setIsSaving(true);
     const id = crypto.randomUUID();
     const now = Date.now();
-    const problem = await store.edit((records) => changeItem(addItem(records, id, now), id, { title: title.trim(), date }, now));
+    const problem = await store.edit((records) => saveItem(records, id, { title: title.trim(), date }, now));
     setIsSaving(false);
     if (problem === null) onNext();
   }
@@ -70,10 +77,10 @@ function BackupStep({ onNext }: { onNext(): void }) {
   const { backups, real } = useCore();
   const hasPassphrase = useStore(backups.hasPassphrase);
   const { backup } = useStore(real);
-  if (!hasPassphrase && backups.isEncrypted) {
-    return <><Title>Choose a backup passphrase</Title><PassphraseForm onDone={() => undefined} /><Button look="link" onClick={onNext}>Skip</Button></>;
-  }
+  const [now] = useState(() => Date.now());
+  if (backup.lastBackupAt === null && backupStatus(backup, now) === 'backed-up') return <><Title>Nothing to back up yet</Title><Message tone="plain">The light at the top turns yellow once you’ve saved something. Tap it then to make a backup.</Message><Button onClick={onNext}>Finish</Button></>;
   if (backup.lastBackupAt !== null) return <><Title>Your first backup is done</Title><Message tone="good">The light at the top turns yellow when there is something new to back up.</Message><Button onClick={onNext}>Finish</Button></>;
+  if (!hasPassphrase && backups.isEncrypted) return <PassphraseStep onNext={() => undefined} />;
   return (
     <>
       <Title>Make your first backup</Title>

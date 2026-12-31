@@ -58,11 +58,13 @@ const SHOW_FOR = 600;
 /** Longer than the app takes to give a second try at opening afresh. */
 const STUCK_AFTER = 15_000;
 
-export function UpdateDialog({ onClose }: { onClose(): void }) {
+/** `isStarted` is for a user who has already chosen to update. */
+export function UpdateDialog({ isStarted = false, onClose }: { isStarted?: boolean; onClose(): void }) {
   const { version, updates, backups } = useCore();
   const update = useStore(updates.state);
   const { status } = useBackupStatus();
-  const [step, setStep] = useState<'asking' | 'checking' | 'newest' | 'failed' | 'switching'>('asking');
+  const [step, setStep] = useState<'asking' | 'checking' | 'newest' | 'failed' | 'switching'>(isStarted ? 'switching' : 'asking');
+  useEffect(() => { if (isStarted) updates.switchNow(); }, [isStarted, updates]);
 
   const [isStuck, setIsStuck] = useState(false);
   useEffect(() => {

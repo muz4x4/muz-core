@@ -47,9 +47,10 @@ Lint enforces this. The core never uses `src/app`, or it couldn't be copied.
 No secrets, email addresses, real people's names or real data in files, commits, pull requests, screenshots or tests. `npm run privacy` looks for them. Your own words to look for go in `.personal-words`, which Git ignores.
 
 ## Gotchas
-1. `amount` is formatted when its box loses focus, so the box carries `data-saves`. Without it an untouched box counts as typed in and holds up updates.
+1. A box that is kept in a draft, or saved as it is typed, carries `data-saves`. Without it, a saved item left open counts as typed in and holds up updates.
 2. An effect must not return what `scrollTo` returns: newer Chromium gives back a promise, and React then tries to call it.
 3. Vite refuses to build while another build or preview of this folder runs. The full tests make their builds one after another, so run nothing else beside them.
 4. A copy is put back only if its own change had begun. Without that check, an old copy could replace newer data.
-5. A change shows only once it has saved, a moment after the key was pressed. `Field` keeps what was typed until then, so use it for every box. A plain input loses letters. Test boxes with real key presses, because `fill` hides this.
+5. A box that saves by itself, as a setting does, shows its change only once that has saved, a moment after the key was pressed. `Field` keeps what was typed until then, so use it for every box. A plain input loses letters. Test boxes with real key presses, because `fill` hides this.
 6. A browser test on a desktop isn't proof of an iPhone. Installing, the share sheet, Face ID and updates still need real devices.
+7. Move between screens only with `go`, `goInstead` and `goBack`, and wrap anything else that takes a record off the screen in `whenFree`. They ask about an unsaved draft first.

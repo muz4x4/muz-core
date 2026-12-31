@@ -18,6 +18,7 @@ One word for one idea, in screens, code and tests.
 | **backup light** | The sign in the top bar: green, yellow or red. |
 | **passphrase** | The words that lock and open backups. Never "password". |
 | **restore** | Replacing everything with a backup or the rollback copy. |
+| **draft** | What is typed into one record and not saved yet. It is kept on the device, but isn't a change. |
 | **hold** | A reason not to switch to a new version yet, such as something being typed. |
 | **quiet moment** | Ten seconds without a touch, or the app being opened or coming back. |
 | **demo** | Made-up data, kept apart from the user's own. |
