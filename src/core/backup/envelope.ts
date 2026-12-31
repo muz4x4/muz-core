@@ -58,6 +58,30 @@ export async function unseal(envelope: Locked, lock: BackupLock): Promise<unknow
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
+/** A few words about a file, short enough to go beside it. Locked like the file itself, because Google can read them. */
+export async function sealNote(note: object, lock: BackupLock | null): Promise<string> {
+  const text = JSON.stringify(note);
+  if (!lock) return text;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, lock.key, new TextEncoder().encode(text)));
+  return toBase64(new Uint8Array([...iv, ...sealed]));
+}
+
+/** Null if it was locked with another passphrase, or isn't one of these. */
+export async function openNote(note: string, lock: BackupLock | null): Promise<unknown> {
+  try {
+    if (!lock) return JSON.parse(note);
+    const bytes = fromBase64(note);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, lock.key, bytes.slice(12));
+    return JSON.parse(new TextDecoder().decode(plain));
+  } catch {
+    return null;
+  }
+}
+
+/** Tells one lock from another, and gives nothing away. */
+export const lockName = (lock: BackupLock | null): string => (lock ? toBase64(lock.salt) : '');
+
 export const isSameLock = (envelope: Locked, lock: BackupLock): boolean =>
   envelope.iterations === lock.iterations && toBase64(envelope.salt) === toBase64(lock.salt);
 

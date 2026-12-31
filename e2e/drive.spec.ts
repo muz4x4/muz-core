@@ -68,6 +68,10 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   expect(google.in('muz-core', 'backup')).toHaveLength(1);
   expect(google.in('muz-core', 'backup')[0]?.text).not.toContain('Hat');
 
+  await page.getByRole('button', { name: /^Restore/ }).click();
+  await expect(page.getByRole('heading', { name: 'From this device' })).toBeVisible();
+  await expect(page.getByText('1 item · Same as this device now')).toBeVisible();
+
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
   await pretend(other, google);
   await other.goto('./');

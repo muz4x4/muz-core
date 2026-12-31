@@ -1,4 +1,4 @@
-import { countRecords, deviceKindHere, localDate, type Timestamp } from '../domain';
+import { countRecords, countsIn, deviceKindHere, localDate, type Timestamp } from '../domain';
 import { createStore, type Drive, type DriveCopy, type DriveParts, type DriveState } from '../services';
 import type { DriveRecord, RollbackCopy } from '../storage';
 import { createGoogleDrive, DriveError, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
@@ -10,6 +10,8 @@ const KEPT_ROLLBACKS = 2;
 const KEPT_BEFORE_RESTORES = 3;
 /** After this long nobody is likely to be putting a wrong restore right, and earlier days need the places. */
 const KEPT_BEFORE_RESTORES_FOR = 7 * 86_400_000;
+/** A few more than Drive keeps. One that is gone from there is looked for and not found. */
+const KEPT_CONTENTS = 10;
 /** After the last change, so one backup holds a run of them. */
 const BACK_UP_AFTER = 20_000;
 const LOOK_EVERY = 5_000;
@@ -155,19 +157,19 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
    * Sends a file, unless an earlier try turns out to have arrived after all. Without that, each answer lost on the way
    * back would leave another copy. `key` says what it holds.
    */
-  async function deliver(role: 'backup' | 'rollback', key: string, make: () => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number }>) {
+  async function deliver(role: 'backup' | 'rollback', key: string, make: () => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number; note?: string }>) {
     const before = record.attempt;
     if (before) {
       const arrived = await google.findWhole(before.id, before.sum);
       if (arrived && before.role === role && before.key === key) return { made: arrived, files: await google.list(), madeAt: before.madeAt, held: before.held };
     }
-    const { fileName, text, madeAt, held } = await make();
+    const { fileName, text, madeAt, held, note } = await make();
     const files = await google.list();
     const folder = await google.folder(files);
     const id = await google.newId();
     await keep({ attempt: { id, sum: await sha256(text), role, key, madeAt, held } });
     say(role === 'backup' ? 'Sending it to Google Drive' : 'Sending the rollback copy to Google Drive', 0.45);
-    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, text }, folder);
+    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, text, ...(note ? { note } : {}) }, folder);
     return { made, files, madeAt, held };
   }
 
@@ -178,22 +180,45 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return { ...saved, beforeRestores: [...today, { id, at: now() }].slice(0, KEPT_BEFORE_RESTORES) };
   }
 
+  /** What a backup made now would hold. */
+  const printHere = async () => sha256(JSON.stringify([real.get().data, backups.lockName()]));
+
+  /** The backup from this device that already holds what is here, as after a restore. Another one would only make the good one harder to find. */
+  async function findSame(): Promise<boolean> {
+    const [holds, held, replacements] = [whatIsHere(), real.get().backup.unsavedChanges, real.replacements.get()];
+    const madeAt = now();
+    const print = await printHere();
+    const known = record.contents?.find((one) => one.print === print);
+    const same = known && (await google.look(known.id));
+    if (!same || real.replacements.get() !== replacements) return false;
+    await keep({ unfinished: null, holds, newest: same.id, lastBackupAt: same.createdAt, checkedAt: now() });
+    wasInterrupted = false;
+    await real.confirmBackup(madeAt, held);
+    return true;
+  }
+
   async function sendBackup(): Promise<void> {
     if (!canLock()) throw new JobError('Choose a backup passphrase first.');
     // This window's data would be older than what is saved.
     if (!(await real.isCurrent())) throw new JobError('Your data was changed in another window. Close and reopen the app, then try again.');
     say(backups.isEncrypted ? 'Locking your data with your passphrase' : 'Getting your data ready', 0.15);
+    if (await findSame()) return;
     await keep({ unfinished: 'started' });
     let holds = whatIsHere();
     let replacements = real.replacements.get();
-    const { made, files, madeAt, held } = await deliver('backup', holds, () => {
+    let print: string | null = null;
+    const { made, files, madeAt, held } = await deliver('backup', holds, async () => {
       // Read in the same moment as the data itself.
       holds = whatIsHere();
       replacements = real.replacements.get();
-      return backups.prepare(real);
+      const printing = printHere();
+      const counts = countsIn(real.get().data, kinds);
+      const prepared = await backups.prepare(real, device);
+      print = await printing;
+      return { ...prepared, note: await backups.sealNote(counts) };
     });
     await change((saved) => {
-      const next = { ...saved, unfinished: null, attempt: null, holds, newest: made.id, lastBackupAt: madeAt, checkedAt: now() };
+      const next = { ...saved, unfinished: null, attempt: null, holds, newest: made.id, lastBackupAt: madeAt, checkedAt: now(), contents: [...(print ? [{ id: made.id, print }] : []), ...(saved.contents ?? [])].slice(0, KEPT_CONTENTS) };
       // A restore while this was on its way, so this holds what was there before it.
       return real.replacements.get() === replacements ? next : protect(next, made.id);
     });
@@ -263,7 +288,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return problem;
   }
 
-  const toCopy = (file: DriveFile): DriveCopy => ({ id: file.id, name: file.name, madeAt: file.createdAt, device: file.device, isFromHere: file.deviceId === record.deviceId });
+  const toCopy = async (file: DriveFile): Promise<DriveCopy> => ({
+    id: file.id, name: file.name, madeAt: file.createdAt, device: file.device, isFromHere: file.deviceId === record.deviceId,
+    counts: readCounts(file.note && (await backups.openNote(file.note))), isSameAsHere: file.id === record.newest && isUpToDate(),
+    restoredAt: record.beforeRestores.find(({ id }) => id === file.id)?.at ?? null,
+  });
   let listed: DriveFile[] = [];
 
   const drive: Drive = {
@@ -296,7 +325,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         // One that was never confirmed may be damaged.
         return files.filter(({ id }) => id !== record.attempt?.id);
       });
-      return { backups: listed.filter(({ role }) => role === 'backup').map(toCopy), rollbacks: listed.filter(({ role }) => role === 'rollback').map(toCopy) };
+      const [made, rollbacks] = await Promise.all((['backup', 'rollback'] as const).map((wanted) => Promise.all(listed.filter(({ role }) => role === wanted).map(toCopy))));
+      return { backups: made ?? [], rollbacks: rollbacks ?? [] };
     },
     async read({ id }) {
       const file = listed.find((one) => one.id === id);
@@ -330,6 +360,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   return drive;
 }
 
+const readCounts = (note: unknown): Record<string, number> | null =>
+  (typeof note === 'object' && note !== null && Object.values(note).every((count) => typeof count === 'number') ? note as Record<string, number> : null);
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : 'Something went wrong with Google Drive.');
 function wordsFor(error: unknown): string {
   if (error instanceof DriveError) return DRIVE_WORDS[error.reason];

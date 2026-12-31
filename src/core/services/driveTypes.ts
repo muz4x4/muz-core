@@ -31,6 +31,12 @@ export interface DriveCopy {
   /** Such as `iPad`. */
   device: string;
   isFromHere: boolean;
+  /** How many records of each kind it holds. Null if this device can't tell, such as with another passphrase. */
+  counts: Record<string, number> | null;
+  /** It holds just what is on this device now. */
+  isSameAsHere: boolean;
+  /** When this device was restored while this was its newest backup, so going back to it undoes that. */
+  restoredAt: Timestamp | null;
 }
 
 /** The optional part, in `src/core/drive`. Jobs resolve to the reason they weren't done, or null. */

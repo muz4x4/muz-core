@@ -11,6 +11,9 @@ const SLOWEST = 20;
 /** Google's own limit for a file sent in one request. A bigger one needs another way of sending, which isn't built. */
 const BIGGEST = 5 * 1024 * 1024;
 
+/** Google's own limit for one of a file's properties, its name included. */
+const LONGEST_PROPERTY = 124;
+
 /** The one folder that all of Muz's apps share. Each has its own folder inside. */
 export const SHARED_FOLDER = 'MUZ-APPS';
 
@@ -24,6 +27,8 @@ export interface DriveFile {
   device: string;
   size: number;
   createdAt: Timestamp;
+  /** A few locked words about what is in it. */
+  note: string | null;
 }
 
 export type DriveProblem = 'signed-out' | 'unreachable' | 'full' | 'gone' | 'busy' | 'refused' | 'damaged' | 'too-big' | 'not-ours';
@@ -42,6 +47,7 @@ export interface NewFile {
   deviceId: string;
   device: string;
   text: string;
+  note?: string;
 }
 
 export interface GoogleDrive {
@@ -53,6 +59,8 @@ export interface GoogleDrive {
   create(file: NewFile, folderId: string): Promise<DriveFile>;
   /** A file sent earlier, if all of it is there. One that arrived damaged goes to the bin. `sum` is from `sha256`. */
   findWhole(fileId: string, sum: string): Promise<DriveFile | null>;
+  /** The file as it is now. Null if it is gone, or in the bin. */
+  look(fileId: string): Promise<DriveFile | null>;
   /** Whether it is still there, and not in the bin. */
   isThere(fileId: string): Promise<boolean>;
   /** The app's folder inside the shared one. Either is made if it is missing. */
@@ -171,10 +179,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
       return id;
     },
     findWhole,
+    look: lookUp,
     isThere: async (fileId) => (await lookUp(fileId)) !== null,
-    async create({ id, name, role, deviceId, device, text }, folderId) {
+    async create({ id, name, role, deviceId, device, text, note }, folderId) {
       if (new TextEncoder().encode(text).length > BIGGEST) throw new DriveError('too-big');
-      const details = { id, name, parents: [folderId], mimeType: 'application/octet-stream', appProperties: { app, role, device: deviceId, kind: device } };
+      const details = { id, name, parents: [folderId], mimeType: 'application/octet-stream', appProperties: { app, role, device: deviceId, kind: device, ...(note && `note${note}`.length <= LONGEST_PROPERTY ? { note } : {}) } };
       const edge = `part-${crypto.randomUUID()}`;
       const body = [
         `--${edge}`, 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(details),
@@ -208,10 +217,10 @@ const ownerOf = (file: unknown): string | undefined => propertiesOf(file)['app']
 
 function toFile(file: unknown): DriveFile {
   const { id, name, size, createdTime } = file as Record<string, unknown>;
-  const { role, device, kind } = propertiesOf(file);
+  const { role, device, kind, note } = propertiesOf(file);
   return {
     id: String(id), name: String(name), role: role as DriveRole, deviceId: device ?? null, device: kind ?? '',
-    size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0,
+    size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0, note: note ?? null,
   };
 }
 

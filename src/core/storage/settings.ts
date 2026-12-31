@@ -54,7 +54,9 @@ export interface DriveRecord {
   /** Which data the newest backup there holds: how many changes had been made, and when the last was. Undefined until there is one. */
   holds?: string;
   lastBackupAt: Timestamp | null;
-  /** The newest backup there. */
+  /** What each backup from this device holds, so data that is already there isn't sent again. Missing in one from before 0.4.1. */
+  contents?: { id: string; print: string }[];
+  /** The backup that holds what is on this device, if one does. */
   newest: string | null;
   /** The newest backup at the time of each restore on one day, so a wrong restore can't cost the good one. */
   beforeRestores: { id: string; at: Timestamp }[];

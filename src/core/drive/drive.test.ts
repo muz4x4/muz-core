@@ -251,7 +251,7 @@ describe('backing up', () => {
     expect(backupsThere()).toHaveLength(0);
     await wait(core.drive);
     const [made] = backupsThere();
-    expect(made?.name).toMatch(new RegExp(`^${app}-\\d{4}-\\d\\d-\\d\\d-\\d{4}\\.backup$`));
+    expect(made?.name).toMatch(new RegExp(`^${app}-\\d{4}-\\d\\d-\\d\\d-\\d{4}-\\w+\\.backup$`));
     expect(made?.text).not.toContain('First');
     expect(core.real.get().backup).toMatchObject({ unsavedChanges: 0, firstUnsavedChangeAt: null });
     expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, step: null, problem: null });
@@ -337,6 +337,53 @@ describe('backing up', () => {
     expect(reopened.drive.state.get().wasInterrupted).toBe(true);
     await reopened.drive.look();
     expect(reopened.drive.state.get()).toMatchObject({ wasInterrupted: false, isBackedUp: true });
+    expect(backupsThere()).toHaveLength(1);
+  });
+
+  it('a restore adds nothing when what it brings back is there already, and the list says which backup is which', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    await core.real.edit(write('Phone only'));
+    await wait(core.drive);
+    const [first, second] = backupsThere();
+    const other = google.put({ appProperties: { app, role: 'backup', device: 'another-device', kind: 'iPad' } });
+    const restore = async (file: typeof first) => {
+      const opened = await core.backups.open(file?.text ?? '');
+      if (opened) await core.backups.restore(core.real, opened);
+      await wait(core.drive);
+    };
+    for (let tried = 0; tried < 3; tried += 1) {
+      await restore(first);
+      expect(core.real.get().backup.firstUnsavedChangeAt).toBeNull();
+      await restore(second);
+    }
+    await restore(first);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, problem: null });
+    expect(backupsThere()).toEqual([first, second, other]);
+    expect((await core.drive.list()).backups).toMatchObject([
+      { id: other.id, isFromHere: false, counts: null, isSameAsHere: false },
+      { id: second?.id, counts: { notes: 2 }, isSameAsHere: false, restoredAt: expect.any(Number) },
+      { id: first?.id, counts: { notes: 1 }, isSameAsHere: true },
+    ]);
+    // Google can read this part of a file.
+    expect(second?.appProperties['note']).toMatch(/^[\w+/=]{40,}$/);
+    // A backup locked with the old passphrase isn't the same as one with the new.
+    await core.backups.setPassphrase('other words for tests');
+    await core.real.edit(write('Phone only'));
+    await core.real.edit(without('Phone only'));
+    await wait(core.drive);
+    expect(backupsThere()).toHaveLength(4);
+  });
+
+  it('a restore still makes a backup when the one it matches is gone from Drive', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const [first] = backupsThere();
+    const opened = await core.backups.open(first?.text ?? '');
+    if (!first || !opened) throw new Error('No backup');
+    first.trashed = true;
+    await core.backups.restore(core.real, opened);
+    await wait(core.drive);
     expect(backupsThere()).toHaveLength(1);
   });
 
@@ -641,7 +688,7 @@ describe('restoring', () => {
       return { ...found, body: JSON.stringify({ files: [...JSON.parse(found.body).files, { ...theirs, size: '6' }] }) };
     };
     expect((await core.drive.list()).backups).toHaveLength(1);
-    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true })).rejects.toThrow('no longer');
+    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true, counts: null, isSameAsHere: false, restoredAt: null })).rejects.toThrow('no longer');
     for (let made = 0; made < 9; made += 1) {
       await core.real.edit(write(`Note ${made}`));
       await core.drive.backUpNow();

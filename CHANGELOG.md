@@ -2,6 +2,12 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.4.1
+- **Restore says what each backup in Google Drive holds,** such as `6 items`. It marks the one that is the same as this device now, and the one from just before a restore. This device's backups are listed apart from other devices', and two made in the same minute show seconds.
+- **Restoring no longer adds a backup that is already there.** Before, every restore made another copy about 20 seconds later, so a few tries filled the list with rows that looked alike.
+- The name of a backup in Drive ends with the kind of device, such as `iPad`.
+- The number of items is locked with your passphrase, so Google can't read it. Backups made before this version don't show one.
+
 ## 0.4.0
 - **Backs up to your own Google Drive, by itself.** Connect it from the Backup screen. Backups are locked with your passphrase, and go in `MUZ-APPS`, in a folder for the app. Each device keeps 7, spread over the days it was used.
 - **Restore lists what is in Google Drive,** also on a new device.
