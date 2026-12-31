@@ -129,6 +129,19 @@ describe('a file that can’t be trusted', () => {
   });
 });
 
+it.each([
+  ['drops a whole kind of data', () => ({})],
+  ['adds a kind the app doesn’t have', (records: Records) => ({ ...records, others: {} })],
+  ['leaves a record the app can’t use', (records: Records) => ({ ...records, notes: { n: { title: 5 } } })],
+])('refuses a change that %s, and still opens afterwards', async (_, change) => {
+  const core = await start();
+  await core.real.edit(write('Kept'));
+  expect(await core.real.edit(change)).not.toBeNull();
+  const again = await start();
+  expect(again.damage.get()).toBeNull();
+  expect(Object.keys(again.real.get().data.records['notes'] ?? {})).toEqual(['Kept']);
+});
+
 it('finishes a restore even if the passphrase can’t be kept', async () => {
   const core = await start();
   await core.real.edit(write('First'));

@@ -24,6 +24,8 @@ export async function openApp(parts: Omit<CoreParts, 'updates' | 'onChanging'>, 
   const fail = (error: unknown) => {
     hasFailed = true;
     root.render(<StartProblem error={error} version={parts.version} updates={updates} />);
+    // A fixed version may be out already, and nothing else would look for it yet.
+    void updates.check();
   };
 
   const slow = setTimeout(() => fail(new SlowStartError('Your data is taking a long time to open. If the app is open in another window, close that one.')), SLOW_AFTER);

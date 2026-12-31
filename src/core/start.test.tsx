@@ -32,8 +32,10 @@ it('still gets a fixed version when the data can’t be opened', async () => {
   expect(screen.getByRole('heading', { name: 'Update the app' })).toBeTruthy();
   expect(screen.getByText(/^Version 1\.0\.0\./)).toBeTruthy();
   expect(mayReopen()).toBe(true);
+  // It looks for one by itself, and again when asked.
+  expect(updates.check).toHaveBeenCalledTimes(1);
   await act(async () => screen.getByRole('button', { name: 'Try again' }).click());
-  expect(updates.check).toHaveBeenCalled();
+  expect(updates.check).toHaveBeenCalledTimes(2);
   act(() => state.set({ stage: 'downloading', isSlow: false, hasReopened: false }));
   expect(screen.getByText(/Getting the new version/)).toBeTruthy();
   act(() => state.set({ stage: 'ready', version: '1.0.1', isOverdue: false }));

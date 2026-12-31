@@ -83,7 +83,7 @@ it('saves an item as it is typed, and never half an amount', async () => {
 it('shows a save that failed over any screen', async () => {
   const [one, other] = [await started(), await start()];
   await show(one);
-  await other.real.edit(() => demo());
+  await other.real.edit((now) => ({ ...now, ...demo() }));
   await userEvent.click(screen.getByRole('checkbox', { name: 'Bike service is done' }));
   expect(await screen.findByRole('alertdialog', { name: 'That wasn’t saved' })).toBeTruthy();
 });

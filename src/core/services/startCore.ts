@@ -1,4 +1,4 @@
-import { changeFormat, checkConfig, checkRecords, countRecords, emptyData, NEVER_CHANGED, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
+import { changeFormat, checkConfig, checkRecords, countRecords, emptyData, NEVER_CHANGED, readSavedData, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
 import {
   createRepository, createSettings, forgetful, openDatabase, openRollback, openSaved, type ChangeFailure, type LastUpdate, type Opened, type RollbackCopy, type SettingsStore,
 } from '../storage';
@@ -80,7 +80,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   const enterDemo = () => {
     session.put('demo');
     const data = { ...emptyData(kinds), records: { ...emptyData(kinds).records, ...parts.demo() } };
-    workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { check: (next) => checkRecords(next, kinds) }) });
+    workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { check: (next) => checkAll(next, kinds) }) });
   };
   // An update may have reopened the app during the demo.
   if (session.has('demo') && damage.get() === null && opened.stage !== 'view-only') enterDemo();
@@ -132,8 +132,11 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   };
 }
 
+/** The same checks as when it is opened, so nothing can be saved that would then be refused. */
+const checkAll = (data: SavedData, kinds: RecordKinds): void => checkRecords(readSavedData(data, kinds), kinds);
+
 function openStore(opened: Opened, database: Parameters<typeof createRepository>[0], kinds: RecordKinds, version: string): DataStore {
-  const check = (data: SavedData) => checkRecords(data, kinds);
+  const check = (data: SavedData) => checkAll(data, kinds);
   if (opened.stage === 'new' || opened.stage === 'damaged') {
     return createDataStore(createRepository(database, version, 0, opened.stage === 'damaged'), { data: emptyData(kinds), backup: NEVER_CHANGED }, { check });
   }
