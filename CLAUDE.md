@@ -45,7 +45,7 @@ Lint enforces this. The core never uses `src/app`, or it couldn't be copied.
 4. All Muz's apps share storage at `muz4x4.github.io`, so every name starts with `repoName`, which never changes.
 
 ## Keeping personal data out of the repo
-No secrets, email addresses, real people's names or real data in files, commits, pull requests, screenshots or tests. `npm run privacy` looks for them. Your own words to look for go in `.personal-words`, which Git ignores.
+No secrets, email addresses, real people's names or real data in files, commits, pull requests, screenshots or tests. `npm run privacy` looks for them. Your own words to look for go in `.personal-words`, which Git ignores, or on one line in the environment variable `PERSONAL_WORDS_LINE`, with `|` between them.
 
 ## Gotchas
 1. A box that is kept in a draft, or saved as it is typed, carries `data-saves`. Without it, a saved item left open counts as typed in and holds up updates.
