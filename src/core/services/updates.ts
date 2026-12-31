@@ -269,8 +269,9 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     for (const event of TOUCHES) window.addEventListener(event, quietMoment.touched, { passive: true });
     quietMoment.start();
     await connect();
-    // It opened itself afresh to get a new version, so see whether that worked.
-    if (reopened.wasFrom(version)) void check();
+    // Always, because a new version can take over just as this page opens. Nothing here hears of that, so an old page would
+    // stay until the next look, half an hour later (31 December 2026). It also shows whether opening afresh has worked.
+    void check();
   }
 
   async function check(): Promise<CheckResult> {

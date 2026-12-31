@@ -106,6 +106,43 @@ test('a device that missed several versions catches up in one go', async ({ page
   }
 });
 
+test('a page of the old version that opens just as the new one takes over still updates by itself', async ({ page }) => {
+  test.setTimeout(60_000);
+  const site = await openSite(VERSIONS.first.folder);
+  try {
+    await page.goto(site.address);
+    await skipSetup(page);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    // The new version takes over once the old page is here, but before the app in it has looked.
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('has-raced')) return;
+      const ask = navigator.serviceWorker.getRegistration.bind(navigator.serviceWorker);
+      navigator.serviceWorker.getRegistration = async () => {
+        const found = await ask();
+        const waiting = found?.waiting;
+        if (!waiting || sessionStorage.getItem('has-raced')) return found;
+        sessionStorage.setItem('has-raced', 'yes');
+        const isOver = new Promise((resolve) => { navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }); });
+        waiting.postMessage({ type: 'SKIP_WAITING' });
+        await isOver;
+        return ask();
+      };
+    });
+    await page.evaluate(() => { location.hash = '#/backup'; });
+    await page.reload();
+    site.release(VERSIONS.plain.folder);
+    // The open Backup screen holds the update, so it is only stored.
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
+    await expect(page.getByText('Finish or leave this screen to update.')).toBeVisible({ timeout: 15_000 });
+    await page.evaluate(() => { history.replaceState(null, '', '#/'); });
+    await page.reload();
+    await expect(pill(page, VERSIONS.plain.version)).toBeVisible({ timeout: 25_000 });
+    expect(await page.evaluate(() => sessionStorage.getItem('has-raced'))).toBe('yes');
+  } finally {
+    site.close();
+  }
+});
+
 // Until it is opened a second time, a new copy isn't run from its stored files, and hears less about new versions.
 test('a new copy of the app gets its first update by itself, however slowly it arrives', async ({ page }) => {
   test.setTimeout(60_000);

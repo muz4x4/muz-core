@@ -86,6 +86,7 @@ it('says when a download is slow', async () => {
 
 it('tries a failed download again a few times, and then waits for the next check', async () => {
   const updates = await start();
+  registration.update.mockClear();
   registration.update.mockImplementation(async () => {
     const worker = registration.begin();
     worker.state = 'redundant';
@@ -97,6 +98,13 @@ it('tries a failed download again a few times, and then waits for the next check
   expect(updates.state.get()).toEqual({ stage: 'current' });
   await vi.advanceTimersByTimeAsync(20 * 60_000);
   expect(registration.update).toHaveBeenCalledTimes(4);
+});
+
+it('notices as it opens that a newer version took over just before, when no event came', async () => {
+  // The new version is in control already, so nothing is waiting or on its way.
+  await start(() => true);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(reopen).toHaveBeenCalledTimes(1);
 });
 
 it('keeps following a newer version when an older download is dropped for it', async () => {
@@ -403,6 +411,7 @@ it('doesn’t count the time asleep as time that the new version was held up', a
 });
 
 it('keeps a short history, also after opening afresh, and survives a damaged one', async () => {
+  fetchVersion.mockImplementation(async () => new Response('{"version":"1.0.0"}'));
   const updates = await start(() => true);
   finish(registration.begin());
   await vi.advanceTimersByTimeAsync(10_000);

@@ -8,6 +8,7 @@ The number is the version of the app and of the core. An app takes a new core ve
 - **Rollback copies go to Drive too,** as a second copy, listed apart from the backups.
 - A backup that was cut off is made again. When Google wants a new sign-in, the app asks.
 - It is backup only. Syncing isn't built yet. A backup over 5 MB isn't sent, and the app says so.
+- **An old page no longer stays when a new version takes over just as it opens.** Before, the app could stay on the old version until it was left and opened again, or for half an hour.
 - For apps: `drive` in `config.ts` turns it on, with a `googleClientId`. Then run `copy-core.ts` again to get `src/core/drive`, add the app's address to the Google project, and take the new `vite.config.ts`. `DataStore` and `Repository` have `isCurrent`.
 
 ## 0.3.6
