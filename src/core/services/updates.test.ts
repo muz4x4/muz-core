@@ -9,6 +9,7 @@ class PretendWorker extends EventTarget {
 class PretendRegistration extends EventTarget {
   installing: PretendWorker | null = null;
   waiting: PretendWorker | null = null;
+  active: PretendWorker | null = null;
   update = vi.fn(async () => undefined);
   unregister = vi.fn(async () => true);
   /** A new version starts to download. */
@@ -22,7 +23,12 @@ class PretendRegistration extends EventTarget {
 let registration: PretendRegistration;
 let fetchVersion = vi.fn<() => Promise<Response>>();
 
+/** Each pretend app listens to the page, which outlives it. Left there, it would act in the next test. */
+let listening: Parameters<Document['addEventListener']>[] = [];
 beforeEach(() => {
+  const listen = document.addEventListener.bind(document);
+  vi.spyOn(document, 'addEventListener').mockImplementation((...all: Parameters<Document['addEventListener']>) => { listening.push(all); listen(...all); });
+  localStorage.clear();
   vi.useFakeTimers();
   reopen.mockClear();
   sessionStorage.clear();
@@ -33,6 +39,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchVersion);
 });
 afterEach(() => {
+  for (const [type, listener] of listening) document.removeEventListener(type, listener);
+  listening = [];
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -58,14 +67,14 @@ it('is ready when the download ends, even if the version’s number never arrive
   expect(updates.state.get()).toEqual({ stage: 'downloading', isSlow: false, hasReopened: false });
   finish(worker);
   worker.dispatchEvent(new Event('statechange'));
-  expect(updates.state.get()).toEqual({ stage: 'ready', version: null, isOverdue: false });
+  expect(updates.state.get()).toEqual({ stage: 'ready', version: null, isOverdue: false, hasTried: false });
 });
 
 it('notices a download that ended while the device slept, when no event came', async () => {
   const updates = await start();
   finish(registration.begin());
   await vi.advanceTimersByTimeAsync(5_000);
-  expect(updates.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: false });
+  expect(updates.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: false, hasTried: false });
 });
 
 it('says when a download is slow', async () => {
@@ -169,9 +178,9 @@ it('says a new version is overdue when it has been ready for a minute, whatever 
   const updates = await start(() => false);
   finish(registration.begin());
   await vi.advanceTimersByTimeAsync(5_000);
-  expect(updates.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: false });
+  expect(updates.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: false, hasTried: false });
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(updates.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: true });
+  expect(updates.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: true, hasTried: false });
 });
 
 it('says at once that opening afresh did not help, when the same download is still going', async () => {
@@ -246,14 +255,14 @@ it.each(['finds nothing', 'never answers', 'fails'])('says a published version i
   const result = updates.check();
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await result).toBe('found');
-  expect(updates.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: false });
+  expect(updates.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: false, hasTried: false });
   await vi.advanceTimersByTimeAsync(1_000);
   expect(reopen).toHaveBeenCalledTimes(1);
 
   // Opening afresh didn't help. It says so again, and leaves the next step to the user.
   const again = await start(() => true);
   await vi.advanceTimersByTimeAsync(60 * 60_000);
-  expect(again.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: true });
+  expect(again.state.get()).toEqual({ stage: 'ready', version: '9.9.9', isOverdue: true, hasTried: true });
   expect(reopen).toHaveBeenCalledTimes(1);
   expect(registration.unregister).not.toHaveBeenCalled();
 });
@@ -307,4 +316,81 @@ it('still finds a new version when the browser never answers as the app opens', 
   document.dispatchEvent(new Event('visibilitychange'));
   await vi.advanceTimersByTimeAsync(20_000);
   expect(updates.state.get()).toMatchObject({ stage: 'ready', version: '9.9.9' });
+});
+
+describe('on a new copy of the app that hasn’t been opened a second time', () => {
+  beforeEach(() => void Object.assign(navigator.serviceWorker, { controller: null }));
+
+  it('waits for the new version to arrive before it opens afresh', async () => {
+    registration.active = new PretendWorker();
+    const updates = await start(() => true);
+    registration.update.mockImplementation(async () => void registration.begin());
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(updates.state.get().stage).toBe('downloading');
+    expect(reopen).not.toHaveBeenCalled();
+    // Nothing is using the older version, so the new one goes straight in, with no wait.
+    const worker = registration.installing as PretendWorker;
+    worker.state = 'activating';
+    registration.installing = null;
+    worker.dispatchEvent(new Event('statechange'));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(reopen).toHaveBeenCalledTimes(1);
+  });
+
+  it('doesn’t take the first version to be stored for a new one, unless it is newer than the page', async () => {
+    fetchVersion.mockImplementation(async () => new Response('{"version":"1.0.0"}'));
+    const updates = await start(() => true);
+    registration.begin();
+    expect(await updates.check()).toBe('newest');
+    expect(updates.state.get()).toEqual({ stage: 'current' });
+    fetchVersion.mockImplementation(async () => new Response('{"version":"9.9.9"}'));
+    expect(await updates.check()).toBe('found');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(updates.state.get().stage).toBe('downloading');
+    expect(reopen).not.toHaveBeenCalled();
+  });
+});
+
+it('switches without a long wait when opening afresh is what brought the new version, and tries that only once', async () => {
+  const updates = await start(() => true);
+  await updates.check();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(reopen).toHaveBeenCalledTimes(1);
+
+  // The page has opened again, and now the browser gets the new version.
+  const again = await start(() => true);
+  const worker = registration.begin();
+  finish(worker);
+  worker.dispatchEvent(new Event('statechange'));
+  expect(again.state.get()).toMatchObject({ stage: 'ready', isOverdue: false, hasTried: false });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(worker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  expect(reopen).toHaveBeenCalledTimes(2);
+
+  const last = await start(() => true);
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  expect(last.state.get()).toMatchObject({ stage: 'ready', isOverdue: true, hasTried: true });
+  expect(reopen).toHaveBeenCalledTimes(2);
+});
+
+it('doesn’t count the time asleep as time that the new version was held up', async () => {
+  const updates = await start(() => false);
+  finish(registration.begin());
+  await vi.advanceTimersByTimeAsync(5_000);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(updates.state.get()).toMatchObject({ isOverdue: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(updates.state.get()).toMatchObject({ isOverdue: false });
+});
+
+it('keeps a short history, also after opening afresh, and survives a damaged one', async () => {
+  const updates = await start(() => true);
+  finish(registration.begin());
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect((await start()).history().map(({ what }) => what)).toEqual(['Opened version 1.0.0', 'Getting a new version', 'A new version is ready', 'Switching to the new version', 'Opening the app afresh', 'Opened version 1.0.0', 'A new version is ready']);
+  for (let count = 0; count < 60; count += 1) updates.reopen();
+  expect(updates.history()).toHaveLength(40);
+  localStorage.setItem('demo-app:update-history', '{broken');
+  expect(updates.history()).toEqual([]);
 });

@@ -3,6 +3,9 @@ import { kindName, readTestBuild, type TestKind } from './kinds';
 
 const ACTIONS = 'https://github.com/muz4x4/muz-core/actions/workflows/test-version.yml';
 
+/** To the second, because that is what tells one cause from another. */
+const TIME = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
 interface Check {
   title: string;
   detail: string;
@@ -14,7 +17,7 @@ interface Check {
 export function TestVersionScreen() {
   const core = useCore();
   const { testKind } = readTestBuild(__BUILD_EXTRA__);
-  const { version, lastUpdate, failure } = core;
+  const { version, lastUpdate, failure, updates } = core;
   const arrivedAt = failure?.at ?? lastUpdate?.at;
   return (
     <>
@@ -31,6 +34,9 @@ export function TestVersionScreen() {
             <Rows>{checksFor(core, testKind).map(({ title, detail, isRight }) => <Row key={title} title={title} detail={detail} end={isRight === null ? <span /> : isRight ? <Light colour="green" /> : <span style={{ color: 'var(--problem)', fontWeight: 700 }}><Icon name="mark" /> No</span>} />)}</Rows>
           </>
         )}
+        <SectionTitle>Update history</SectionTitle>
+        <Note>What updating did on this device, newest first. It holds nothing you typed.</Note>
+        <Rows>{updates.history().reverse().map(({ at, what }, place) => <Row key={place} title={what} detail={TIME.format(at)} />)}</Rows>
         <Note>To make another, open Muz Core on GitHub, then Actions, Test version, Run workflow.</Note>
         <LinkButton href={ACTIONS}>Open GitHub</LinkButton>
       </Page>

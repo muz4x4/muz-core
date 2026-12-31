@@ -23,7 +23,7 @@ export function useReadyUpdate() {
   const update = useStore(updates.state);
   const draft = useStore(useWorkspace().draft);
   // What holds an update can change without anything telling this.
-  useNow(LOOK_EVERY);
+  const now = useNow(LOOK_EVERY);
   if (update.stage !== 'ready') return null;
   const held = hold();
   /** Such as `item`. */
@@ -31,6 +31,8 @@ export function useReadyUpdate() {
   return {
     version: update.version,
     isOverdue: update.isOverdue,
+    /** Each touch puts the switch off, so then the cause is known. */
+    isJustTouched: !update.hasTried && now < lastTouch() + 2 * QUIET_FOR,
     what,
     canSave: draft?.canSave === true,
     /** Null when there is nothing the user can do about it. */

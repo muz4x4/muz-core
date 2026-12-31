@@ -1,4 +1,5 @@
 import { isNewer } from '../domain';
+import { createHistory, type HistoryEntry } from './history';
 import { createQuietMoment, TOUCHES } from './quietMoment';
 import { createStore, type Store } from './store';
 
@@ -22,11 +23,12 @@ const MORE_TRIES = 3;
 /**
  * `hasReopened` means the app has already opened itself afresh to get the new version, and that didn't help.
  * `isOverdue` means that too, or that the new version has been ready for a while without taking over.
+ * `hasTried` means that the app has tried to switch to it, and that didn't work.
  */
 export type UpdateState =
   | { stage: 'current' }
   | { stage: 'downloading'; isSlow: boolean; hasReopened: boolean }
-  | { stage: 'ready'; version: string | null; isOverdue: boolean };
+  | { stage: 'ready'; version: string | null; isOverdue: boolean; hasTried: boolean };
 
 /** `failed` covers no answer from the app's address, and a version that is there but couldn't be fetched. */
 export type CheckResult = 'found' | 'newest' | 'failed';
@@ -39,6 +41,8 @@ export interface Updates {
   switchNow(): void;
   /** Opens the app afresh, for a download that is going nowhere. Saved data stays. */
   reopen(): void;
+  /** What updating did here, oldest first. */
+  history(): HistoryEntry[];
 }
 
 /**
@@ -88,6 +92,7 @@ export async function switchBeforeStart(): Promise<boolean> {
  */
 export function createUpdates(repoName: string, version: string, mayReopen: () => boolean, reopen: () => void = reopenForSure): Updates {
   const reopened = reopenings(repoName);
+  const history = createHistory(repoName);
   const state = createStore<UpdateState>({ stage: 'current' });
   let registration: ServiceWorkerRegistration | undefined;
   let isSwitching = false;
@@ -99,12 +104,25 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   let isCutOff = false;
   /** The new version has arrived, but only the worker in use can see it. This page has lost touch with it. */
   let isOutOfTouch = false;
+  let isHeldNoted = false;
+
+  /** Opening afresh can be what brought the new version here. Letting it take over is then a step not tried yet. */
+  const isNewStep = () => Boolean(registration?.waiting) && !isCutOff && !reopened.wasToSwitch();
+  const hasTried = () => reopened.wasFrom(version) && !isNewStep();
 
   const quietMoment = createQuietMoment({
-    isWanted: () => !isSwitching && (state.get().stage === 'ready' || isStuck()) && !reopened.isRecentFrom(version) && !(isCutOff && reopened.wasFrom(version)),
-    isAllowed: () => !document.hidden && mayReopen(),
+    isWanted: () => !isSwitching && (state.get().stage === 'ready' || isStuck()) && (isNewStep() || !reopened.isRecentFrom(version)) && !(isCutOff && reopened.wasFrom(version)),
+    isAllowed,
     run: () => (isStuck() ? reopenStuck() : switchNow()),
   });
+
+  function isAllowed(): boolean {
+    if (document.hidden) return false;
+    const may = mayReopen();
+    if (!may && !isHeldNoted) history.note('Waiting for the user to finish something');
+    isHeldNoted = !may;
+    return may;
+  }
 
   function isStuck(): boolean {
     const now = state.get();
@@ -113,7 +131,8 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
 
   function reopenStuck(): void {
     isSwitching = true;
-    reopened.note(version);
+    reopened.note(version, registration?.waiting != null || isOutOfTouch);
+    history.note('Opening the app afresh');
     reopen();
   }
 
@@ -136,9 +155,10 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
 
   function switchNow(): void {
     isSwitching = true;
+    history.note('Switching to the new version');
     if (registration?.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });
     else if (isOutOfTouch) navigator.serviceWorker.controller?.postMessage({ type: 'PASS_ON_SKIP_WAITING' });
-    else return isCutOff ? void switchCutOff() : reopen();
+    else return isCutOff ? void switchCutOff() : reopenStuck();
     // The new version should take over at once. If not, opening afresh gives it another chance to.
     takingOver = setTimeout(reopenStuck, SWITCH_WITHIN);
   }
@@ -146,7 +166,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   /** Whatever keeps it from taking over, known or not, the main screen says so once it is overdue. */
   function sayReady(published: string | null): void {
     clearTimeout(waitingLong);
-    state.set({ stage: 'ready', version: published, isOverdue: reopened.wasFrom(version) });
+    state.set({ stage: 'ready', version: published, isOverdue: hasTried(), hasTried: hasTried() });
     waitingLong = setTimeout(() => {
       const now = state.get();
       if (now.stage === 'ready') state.set({ ...now, isOverdue: true });
@@ -158,6 +178,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     clearInterval(watching);
     failures = 0;
     isCutOff = false;
+    history.note('A new version is ready');
     sayReady(null);
     void publishedVersion().then((published) => {
       const now = state.get();
@@ -165,9 +186,16 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     });
   }
 
-  function follow(worker: ServiceWorker | null, isHeldOver = false): void {
-    // With no controller this is the first visit, so there is nothing to update from.
-    if (!worker || !navigator.serviceWorker.controller) return;
+  /**
+   * False while the first version ever is being stored, because there is nothing to update from. After that, a page can
+   * still have no controller: a new copy of the app has none until it is opened a second time (seen on an iPhone,
+   * 31 December 2026).
+   */
+  const isStored = () => navigator.serviceWorker.controller !== null || Boolean(registration?.active);
+
+  function follow(worker: ServiceWorker | null | undefined, isHeldOver = false): void {
+    if (!worker) return;
+    history.note('Getting a new version');
     clearInterval(watching);
     isCutOff = false;
     isOutOfTouch = false;
@@ -208,13 +236,15 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     const found = await within(ANSWER_WITHIN, navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' }));
     if (!found || registration) return;
     registration = found;
-    registration.addEventListener('updatefound', () => follow(registration?.installing ?? null));
-    if (registration.waiting && navigator.serviceWorker.controller) announce();
+    registration.addEventListener('updatefound', () => { if (isStored()) follow(registration?.installing); });
+    if (!isStored()) return;
+    if (registration.waiting) announce();
     follow(registration.installing, reopened.wasFrom(version));
   }
 
   async function start(): Promise<void> {
     if (!canUpdate()) return;
+    history.note(`Opened version ${version}${navigator.serviceWorker.controller ? '' : ', not from its stored copy'}`);
     const hadController = navigator.serviceWorker.controller !== null;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (isSwitching) {
@@ -227,6 +257,12 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     setInterval(() => void check(), CHECK_EVERY);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
+      const now = state.get();
+      if (now.stage === 'ready') {
+        history.note('Came back to the app');
+        // Time asleep doesn't count, because the app couldn't switch then.
+        sayReady(now.version);
+      }
       void check();
       quietMoment.cameBack();
     });
@@ -242,15 +278,21 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     if (!registration) await connect();
     const [, published] = await Promise.all([within(ANSWER_WITHIN, registration?.update()), publishedVersion()]);
     // A device that slept can miss the events that say a version is on its way or here.
-    if (state.get().stage === 'current' && registration?.waiting && navigator.serviceWorker.controller) announce();
-    if (state.get().stage === 'current') follow(registration?.installing ?? null);
+    if (state.get().stage === 'current' && registration?.waiting && isStored()) announce();
+    if (state.get().stage === 'current' && isStored()) follow(registration?.installing);
     if (state.get().stage !== 'current') return 'found';
 
     if (published === null) return 'failed';
     if (!isNewer(published, version)) return 'newest';
     // A failed download has its own tries first.
     if (failures > 0 && failures <= RETRY_AFTER.length) return 'failed';
+    // The first version to be stored can be newer than this page. Opening afresh before it is here would only bring this one back.
+    if (registration?.installing) {
+      follow(registration.installing);
+      return 'found';
+    }
     isCutOff = true;
+    history.note('A new version is out, but the browser hasn’t brought it');
     sayReady(published);
     return 'found';
   }
@@ -263,6 +305,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     check,
     switchNow,
     reopen: reopenStuck,
+    history: history.read,
   };
 }
 
@@ -296,15 +339,18 @@ function canUpdate(): boolean {
 
 /** What this app remembers about opening itself afresh. Kept only until the app is closed. */
 function reopenings(repoName: string) {
-  const [atKey, fromKey] = [`${repoName}:reopened-at`, `${repoName}:reopened-from`];
+  const [atKey, fromKey, whyKey] = [`${repoName}:reopened-at`, `${repoName}:reopened-from`, `${repoName}:reopened-to-switch`];
   /** True if this version has already opened itself afresh, and is still here. */
   const wasFrom = (version: string) => sessionStorage.getItem(fromKey) === version;
   return {
-    note(version: string): void {
+    /** `isToSwitch` is false when the new version wasn't here yet, so opening afresh was to get it. */
+    note(version: string, isToSwitch: boolean): void {
       sessionStorage.setItem(atKey, String(Date.now()));
       sessionStorage.setItem(fromKey, version);
+      sessionStorage.setItem(whyKey, String(isToSwitch));
     },
     wasFrom,
+    wasToSwitch: () => sessionStorage.getItem(whyKey) !== 'false',
     /** An older version's try brought this one, so it worked, and must not delay the next version. */
     isRecentFrom: (version: string) => wasFrom(version) && Date.now() - Number(sessionStorage.getItem(atKey)) < REOPEN_AGAIN_AFTER,
   };

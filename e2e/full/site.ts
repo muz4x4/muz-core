@@ -13,6 +13,7 @@ export async function openSite(first: string) {
   let releases = 0;
   let onlyNumber: string | null = null;
   let isSavingStuck = false;
+  let wait = 0;
   const server = createServer((request, response) => {
     const path = normalize(new URL(request.url ?? '/', 'http://localhost').pathname.replace(BASE, '/'));
     const send = (type: string, body: string | Buffer) => void response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' }).end(body);
@@ -23,11 +24,14 @@ export async function openSite(first: string) {
     if (path.endsWith('worker-fetch.js')) return send('text/javascript', readFileSync(file, 'utf8').replace('GIVE_UP_AFTER = 90_000', 'GIVE_UP_AFTER = 3_000'));
     // The same build twice has to look new.
     if (path.endsWith('sw.js')) return send('text/javascript', `${readFileSync(file, 'utf8')}\n// Release ${releases}${isSavingStuck ? '\nCacheStorage.prototype.match = () => new Promise(() => undefined);' : ''}`);
-    send(TYPES[extname(file)] ?? 'application/octet-stream', readFileSync(file));
+    const isAsset = path.includes('assets/');
+    setTimeout(() => send(TYPES[extname(file)] ?? 'application/octet-stream', readFileSync(file)), isAsset ? wait : 0);
   });
   await new Promise<void>((resolve) => server.listen(0, 'localhost', resolve));
   return {
     address: `http://localhost:${(server.address() as AddressInfo).port}${BASE}`,
+    /** Every file of the app takes this long to arrive, as on a phone's connection. */
+    slowDown(time: number) { wait = time; },
     release(next: string) { folder = next; releases += 1; isSavingStuck = false; },
     releaseStuck() { releases += 1; isSavingStuck = true; },
     publishNumberOnly(version: string) { onlyNumber = version; },

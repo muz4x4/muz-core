@@ -105,3 +105,22 @@ test('a device that missed several versions catches up in one go', async ({ page
     site.close();
   }
 });
+
+// Until it is opened a second time, a new copy isn't run from its stored files, and hears less about new versions.
+test('a new copy of the app gets its first update by itself, however slowly it arrives', async ({ page }) => {
+  test.setTimeout(60_000);
+  const site = await openSite(VERSIONS.first.folder);
+  try {
+    await page.goto(site.address);
+    await skipSetup(page);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+    site.slowDown(3_000);
+    site.release(VERSIONS.plain.folder);
+    await comeBack(page);
+    await expect(pill(page, VERSIONS.plain.version)).toBeVisible({ timeout: 40_000 });
+    expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  } finally {
+    site.close();
+  }
+});

@@ -30,7 +30,7 @@ function Messages() {
     return (
       <>
         <Bar tone="warning" title={ready.ask ? 'Update ready' : ready.version ? `Version ${ready.version} is ready` : 'A new version is ready'} buttons={ask}>
-          {ready.ask ? ready.ask : ready.isOverdue ? 'It hasn’t taken over by itself, and the cause isn’t known. If Update now doesn’t help, close the app fully and open it again. Your data stays.' : 'It may fix the update that failed.'}
+          {ready.ask ? ready.ask : ready.isOverdue && ready.isJustTouched ? 'It switches by itself once you haven’t touched the screen for 10 seconds.' : ready.isOverdue ? 'It hasn’t taken over by itself, and the cause isn’t known. If Update now doesn’t help, close the app fully and open it again. Your data stays.' : 'It may fix the update that failed.'}
         </Bar>
         {dialog}
       </>
