@@ -99,8 +99,8 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
     async prepare(store) {
       const refs = [...filesIn(store.get().data.records).values()];
       if (totalSize(refs) > MOST_IN_A_FILE) throw new TooManyFilesError();
-      const { files, parts } = await packFiles(fileStore, refs, config.encrypt);
-      return { ...(await prepare(store, files)), parts };
+      const { files, parts, missing } = await packFiles(fileStore, refs, config.encrypt);
+      return { ...(await prepare(store, files)), parts, ...(missing > 0 ? { missing } : {}) };
     },
     prepareForDrive: (store, device, files) => prepare(store, files, device),
     lockName: () => lockName(lock),
@@ -133,7 +133,8 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
     },
     async confirm(store) {
       const file = unfinished.get();
-      if (file && (await store.confirmBackup(file.madeAt, file.held)) === null) await drop();
+      // Without all of its files it isn't a whole backup, so the light doesn't change.
+      if (file && (file.missing || (await store.confirmBackup(file.madeAt, file.held)) === null)) await drop();
     },
     drop,
     async open(text, passphrase) {

@@ -146,7 +146,7 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
     if (files.length === 0) return;
     let isCurrent = true;
     void (async () => {
-      const missing = await fileStore.missing(files.map(({ file }) => file));
+      const missing = await fileStore.claim(files.map(({ file }) => file));
       const next = files.filter(({ file }) => missing.has(file));
       const kept = chosen.from === 'file' ? chosen.opened.files ?? {} : {};
       const lost = copy && drive ? await drive.gone(next, kept) : next.filter(({ file }) => !kept[file]);

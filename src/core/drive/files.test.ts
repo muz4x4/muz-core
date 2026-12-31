@@ -2,10 +2,12 @@
 import 'fake-indexeddb/auto';
 import { Blob as RealBlob } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
+import { openDB } from 'idb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { seal } from '../backup';
 import { filesIn, type FileRef, type Records } from '../domain';
 import { bringFiles, createUpdates, splitBackup, startCore, type Core, type Drive, type DrivePlugin } from '../services';
-import { openFileStore, PIECE } from '../storage';
+import { openFileStore, openRollback, PIECE } from '../storage';
 import { notes, TEST_CONFIG } from '../testing';
 import { takeAnswer, type SignInAnswer } from './googleSignIn';
 import { openDrive } from './openDrive';
@@ -96,7 +98,7 @@ async function restore(core: Ready, place = 0): Promise<{ gone: FileRef[]; broke
   const opened = (await core.backups.open(text)) ?? (await core.backups.open(text, PASSPHRASE));
   if (!opened) throw new Error('Not opened');
   const refs = [...filesIn(opened.data.records).values()];
-  const missing = await core.fileStore.missing(refs.map(({ file }) => file));
+  const missing = await core.fileStore.claim(refs.map(({ file }) => file));
   const wanted = refs.filter(({ file }) => missing.has(file));
   const gone = await core.drive.gone(wanted, opened.files ?? {});
   const broken = await core.drive.bring(wanted.filter((ref) => !gone.includes(ref)), opened.files ?? {});
@@ -433,6 +435,252 @@ describe('clearing out', () => {
   }, 30_000);
 });
 
+/** Google refuses every file of this size, for a reason of its own. */
+function refuseSize(size: number): void {
+  const fetching = google.fetch;
+  vi.stubGlobal('fetch', async (address: string, options: RequestInit) =>
+    (new Headers(options.headers).get('X-Upload-Content-Length') === String(size) ? new Response('{}', { status: 403 }) : fetching(address, options)));
+}
+async function losePiece(name: string, file: string): Promise<void> {
+  const database = await openDB(`${name}-files`);
+  await database.delete('pieces', [file, 0]);
+  database.close();
+}
+const namesIn = async (core: Ready, place = 0) => {
+  const { backups } = await core.drive.list();
+  const opened = await core.backups.open(await core.drive.read(backups[place] as (typeof backups)[number]));
+  return { files: Object.keys(opened?.files ?? {}), notes: Object.keys(opened?.data.records['notes'] ?? {}), waiting: backups[place]?.waiting };
+};
+
+describe('one bad file', () => {
+  it('that Google keeps refusing doesn’t cost the history, or keep the others out of the backup', async () => {
+    const core = await connected('open');
+    refuseSize(9 * MB);
+    await attach(core, 'Refused', new Uint8Array(9 * MB));
+    const good = [];
+    for (let made = 0; made < 5; made += 1) good.push(await attach(core, `Good ${made}`, randomBytes(900)));
+    await wait(core);
+    await wait(core, 10 * MINUTE);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: false, waiting: 1 });
+    expect((await namesIn(core)).files.sort()).toEqual(good.map(({ file }) => file).sort());
+    for (let day = 0; day < 6; day += 1) {
+      await core.real.edit(write(`Day ${day}`));
+      google.skip(DAY);
+      await wait(core, MINUTE);
+    }
+    const days = new Set(backupsThere().map(({ createdTime }) => createdTime.slice(0, 10)));
+    expect(days.size).toBeGreaterThanOrEqual(6);
+  }, 60_000);
+
+  it('that can’t be read on this device is named, and the others still go', async () => {
+    const core = await connected();
+    const bad = await attach(core, 'Bad', randomBytes(900));
+    for (let made = 0; made < 8; made += 1) await attach(core, `Good ${made}`, randomBytes(900));
+    await losePiece(app, bad.file);
+    await wait(core);
+    expect(filesThere()).toHaveLength(8);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: false, waiting: 1, problem: expect.stringContaining('“Bad.pdf”') });
+    expect((await namesIn(core)).files).toHaveLength(8);
+    expect(core.real.get().backup.firstUnsavedChangeAt).not.toBeNull();
+  }, 30_000);
+});
+
+describe('files missing from this device', () => {
+  const loseFiles = async () => {
+    indexedDB.deleteDatabase(`${app}-files`);
+    return start();
+  };
+  it('stay in every new backup, stay in Drive, and can be brought back', async () => {
+    const contents = randomBytes(5 * MB);
+    const ref = await attach(await connected(), 'Scan', contents);
+    await wait(await start());
+    const core = await loseFiles();
+    expect(await contentsOf(core, ref)).toBeNull();
+    for (let made = 0; made < 9; made += 1) {
+      await core.real.edit(write(`Note ${made}`));
+      await wait(core);
+    }
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, waiting: 0 });
+    expect((await namesIn(core)).files).toEqual([ref.file]);
+    expect(filesThere()).toHaveLength(1);
+    expect(await core.drive.bringBack(ref)).toBeNull();
+    expect(await contentsOf(core, ref)).toEqual(contents);
+  }, 30_000);
+
+  it('and not in Drive either are named, and the light stays yellow', async () => {
+    const ref = await attach(await connected(), 'Scan', randomBytes(900));
+    const core = await loseFiles();
+    await wait(core);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: false, waiting: 1, problem: expect.stringContaining('“Scan.pdf” can’t be found') });
+    expect(core.real.get().backup.firstUnsavedChangeAt).not.toBeNull();
+    expect(await core.drive.bringBack(ref)).toContain('isn’t in Google Drive either');
+    const { missing } = await core.backups.prepare(core.real);
+    expect(missing).toBe(1);
+  }, 30_000);
+});
+
+describe('in one short moment', () => {
+  it('a file attached while the backup is being made is never passed over', async () => {
+    const core = await connected();
+    await core.real.edit(write('First'));
+    ahead += MINUTE;
+    const all = core.fileStore.sent.all;
+    let isDone = false;
+    await attach(core, 'Early', randomBytes(300));
+    core.fileStore.sent.all = async () => {
+      const found = await all();
+      // The last look before the data is read.
+      if (!isDone && [...found.values()].some(({ isThere }) => isThere)) {
+        isDone = true;
+        await attach(core, 'Late', randomBytes(400));
+      }
+      return found;
+    };
+    await core.drive.look();
+    expect(isDone).toBe(true);
+    for (const _ of [1, 2]) await wait(core);
+    expect(filesThere()).toHaveLength(2);
+    const { files, notes: titles } = await namesIn(core);
+    expect(files).toHaveLength(2);
+    expect(titles).toContain('Late');
+    for (const { text } of backupsThere()) {
+      const opened = await core.backups.open(text);
+      const wanted = filesIn(opened?.data.records ?? {}).size;
+      const waiting = Number(backupsThere().find((file) => file.text === text)?.appProperties['waiting'] ?? 0);
+      expect(Object.keys(opened?.files ?? {}).length + waiting).toBe(wanted);
+    }
+  }, 30_000);
+
+  it('a backup that isn’t in Google’s list yet still keeps its files', async () => {
+    const core = await connected();
+    await attach(core, 'Old', randomBytes(300));
+    ahead += MINUTE;
+    const fetching = google.fetch;
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      const answer = await fetching(address, options);
+      // The backup has just arrived. The list lags, and the file has been taken off meanwhile.
+      if (backupsThere().length > 0 && google.listsAfter === 0) {
+        google.listsAfter = 5 * MINUTE;
+        for (const file of filesThere()) file.createdTime = '2025-01-01T00:00:00Z';
+        await core.real.edit(remove('Old'));
+      }
+      return answer;
+    });
+    await core.drive.look();
+    expect(filesThere()).toHaveLength(1);
+    expect((await namesIn(core).catch(() => null))?.files ?? ['not listed']).toHaveLength(1);
+  }, 30_000);
+
+  it('a file that is attached again just as it would be dropped is kept', async () => {
+    const store = openFileStore(app);
+    const again = () => store.add(fileOf('the same', 'a'), 'a');
+    const { file } = await again();
+    for (let turn = 0; turn < 12; turn += 1) {
+      await store.clearUnused(new Set(), 0);
+      const clearing = store.clearUnused(new Set(), 8 * DAY);
+      for (let i = 0; i < turn; i += 1) await new Promise((resolve) => setImmediate(resolve));
+      await Promise.all([again(), clearing]);
+      expect(String(Buffer.from(await store.piece(file, 0)))).toBe('the same');
+      expect((await store.sizes()).get(file)).toBe(8);
+    }
+  });
+});
+
+describe('small print', () => {
+  it('goes on from what Google confirmed, even if the browser isn’t shown how much has arrived', async () => {
+    const core = await connected('open');
+    google.hidesRange = true;
+    const contents = randomBytes(13 * MB);
+    await attach(core, 'Film', contents);
+    ahead += MINUTE;
+    const fetching = google.fetch;
+    let parts = 0;
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      if (address.includes('upload_id') && (parts += 1) === 3) throw new TypeError('cut');
+      return fetching(address, options);
+    });
+    await core.drive.look();
+    expect(core.drive.state.get().isBackedUp).toBe(false);
+    await wait(core);
+    expect(core.drive.state.get().isBackedUp).toBe(true);
+    expect(google.sessions.size).toBe(1);
+    // Four parts, the one that was cut, and one question about how far it was.
+    expect(parts).toBe(6);
+    expect(filesThere()[0]?.bytes.equals(contents)).toBe(true);
+  }, 30_000);
+
+  it('a file that doesn’t fit leaves nothing behind', async () => {
+    const store = openFileStore(app);
+    const put = IDBObjectStore.prototype.put;
+    let pieces = 0;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...value) {
+      if (this.name === 'pieces' && (pieces += 1) === 2) throw new DOMException('full', 'QuotaExceededError');
+      return put.apply(this, value);
+    });
+    await expect(store.add(fileOf(randomBytes(9 * MB), 'big'), 'big')).rejects.toThrow('full');
+    spy.mockRestore();
+    const database = await openDB(`${app}-files`);
+    expect(await database.count('pieces')).toBe(0);
+    expect(await database.count('files')).toBe(0);
+    database.close();
+  });
+
+  it('an app that changes to locked files never loses sight of the open one', async () => {
+    const core = await connected('open');
+    const ref = await attach(core, 'Manual', randomBytes(9 * MB));
+    await wait(core);
+    const changed = await start('locked');
+    await changed.real.edit(write('Later'));
+    google.cutParts = 1;
+    await wait(changed);
+    await changed.real.edit(write('Later still'));
+    await wait(changed);
+    for (const { text } of backupsThere()) expect(Object.keys((await changed.backups.open(text))?.files ?? {})).toEqual([ref.file]);
+    await wait(changed);
+    expect(changed.drive.state.get().isBackedUp).toBe(true);
+    expect(filesThere()).toHaveLength(2);
+  }, 30_000);
+
+  it('a backup with files says that an older app can’t open it, however small', async () => {
+    const core = await connected();
+    await attach(core, 'a', 'a');
+    await wait(core);
+    expect(JSON.parse(backupsThere()[0]?.text ?? '')).toMatchObject({ fileVersion: 2 });
+    const text = await seal(app, { files: {} }, null);
+    expect(JSON.parse(text)).toMatchObject({ fileVersion: 2 });
+    expect(JSON.parse(await seal(app, {}, null))).toMatchObject({ fileVersion: 1 });
+  });
+
+  it('the app starts even if the place for files can’t be opened', async () => {
+    const opening = indexedDB.open.bind(indexedDB);
+    const spy = vi.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
+      if (name.endsWith('-files')) throw new DOMException('broken', 'UnknownError');
+      return opening(name, version);
+    });
+    const core = await start();
+    expect(await core.real.edit(write('Still works'))).toBeNull();
+    spy.mockRestore();
+    expect((await attach(core, 'Now', 'again')).size).toBe(5);
+  });
+});
+
+describe('a rollback copy', () => {
+  it('that went up before its files is sent again once they are there', async () => {
+    const core = await connected();
+    const ref = await attach(core, 'Film', randomBytes(9 * MB));
+    const document = { ...core.real.get().data, savedBy: '0.9.0', revision: 1, backup: core.real.get().backup };
+    const rollback = await openRollback(app);
+    await rollback.put('copy', { madeAt: now(), toFormats: document.formats, document }, 'latest');
+    rollback.close();
+    const again = await start();
+    await wait(again);
+    await wait(again);
+    const copies = google.in(app, 'rollback');
+    expect(copies.map(({ appProperties }) => appProperties['waiting'])).toEqual([undefined]);
+    expect(Object.keys((await again.backups.open(copies[0]?.text ?? ''))?.files ?? {})).toEqual([ref.file]);
+  }, 30_000);
+});
+
 describe('attached files in a backup file', () => {
   it.each([true, false])('go in after the data and come back whole, with encrypt %s', async (encrypt) => {
     const core = await start(encrypt ? 'locked' : 'open', encrypt);
@@ -462,11 +710,11 @@ describe('files on the device', () => {
     const inUse = new Set([used.file]);
     await store.clearUnused(inUse, 0);
     await store.clearUnused(inUse, 6 * DAY);
-    expect((await store.missing([used.file, unused.file])).size).toBe(0);
+    expect((await store.sizes()).size).toBe(2);
     await store.clearUnused(new Set([used.file, unused.file]), 6.5 * DAY);
     await store.clearUnused(inUse, 7 * DAY);
-    expect((await store.missing([unused.file])).size).toBe(0);
+    expect((await store.sizes()).size).toBe(2);
     await store.clearUnused(inUse, 14 * DAY);
-    expect(await store.missing([used.file, unused.file])).toEqual(new Set([unused.file]));
+    expect([...(await store.sizes()).keys()]).toEqual([used.file]);
   });
 });

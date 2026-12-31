@@ -24,12 +24,14 @@ interface Parts {
 export interface FileSender {
   /** Forgets what is no longer in Drive as it was sent, so that it is sent again. `files` is all that is there. */
   check(files: readonly DriveFile[]): Promise<void>;
-  /** What is there already, and what can still be sent. One that isn't on this device or in Drive is in neither. */
-  sort(refs: Iterable<FileRef>): Promise<{ there: Record<string, KeptFile & { id: string }>; pending: FileRef[] }>;
+  /** What is there already, what can still be sent, and what is neither there nor on this device. */
+  sort(refs: Iterable<FileRef>): Promise<{ there: Record<string, KeptFile & { id: string }>; pending: FileRef[]; lost: FileRef[] }>;
+  /** Remembers one that this device sent, after it had forgotten. */
+  adopt(file: string, kept: KeptFile & { id: string }): Promise<void>;
   /** Sends one, or the rest of one. `onPart` says how much of it is there. */
   send(ref: FileRef, folderId: string, stop: AbortSignal, onPart: (part: number) => void): Promise<void>;
-  /** Bins what no backup from this device uses. `readUses` opens a backup to see, and gives null if it can't. */
-  clearOut(files: readonly DriveFile[], used: ReadonlySet<string>, readUses: (backup: DriveFile) => Promise<string[] | null>): Promise<string[]>;
+  /** Bins what no backup from this device uses. `newest` counts even if the list doesn't have it yet. `readUses` opens a backup to see, and gives null if it can't. */
+  clearOut(files: readonly DriveFile[], used: ReadonlySet<string>, newest: string | null, readUses: (backup: DriveFile) => Promise<string[] | null>): Promise<string[]>;
 }
 
 export function createFileSender({ repoName, google, store, isLocked, deviceId, device, account, now }: Parts): FileSender {
@@ -46,8 +48,9 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
   }
 
   /** Works out what will be sent, before any of it is. */
-  async function prepare(file: string, size: number): Promise<SentFile> {
-    const start = { id: await newId(), isThere: false, session: null, account: account(), sentAt: 0 };
+  async function prepare(file: string, size: number, old: SentFile | undefined): Promise<SentFile> {
+    const before = old?.account !== account() ? undefined : old.isThere ? old : old.before;
+    const start = { id: await newId(), isThere: false, session: null, account: account(), sentAt: 0, ...(before ? { before } : {}) };
     if (!isLocked) return { ...start, sum: file, size };
     const key = newFileKey();
     const isZipped = await isWorthZipping(await store.piece(file, 0));
@@ -60,7 +63,7 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
       sizes.push(sealed.length);
       marks.push(markOf(sealed));
     }
-    return { ...start, sum: sum.end(), size: sizes.reduce((total, one) => total + one, 0), lock: { key, sizes, isZipped }, marks };
+    return { ...start, sum: sum.end(), size: sizes.reduce((total, one) => total + one, 0), lock: { key, piece: PIECE, sizes, isZipped }, marks };
   }
 
   /** Reads any part of what is sent, locking it again as it goes. */
@@ -100,14 +103,14 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
       return;
     }
     let { session } = sent;
-    let far = session ? await google.howFar(session, size) : 'over';
+    let far = session ? await google.howFar(session, size, sent.far) : 'over';
     for (let tries = 0; far !== 'done'; ) {
       if (far === 'over') {
         // It may have finished without the answer getting back.
         if (!isNew && (await google.findWhole(id, sum))) return;
         if ((tries += 1) > 2) throw new DriveError('busy');
         session = await google.begin(details, size, folderId);
-        await store.sent.set(ref.file, { ...sent, session });
+        await store.sent.set(ref.file, { ...sent, session, far: 0 });
         far = { at: 0 };
         isNew = false;
       }
@@ -115,6 +118,7 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
       onPart(far.at / size);
       const bytes = await read(far.at, Math.min(far.at + PIECE, size));
       far = await google.sendPart(session as string, bytes, far.at, size, stop);
+      if (typeof far === 'object') await store.sent.set(ref.file, { ...sent, session, far: far.at });
     }
     if (!(await google.findWhole(id, sum))) throw new DriveError('damaged');
   }
@@ -122,47 +126,63 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
   async function send(ref: FileRef, folderId: string, stop: AbortSignal, onPart: (part: number) => void, isRetry = false): Promise<void> {
     const before = await store.sent.get(ref.file);
     const isNew = !isCurrent(before);
-    const sent = isNew ? await prepare(ref.file, ref.size) : before;
+    const sent = isNew ? await prepare(ref.file, ref.size, before) : before;
     if (isNew) await store.sent.set(ref.file, sent);
     try {
       await sendAll(ref, sent, isNew, folderId, stop, onPart);
     } catch (error) {
       // Neither can be put right with the same key or the same ID.
       const isSpoilt = error instanceof LockedOtherwise || (error instanceof DriveError && ['damaged', 'refused'].includes(error.reason));
-      if (isSpoilt) await store.sent.remove(ref.file);
+      if (isSpoilt) await (sent.before ? store.sent.set(ref.file, sent.before) : store.sent.remove(ref.file));
       if (error instanceof LockedOtherwise && !isRetry) return send(ref, folderId, stop, onPart, true);
       throw error;
     }
-    await store.sent.set(ref.file, { ...sent, isThere: true, session: null, sentAt: now() });
+    const { before: _before, far: _far, ...whole } = sent;
+    await store.sent.set(ref.file, { ...whole, isThere: true, session: null, sentAt: now() });
   }
 
   return {
     async check(files) {
       const there = new Map(files.map((file) => [file.id, file]));
-      for (const [file, sent] of await store.sent.all()) {
-        if (!sent.isThere || sent.account !== account()) continue;
+      const isGone = async (sent: SentFile) => {
         const found = there.get(sent.id) ?? (Math.abs(now() - sent.sentAt) < TOO_NEW ? await google.look(sent.id) : null);
-        if (!found || (found.sum !== null && found.sum !== sent.sum)) await store.sent.remove(file);
+        return !found || (found.sum !== null && found.sum !== sent.sum);
+      };
+      for (const [file, sent] of await store.sent.all()) {
+        if (sent.account !== account()) continue;
+        if (sent.isThere) {
+          if (await isGone(sent)) await store.sent.remove(file);
+        } else if (sent.before && (await isGone(sent.before))) {
+          const { before: _before, ...rest } = sent;
+          await store.sent.set(file, rest);
+        }
       }
     },
     async sort(refs) {
-      const [all, sizes] = await Promise.all([store.sent.all(), store.sizes()]);
+      const wanted = [...refs];
       const there: Record<string, KeptFile & { id: string }> = {};
-      const pending: FileRef[] = [];
-      for (const ref of refs) {
+      const [pending, lost]: [FileRef[], FileRef[]] = [[], []];
+      if (wanted.length === 0) return { there, pending, lost };
+      const [all, sizes] = await Promise.all([store.sent.all(), store.sizes()]);
+      for (const ref of wanted) {
         const sent = all.get(ref.file);
-        const isHere = sizes.has(ref.file);
         // One in the old form is good until it has been sent again.
-        if (sent?.isThere && sent.account === account()) there[ref.file] = { id: sent.id, sum: sent.sum, ...(sent.lock ? { lock: sent.lock } : {}) };
-        if (isHere && !(isCurrent(sent) && sent.isThere)) pending.push(ref);
+        const good = sent?.isThere ? sent : sent?.before;
+        const isThere = good !== undefined && good.account === account();
+        if (isThere) there[ref.file] = { id: good.id, sum: good.sum, ...(good.lock ? { lock: good.lock } : {}) };
+        if (!sizes.has(ref.file)) {
+          if (!isThere) lost.push(ref);
+        } else if (!(isCurrent(sent) && sent.isThere)) pending.push(ref);
       }
-      return { there, pending };
+      return { there, pending, lost };
     },
+    adopt: (file, { id, sum, lock }) => store.sent.set(file, { id, sum, ...(lock ? { lock } : {}), size: 0, isThere: true, session: null, account: account(), sentAt: now() }),
     send,
-    async clearOut(files, used, readUses) {
+    async clearOut(files, used, newest, readUses) {
       const own = files.filter((file) => file.deviceId === deviceId());
       const backups = own.filter(({ role }) => role === 'backup' || role === 'rollback');
-      const uses = await store.uses.all();
+      const noted = await store.uses.all();
+      const uses = new Map([...noted].map(([id, { files }]) => [id, files]));
       for (const backup of backups) {
         if (uses.has(backup.id)) continue;
         if (backup.uses === 0) {
@@ -175,10 +195,21 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
         await store.uses.set(backup.id, found);
         uses.set(backup.id, found);
       }
-      for (const id of uses.keys()) if (!backups.some((backup) => backup.id === id)) await store.uses.remove(id);
-      const needed = neededBy(backups.map(({ id }) => uses.get(id) ?? null));
+      const listed = new Set(backups.map(({ id }) => id));
+      for (const [id, { at }] of noted) {
+        // Google's list can lag behind, so one that isn't in it may only be new.
+        if (listed.has(id) || id === newest || Math.abs(now() - at) < TOO_NEW) continue;
+        await store.uses.remove(id);
+        uses.delete(id);
+      }
+      // The newest is known to be there. If what it uses isn't known, nothing may go.
+      const newestFile = newest !== null && !uses.has(newest) ? await google.look(newest) : null;
+      const needed = neededBy([...uses.values(), ...(newestFile && newestFile.uses > 0 ? [null] : [])]);
       if (!needed) return [];
-      for (const [file, sent] of await store.sent.all()) if (used.has(file) || !sent.isThere) needed.add(sent.id);
+      for (const [file, sent] of await store.sent.all()) {
+        if (used.has(file) || !sent.isThere) needed.add(sent.id);
+        if (sent.before && used.has(file)) needed.add(sent.before.id);
+      }
       // One that somebody has changed is their work now, so it stays.
       const old = own.filter(({ role, id, sum, was }) => role === 'file' && !needed.has(id) && was !== null && sum === was).slice(0, MOST_TO_CLEAR);
       for (const { id } of old) await google.bin(id).catch(() => undefined);

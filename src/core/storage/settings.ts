@@ -13,6 +13,8 @@ export interface UnfinishedBackup {
   madeAt: Timestamp;
   /** How many changes it holds that no earlier backup does. */
   held: number;
+  /** How many attached files aren't in it, because they aren't on this device. */
+  missing?: number;
 }
 /** What happened when this version first opened. */
 export interface LastUpdate {
@@ -68,12 +70,16 @@ export interface DriveRecord {
   unfinished: 'asked' | 'started' | null;
   /** Which rollback copy was sent last. */
   rollbackSent: string | null;
+  /** Some of its attached files weren't there yet, so it is still to be sent again. */
+  isRollbackPart?: boolean;
   remindAfter: Timestamp;
   /** The room in Google Drive, and when that was. */
   space?: { own: number; left: number | null; limit: number | null; at: Timestamp };
   spaceRemindAfter?: Timestamp;
   /** How many attached files the newest backup is still waiting for. The data itself is in it. */
   waiting?: number;
+  /** Attached files have been sent since the newest backup, which therefore can't say where they are or what opens them. */
+  isBehind?: boolean;
 }
 
 interface Settings {

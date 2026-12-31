@@ -10,7 +10,7 @@ export interface DriveState {
   email: string | null;
   /** The job under way, for a progress bar. `fraction` runs from 0 to 1. */
   step: { text: string; fraction: number; /** It carries on from the same place later. */ mayLeave: boolean } | null;
-  /** Attached files still to be sent. The rest of the data is in Drive already. */
+  /** Attached files that aren't in Drive. The rest of the data is there already. */
   waiting: number;
   /** What went wrong last, in words the user can act on. */
   problem: string | null;
@@ -81,6 +81,8 @@ export interface Drive {
   gone(wanted: readonly FileRef[], files: KeptFiles): Promise<FileRef[]>;
   /** Brings them to this device, and gives back any that turned out to be damaged. Throws an error with words for the user. */
   bring(wanted: readonly FileRef[], files: KeptFiles): Promise<FileRef[]>;
+  /** Brings back one file that this device has lost. */
+  bringBack(ref: FileRef): Promise<string | null>;
   snooze(): Promise<void>;
   /** Puts the message about little room away for a while. */
   hideSpaceWarning(): Promise<void>;

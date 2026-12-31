@@ -13,18 +13,19 @@ export function BackupDialogs() {
   const wasInterrupted = useStore(backups.wasInterrupted);
   const isDamaged = useStore(damage) !== null;
   if (useWorkspace().mode === 'demo' || isDamaged) return null;
-  if (unfinished) return wasInterrupted ? <Interrupted /> : <DidItSave fileName={unfinished.fileName} />;
+  if (unfinished) return wasInterrupted ? <Interrupted /> : <DidItSave fileName={unfinished.fileName} missing={unfinished.missing ?? 0} />;
   return drive ? <SignInAgain drive={drive} /> : <Overdue />;
 }
 
 /** The app can't see the user's files, so only their yes turns the light green. */
-function DidItSave({ fileName }: { fileName: string }) {
+function DidItSave({ fileName, missing }: { fileName: string; missing: number }) {
   const { backups, real } = useCore();
   const { isReady, share } = useFileBackup();
   return (
     <Dialog label="Did it save?">
       <p>The app can’t see whether the file was saved, so check that you chose a place for it.</p>
       <p style={{ color: 'var(--muted)', overflowWrap: 'anywhere' }}>{fileName}</p>
+      {missing > 0 && <p>{plural(missing, 'attached file')} {missing === 1 ? 'isn’t' : 'aren’t'} in it, because this device doesn’t have {missing === 1 ? 'it' : 'them'}. So it doesn’t count as a full backup, and the light stays as it is.</p>}
       <Button onClick={() => void backups.confirm(real)}>Yes, it saved</Button>
       <Button look="raised" disabled={!isReady} onClick={() => void share()}>No, try again</Button>
       <Button look="link" onClick={() => void backups.drop()}>Leave it for now</Button>

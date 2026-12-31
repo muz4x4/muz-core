@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { shareOrDownload } from '../backup';
 import type { FileRef } from '../domain';
+import type { Drive } from '../services';
 import { Button, formatSize, Message, Row, Rows } from '../ui';
 import { useCore } from './hooks';
 
 /** Attaches one file to a record, opens it and takes it off again. The record is saved by its own screen. */
 export function AttachedFileBox({ file, onChange }: { file: FileRef | null; onChange(file: FileRef | null): void }) {
-  const { files } = useCore();
+  const { files, drive } = useCore();
+  const [tries, setTries] = useState(0);
   const [isWorking, setIsWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -31,17 +33,25 @@ export function AttachedFileBox({ file, onChange }: { file: FileRef | null; onCh
     void files.read(file).then((blob) => { if (isCurrent) setContents({ of: file.file, blob }); });
     return () => { isCurrent = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the same file is a new object each time a key is pressed
-  }, [files, file?.file]);
+  }, [files, file?.file, tries]);
 
   function open(): void {
     if (!file || contents?.of !== file.file) return;
     if (contents.blob) void shareOrDownload(file.name, [contents.blob], file.type);
     else setProblem('This file isn’t on this device. A backup may still have it.');
   }
+  const isLost = file !== null && contents?.of === file.file && contents.blob === null;
+  async function bringBack(from: Drive, ref: FileRef): Promise<void> {
+    setIsWorking(true);
+    setProblem(await from.bringBack(ref));
+    setTries(tries + 1);
+    setIsWorking(false);
+  }
   return (
     // Leaving now would lose the file.
     <div data-holds={isWorking || undefined} aria-busy={isWorking} style={{ display: 'grid', gap: 10 }}>
       {file && <Rows><Row title={<span style={{ overflowWrap: 'anywhere' }}>{file.name}</span>} detail={`Attached file, ${formatSize(file.size)}`} onClick={open} /></Rows>}
+      {isLost && drive && <Button look="raised" disabled={isWorking} onClick={() => void bringBack(drive, file)}>{isWorking ? 'Getting it…' : 'Get it from Google Drive'}</Button>}
       <Button look="raised" disabled={isWorking} onClick={() => picker.current?.click()}>{isWorking ? 'Attaching it…' : file ? 'Attach another in its place' : 'Attach a file'}</Button>
       <input ref={picker} type="file" hidden aria-label="File to attach" onChange={(event) => { void attach(event.target.files?.[0]); event.target.value = ''; }} />
       {file && <Button look="link" disabled={isWorking} onClick={() => onChange(null)}>Take the file off</Button>}

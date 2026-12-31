@@ -78,7 +78,8 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   if (config.drive && !plugin) throw new ConfigError('config.ts turns drive on, but this copy of the core has no src/core/drive. Copy the core again.');
   const answer = plugin?.takeAnswer(config.repoName);
   const session = sessionKeys(config.repoName);
-  const [database, rollback, fileStore] = await Promise.all([openDatabase(config.repoName), openRollback(config.repoName), openFileStore(config.repoName)]);
+  const [database, rollback] = await Promise.all([openDatabase(config.repoName), openRollback(config.repoName)]);
+  const fileStore = openFileStore(config.repoName);
   const settings = createSettings(database);
 
   const opened = await openSaved({
@@ -91,7 +92,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   // Asks the browser not to clear this app's data when space runs low.
   void navigator.storage?.persist?.().catch(() => false);
 
-  if (opened.stage === 'ready') void clearUnusedFiles(fileStore, database, rollback).catch(() => undefined);
+  if (opened.stage === 'ready' && config.files) void clearUnusedFiles(fileStore, database, rollback).catch(() => undefined);
 
   // While the data can't be edited, a draft would hold up the version that fixes it. It stays on the device until then.
   const canEdit = opened.stage === 'ready' || opened.stage === 'new';

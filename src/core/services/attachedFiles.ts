@@ -37,13 +37,17 @@ export async function makeRoom(size: number): Promise<void> {
 }
 
 /** Every file for a backup file, in the order of their places. */
-export async function packFiles(store: FileStore, refs: readonly FileRef[], isLocked: boolean): Promise<{ files: Record<string, KeptFile>; parts: Blob[] }> {
+export async function packFiles(store: FileStore, refs: readonly FileRef[], isLocked: boolean): Promise<{ files: Record<string, KeptFile>; parts: Blob[]; missing: number }> {
+  let missing = 0;
   const files: Record<string, KeptFile> = {};
   const parts: Blob[] = [];
   let from = 0;
   for (const { file } of refs) {
     const size = await store.sizeOf(file);
-    if (size === null) continue;
+    if (size === null) {
+      missing += 1;
+      continue;
+    }
     const count = piecesIn(size);
     const isZipped = isLocked && (await isWorthZipping(await store.piece(file, 0)));
     const key = newFileKey();
@@ -56,10 +60,10 @@ export async function packFiles(store: FileStore, refs: readonly FileRef[], isLo
       // In a Blob the browser may keep it out of the app's own memory.
       parts.push(new Blob([bytes]));
     }
-    files[file] = { sum: file, from, ...(lock ? { lock: { key, sizes, isZipped } } : {}) };
+    files[file] = { sum: file, from, ...(lock ? { lock: { key, piece: PIECE, sizes, isZipped } } : {}) };
     from += sizes.reduce((total, one) => total + one, 0);
   }
-  return { files, parts };
+  return { files, parts, missing };
 }
 
 /** Part of a file, as it is in the backup. */
@@ -75,7 +79,7 @@ export async function bringFiles(store: FileStore, refs: readonly FileRef[], fil
   for (const ref of refs) {
     const kept = files[ref.file];
     const count = piecesIn(ref.size);
-    if (!kept || (kept.lock && kept.lock.sizes.length !== count)) {
+    if (!kept || (kept.lock && (kept.lock.sizes.length !== count || kept.lock.piece !== PIECE))) {
       broken.push(ref);
       continue;
     }
@@ -87,13 +91,20 @@ export async function bringFiles(store: FileStore, refs: readonly FileRef[], fil
       const from = lock ? lock.sizes.slice(0, number).reduce((total, size) => total + size, 0) : number * PIECE;
       const bytes = await readPart(kept, from, lock ? from + (lock.sizes[number] ?? 0) : Math.min(from + PIECE, ref.size));
       const plain = opener ? await opener.open(bytes, number, count).catch(() => null) : bytes;
-      if (plain) await store.putPiece(ref.file, number, plain);
+      if (plain) await store.putPiece(ref.file, number, plain).catch((error: unknown) => noRoom(store, ref, error));
       else isGood = false;
     }
     done += ref.size;
     if (!isGood || !(await store.finish(ref.file, ref.size))) broken.push(ref);
   }
   return broken;
+}
+
+/** Lets go of what did fit, or nothing else could be saved either. */
+async function noRoom(store: FileStore, { file }: FileRef, error: unknown): Promise<never> {
+  if (!(error instanceof Error && error.name === 'QuotaExceededError')) throw error;
+  await store.drop(file).catch(() => undefined);
+  throw new AttachError(NO_ROOM);
 }
 
 /** The first line of a backup file, and what comes after it. */

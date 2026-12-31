@@ -80,7 +80,8 @@ export interface GoogleDrive {
   create(file: NewFile, contents: Bytes | string, folderId: string, stop?: AbortSignal): Promise<DriveFile>;
   /** Asks to send a file in parts. Gives the address to send them to, which lasts a week. */
   begin(file: NewFile, size: number, folderId: string): Promise<string>;
-  howFar(session: string, size: number): Promise<Upload>;
+  /** `known` is how much it has said it has before, for a browser that isn't shown that again. */
+  howFar(session: string, size: number, known?: number): Promise<Upload>;
   sendPart(session: string, bytes: Bytes, from: number, size: number, stop?: AbortSignal): Promise<Upload>;
   /** A file sent earlier, if all of it is there. One that arrived damaged goes to the bin. `sum` is from `sha256`. */
   findWhole(fileId: string, sum: string): Promise<DriveFile | null>;
@@ -250,7 +251,22 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     if (!session?.startsWith(`${UPLOADS}?`)) throw new DriveError('refused');
     return session;
   }
-  const howFar = (session: string, size: number) => sendTo(session, `bytes */${size}`, null, 0);
+  /** Google answers for an address it has forgotten in a way that the browser takes for no connection at all. */
+  async function howFar(session: string, size: number, known = 0): Promise<Upload> {
+    const look = () => sendTo(session, `bytes */${size}`, null, known);
+    const isUnreachable = (error: unknown) => error instanceof DriveError && error.reason === 'unreachable';
+    try {
+      return await look();
+    } catch (error) {
+      if (!isUnreachable(error)) throw error;
+    }
+    // Throws if there really is no connection. If there is one, it is asked once more, as a cut can be short.
+    await ask(ABOUT);
+    return look().catch((error: unknown) => {
+      if (isUnreachable(error)) return 'over';
+      throw error;
+    });
+  }
   const sendPart = (session: string, bytes: Bytes, from: number, size: number, stop?: AbortSignal) => sendTo(session, `bytes ${from}-${from + bytes.length - 1}/${size}`, bytes, from + bytes.length, stop);
 
   /** From memory, so if the app closes it starts again. An attached file doesn't: that is read from the device. */
@@ -263,7 +279,7 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
       far = await sendPart(session, bytes.slice(at, at + PIECE), at, bytes.length, stop).catch((error: unknown) => {
         failures += 1;
         if (failures > 3 || stop?.aborted || !(error instanceof DriveError) || error.reason === 'full') throw error;
-        return howFar(session, bytes.length);
+        return howFar(session, bytes.length, at);
       });
     }
     const whole = await findWhole(file.id, await sha256(bytes));

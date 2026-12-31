@@ -7,7 +7,7 @@ import { canZip, unzip, zip } from './zip';
  * AES-GCM, using a key made from the user's passphrase with PBKDF2. An app with `encrypt` off writes it plainly.
  */
 const FILE_VERSION = 2;
-/** What an app from before compression can still open. */
+/** What an app from before compression and attached files can still open. */
 const PLAIN_VERSION = 1;
 /** OWASP's recommended minimum for PBKDF2 with SHA-256. Slows down guessing. */
 const ITERATIONS = 600_000;
@@ -47,7 +47,9 @@ export async function seal(app: string, contents: object, lock: BackupLock | nul
   const plain = new TextEncoder().encode(JSON.stringify(contents));
   const small = canZip() ? await zip(plain) : plain;
   const isZipped = small.length < plain.length;
-  const outside = { app, fileVersion: isZipped ? FILE_VERSION : PLAIN_VERSION, ...(isZipped ? { isZipped } : {}) };
+  // An older app would restore the data and say nothing about its attached files.
+  const isNew = isZipped || 'files' in contents;
+  const outside = { app, fileVersion: isNew ? FILE_VERSION : PLAIN_VERSION, ...(isZipped ? { isZipped } : {}) };
   const data = isZipped ? small : plain;
   if (!lock) return JSON.stringify(isZipped ? { ...outside, data: toBase64(data) } : { ...outside, contents });
   const iv = crypto.getRandomValues(new Uint8Array(12));

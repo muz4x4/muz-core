@@ -36,7 +36,7 @@ export function readKeptFiles(files: unknown): KeptFiles {
     if (!isRecord(file) || typeof file['sum'] !== 'string') return false;
     const { lock, id, from } = file;
     if (typeof id !== 'string' && typeof from !== 'number') return false;
-    return lock === undefined || (isRecord(lock) && typeof lock['key'] === 'string' && Array.isArray(lock['sizes']) && lock['sizes'].every((size) => typeof size === 'number'));
+    return lock === undefined || (isRecord(lock) && typeof lock['key'] === 'string' && typeof lock['piece'] === 'number' && Array.isArray(lock['sizes']) && lock['sizes'].every((size) => typeof size === 'number'));
   }));
 }
 
