@@ -6,15 +6,10 @@ const MOST_STEPS = 50;
 const NOT_SAVED = 'This device wouldn’t save it. It may be low on space. Close and reopen the app, then try again.';
 const VIEW_ONLY = 'You can look, but not change anything, until a fixed version arrives.';
 
-interface Step {
-  records: Records;
-  /** Edits with the same name in a row, such as the letters typed in one box, are undone together. */
-  name: string | null;
-}
 /** What can be undone and redone, nearest last. Kept only while the app is open. */
 export interface Steps {
-  past: readonly Step[];
-  undone: readonly Step[];
+  past: readonly Records[];
+  undone: readonly Records[];
 }
 const NO_STEPS: Steps = { past: [], undone: [] };
 
@@ -28,7 +23,7 @@ export interface DataStore extends Store<DataState> {
   saveProblem: Store<string | null>;
   dismissSaveProblem(): void;
   steps: Store<Steps>;
-  edit(change: (records: Records) => Records, name?: string): Promise<string | null>;
+  edit(change: (records: Records) => Records): Promise<string | null>;
   undo(): Promise<string | null>;
   redo(): Promise<string | null>;
   /** Replaces everything. It can't be undone. `backedUpAt` is set if a backup holds exactly this. */
@@ -93,18 +88,14 @@ export function createDataStore(repository: Repository, initial: DataState, { is
     saveProblem,
     dismissSaveProblem: () => saveProblem.set(null),
     steps,
-    edit: (change, name) => edit(change, (before) => {
+    edit: (change) => edit(change, (before) => ({ past: [...steps.get().past, before].slice(-MOST_STEPS), undone: [] })),
+    undo: () => edit((records) => steps.get().past.at(-1) ?? records, (before) => {
       const { past, undone } = steps.get();
-      if (name !== undefined && past.at(-1)?.name === name && undone.length === 0) return { past, undone };
-      return { past: [...past, { records: before, name: name ?? null }].slice(-MOST_STEPS), undone: [] };
+      return { past: past.slice(0, -1), undone: [...undone, before] };
     }),
-    undo: () => edit((records) => steps.get().past.at(-1)?.records ?? records, (before) => {
+    redo: () => edit((records) => steps.get().undone.at(-1) ?? records, (before) => {
       const { past, undone } = steps.get();
-      return { past: past.slice(0, -1), undone: [...undone, { records: before, name: null }] };
-    }),
-    redo: () => edit((records) => steps.get().undone.at(-1)?.records ?? records, (before) => {
-      const { past, undone } = steps.get();
-      return { past: [...past, { records: before, name: null }], undone: undone.slice(0, -1) };
+      return { past: [...past, before], undone: undone.slice(0, -1) };
     }),
     replaceAll: (data, backedUpAt) => (isViewOnly ? Promise.resolve(VIEW_ONLY) : update(
       ({ backup }) => ({ data, backup: backedUpAt === null ? recordChange(backup, now()) : { ...NEVER_CHANGED, lastBackupAt: backedUpAt, lastChangeAt: backedUpAt } }),

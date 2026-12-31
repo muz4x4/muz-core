@@ -5,7 +5,9 @@
  */
 export const SCREENS = {
   '': 'safe',
+  // What is typed here is kept as a draft, which holds an update by itself.
   item: 'safe',
+  add: 'safe',
   settings: 'safe',
   help: 'safe',
   setup: 'holds',

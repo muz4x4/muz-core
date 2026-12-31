@@ -4,6 +4,7 @@ import {
 } from '../storage';
 import { createBackups, type Backups } from './backups';
 import { createDataStore, type DataStore } from './dataStore';
+import { createDrafts, type DraftStore } from './drafts';
 import { watchTyping, whatHolds, type Hold } from './holding';
 import { createStore, type Store } from './store';
 import type { Updates } from './updates';
@@ -26,6 +27,7 @@ export interface CoreParts {
 export interface Workspace {
   mode: 'real' | 'demo';
   data: DataStore;
+  draft: DraftStore;
 }
 export type Setup = 'new' | 'started' | 'done';
 
@@ -76,18 +78,21 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   // Asks the browser not to clear this app's data when space runs low.
   void navigator.storage?.persist?.().catch(() => false);
 
-  const workspace = createStore<Workspace>({ mode: 'real', data: real });
+  // While the data can't be edited, a draft would hold up the version that fixes it. It stays on the device until then.
+  const canEdit = opened.stage === 'ready' || opened.stage === 'new';
+  const realWorkspace: Workspace = { mode: 'real', data: real, draft: createDrafts(canEdit ? (await settings.get('draft')) ?? null : null, (draft) => (draft ? settings.set('draft', draft) : settings.remove('draft'))) };
+  const workspace = createStore(realWorkspace);
   const enterDemo = () => {
     session.put('demo');
     const data = { ...emptyData(kinds), records: { ...emptyData(kinds).records, ...parts.demo() } };
-    workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { check: (next) => checkAll(next, kinds) }) });
+    workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { check: (next) => checkAll(next, kinds) }), draft: createDrafts() });
   };
   // An update may have reopened the app during the demo.
   if (session.has('demo') && damage.get() === null && opened.stage !== 'view-only') enterDemo();
 
   const setup = createStore<Setup>((await settings.get('setup')) ?? (opened.stage === 'new' ? 'new' : 'started'));
   watchTyping();
-  const hold = () => whatHolds(workspace.get().data, parts.isUnsavedScreen()) ?? (real.isSaving() ? 'moment' : null);
+  const hold = () => whatHolds(workspace.get(), parts.isUnsavedScreen()) ?? (real.isSaving() ? 'moment' : null);
 
   return {
     config,
@@ -98,7 +103,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     enterDemo,
     leaveDemo() {
       session.take('demo');
-      workspace.set({ mode: 'real', data: real });
+      workspace.set(realWorkspace);
     },
     failure: opened.stage === 'view-only' ? opened.failure : null,
     tryAgain() {

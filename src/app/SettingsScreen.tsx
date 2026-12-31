@@ -15,7 +15,7 @@ export function SettingsScreen() {
         <TestNotice />
         <Rows>
           {!isDemo && <Row title="Backup and restore" detail="To a file, with a passphrase" onClick={() => go('backup')} />}
-          {!isDemo && !failure && <Row title={isSetUp ? 'Setup' : 'Finish setup'} detail="An icon, your first item and a backup" onClick={() => go('setup')} />}
+          {!isDemo && !failure && <Row title={isSetUp ? 'Setup' : 'Finish setup'} detail="An icon, a passphrase, your first item and a backup" onClick={() => go('setup')} />}
           {!failure && (isDemo
             ? <Row title="Leave the demo" detail="Go back to your own list" onClick={() => { leaveDemo(); go(''); }} />
             : <Row title="Try the demo" detail="Made-up data, kept apart from yours" onClick={() => { enterDemo(); go(''); }} />)}

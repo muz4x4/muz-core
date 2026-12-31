@@ -6,4 +6,5 @@ export * from './RestoreScreen';
 export { BackupButton } from './BackupScreen';
 export { PassphraseForm } from './PassphraseForm';
 export * from './router';
+export * from './Unsaved';
 export { UpdateDialog } from './TopBar';

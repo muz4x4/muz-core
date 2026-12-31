@@ -35,10 +35,14 @@ test('an update waits while a change can be undone, says so, and goes ahead when
     await page.getByRole('checkbox', { name: 'Hat is done' }).click();
     site.release(BUILD);
     await askBrowser(page);
-    await expect(page.getByText('Waiting because you can still undo a change.')).toBeVisible();
-    // Long enough for it to have switched by itself.
-    await page.waitForTimeout(12_000);
+    const said = page.getByText('You can still undo your last change');
+    await expect(said).toBeVisible();
+    // Long enough for it to have switched by itself. Instead, it asks.
+    const popUp = page.getByRole('alertdialog', { name: 'Update ready' });
+    await expect(popUp).toBeVisible({ timeout: 15_000 });
     expect(await isWaiting(page)).toBe(true);
+    await popUp.getByRole('button', { name: 'Later' }).click();
+    await expect(said).toBeVisible();
     await page.getByRole('button', { name: 'Update now' }).click();
     // The light isn't green, so a backup is offered first.
     const dialog = page.getByRole('alertdialog');
@@ -53,6 +57,29 @@ test('an update waits while a change can be undone, says so, and goes ahead when
   }
 });
 
+test('an update held by an unsaved item asks, then saves it and updates', async ({ page }) => {
+  test.setTimeout(60_000);
+  const site = await openSite(BUILD);
+  try {
+    await openWithData(page, site.address, '');
+    await page.getByRole('button', { name: /^Hat/ }).click();
+    await page.getByLabel('Title', { exact: true }).fill('Hatter');
+    site.release(BUILD);
+    await askBrowser(page);
+    await expect(page.getByText('Save your item to finish.')).toBeVisible();
+    const save = page.getByRole('alertdialog', { name: 'Update ready' }).getByRole('button', { name: 'Save and update' });
+    await expect(save).toBeVisible({ timeout: 15_000 });
+    const opened = page.waitForEvent('load');
+    await save.click();
+    await opened;
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Hatter');
+    await expect(page.getByText(/^Saved /)).toBeVisible();
+    expect(await isWaiting(page)).toBe(false);
+  } finally {
+    site.close();
+  }
+});
+
 test('a screen left open doesn’t hold an update, and one that holds work does', async ({ page }) => {
   test.setTimeout(60_000);
   const site = await openSite(BUILD);
@@ -60,7 +87,7 @@ test('a screen left open doesn’t hold an update, and one that holds work does'
     await openWithData(page, site.address, 'backup');
     site.release(BUILD);
     await askBrowser(page);
-    await expect(page.getByText(/Waiting because the open screen/)).toBeVisible();
+    await expect(page.getByText('Finish or leave this screen to update.')).toBeVisible();
     const opened = page.waitForEvent('load', { timeout: 25_000 });
     await page.evaluate(() => { location.hash = '#/settings'; });
     await opened;

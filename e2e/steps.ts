@@ -8,17 +8,15 @@ export async function skipSetup(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^(Skip this and carry on here|Next)$/ }).click();
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish' }).click();
   await expect(page.getByText('Nothing here yet')).toBeVisible();
 }
 
 export async function addItem(page: Page, title: string, amount: string): Promise<void> {
   await page.getByRole('button', { name: 'Add item' }).click();
-  // On a wide screen the item that was open before shows for a moment.
-  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('');
   await page.getByLabel('Title', { exact: true }).fill(title);
   await page.getByLabel('Amount').fill(amount);
-  await expect(page.getByText('Every change saves by itself')).toBeVisible();
-  await backToList(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: new RegExp(`^${title}`) })).toBeVisible();
 }
 

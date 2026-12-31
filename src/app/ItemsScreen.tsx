@@ -1,28 +1,31 @@
-import { useState } from 'react';
-import { Button, currentRoute, Dialog, formatDate, go, goInstead, Icon, IconButton, Note, Page, plural, Rows, ScreenHeader, useCore, useData, useMediaQuery, useStore, useWorkspace, type DataStore } from '../core';
-import { addItem, changeItem, deleteItems, formatAmount, inOrder, itemsIn, titleOf, type Item } from './items';
+import { useState, useSyncExternalStore } from 'react';
+import { Button, currentRoute, Dialog, formatDate, go, goInstead, Icon, IconButton, Note, Page, plural, Rows, ScreenHeader, useCore, useData, useMediaQuery, useStore, useWorkspace, whenFree, type DataStore } from '../core';
+import { deleteItems, formatAmount, inOrder, itemsIn, saveItem, titleOf, type Item } from './items';
 import styles from './items.module.css';
 import { ItemEditor } from './ItemEditor';
 
 /** Room for the list and the chosen item side by side, as on an iPad. */
 const WIDE = '(min-width: 744px) and (min-height: 500px)';
 
-export function ItemsScreen({ openId }: { openId: string | null }) {
+export function ItemsScreen({ openId, isAdding }: { openId: string | null; isAdding: boolean }) {
   const { data, store } = useData();
   const isWide = useMediaQuery(WIDE);
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
   const [isAsking, setIsAsking] = useState(false);
+  const { draft } = useWorkspace();
+  // Only which item it is for, so typing never draws the whole list again.
+  const draftId = useSyncExternalStore(draft.subscribe, () => draft.get()?.id ?? null);
   const items = inOrder(itemsIn(data.records));
+  // Something typed but not saved always shows, also when the app has just opened again.
+  const id = draftId ?? openId;
+  const found = items.find(([one]) => one === id);
   // Beside the list there is always something open: the first item, until another is tapped.
-  const open = items.find(([id]) => id === openId) ?? (isWide ? items[0] : undefined);
+  const open: [string, Item | null] | undefined = found ?? (id !== null && (draftId || isAdding) ? [id, null] : isWide ? items[0] : undefined);
   const chosen = items.filter(([id]) => selected?.has(id));
 
-  async function add(): Promise<void> {
-    const id = crypto.randomUUID();
-    if ((await store.edit((records) => addItem(records, id, Date.now()))) !== null) return;
-    if (currentRoute().screen === 'item') goInstead('item', id);
-    else go('item', id);
-  }
+  /** Moving from item to item, as beside the list, adds no steps to go back through. */
+  const show = (screen: 'item' | 'add', id: string) => (['item', 'add'].includes(currentRoute().screen) ? goInstead(screen, id) : go(screen, id));
+  const add = () => show('add', crypto.randomUUID());
   async function remove(): Promise<void> {
     if ((await store.edit((records) => deleteItems(records, new Set(chosen.map(([id]) => id))))) === null) setSelected(null);
     setIsAsking(false);
@@ -34,7 +37,7 @@ export function ItemsScreen({ openId }: { openId: string | null }) {
   }
 
   if (open && !isWide) return <ItemEditor key={open[0]} id={open[0]} item={open[1]} isAlone />;
-  if (items.length === 0) return <Empty onAdd={() => void add()} />;
+  if (items.length === 0 && !open) return <Empty onAdd={add} />;
   const warning = `${listOf(chosen.map(([, item]) => titleOf(item)))} will go from this device. You can undo it until you close the app.`;
   const heading = `Delete ${plural(chosen.length, 'item')}?`;
   return (
@@ -42,14 +45,14 @@ export function ItemsScreen({ openId }: { openId: string | null }) {
       <section className={styles.list} aria-label="Items">
         {selected
           ? <ScreenHeader title={`${chosen.length} selected`}><button type="button" className={styles.cancel} onClick={() => setSelected(null)}>Cancel</button></ScreenHeader>
-          : <ScreenHeader title="Items"><UndoButtons store={store} /><button type="button" className={styles.select} onClick={() => setSelected(new Set())}>Select</button></ScreenHeader>}
+          : <ScreenHeader title="Items"><UndoButtons store={store} /><button type="button" className={styles.select} onClick={() => whenFree(() => setSelected(new Set()))}>Select</button></ScreenHeader>}
         <div className={styles.scroll}>
           <Rows>
             {items.map(([id, item]) => (
               <ItemRow
                 key={id} item={item} isOpen={!selected && isWide && id === open?.[0]} isSelected={selected ? selected.has(id) : null}
-                onTick={() => (selected ? toggle(id) : void store.edit((records) => changeItem(records, id, { isDone: !item.isDone }, Date.now())))}
-                onOpen={() => (selected ? toggle(id) : currentRoute().screen === 'item' ? goInstead('item', id) : go('item', id))}
+                onTick={() => (selected ? toggle(id) : void store.edit((records) => saveItem(records, id, { isDone: !item.isDone }, Date.now())))}
+                onOpen={() => (selected ? toggle(id) : show('item', id))}
               />
             ))}
           </Rows>
@@ -57,7 +60,7 @@ export function ItemsScreen({ openId }: { openId: string | null }) {
         <div className={styles.action}>
           {selected
             ? <Button look="danger" disabled={chosen.length === 0} onClick={() => (isWide ? void remove() : setIsAsking(true))}>Delete {plural(chosen.length, 'item')}</Button>
-            : <><FinishSetup /><Button icon="add" onClick={() => void add()}>Add item</Button></>}
+            : <><FinishSetup /><Button icon="add" onClick={add}>Add item</Button></>}
         </div>
       </section>
       {isWide && (
@@ -83,17 +86,12 @@ function listOf(titles: string[]): string {
   return new Intl.ListFormat('en-AU').format(shown);
 }
 
-/** Safari leaves the user in a box when they tap a button, and the box would go on showing what they had typed. */
-function leaveBox(): void {
-  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-}
-
-export function UndoButtons({ store }: { store: DataStore }) {
+function UndoButtons({ store }: { store: DataStore }) {
   const { past, undone } = useStore(store.steps);
   return (
     <>
-      <IconButton isFilled icon="undo" label="Undo" disabled={past.length === 0} onClick={() => { leaveBox(); void store.undo(); }} />
-      <IconButton isFilled icon="redo" label="Redo" disabled={undone.length === 0} onClick={() => { leaveBox(); void store.redo(); }} />
+      <IconButton isFilled icon="undo" label="Undo" disabled={past.length === 0} onClick={() => whenFree(() => void store.undo())} />
+      <IconButton isFilled icon="redo" label="Redo" disabled={undone.length === 0} onClick={() => whenFree(() => void store.redo())} />
     </>
   );
 }
@@ -107,10 +105,10 @@ function FinishSetup() {
 
 function Empty({ onAdd }: { onAdd(): void }) {
   const { store } = useData();
-  const { past } = useStore(store.steps);
+  const { past, undone } = useStore(store.steps);
   return (
     <div className={styles.list}>
-      <ScreenHeader title="Items">{past.length > 0 && <UndoButtons store={store} />}</ScreenHeader>
+      <ScreenHeader title="Items">{past.length + undone.length > 0 && <UndoButtons store={store} />}</ScreenHeader>
       <div className={styles.empty}>
         <h2>Nothing here yet</h2>
         <p style={{ color: 'var(--muted)' }}>Add your first item.</p>

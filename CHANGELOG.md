@@ -2,6 +2,15 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.3.0
+From the first trial on a real iPhone.
+- A record has a **Save** button. What is typed is a draft until then, kept on the device in case the app closes. A draft doesn't count for undo or the backup light. Leaving asks Save or Discard, also for the phone's own back gesture. Settings still save by themselves.
+- **Update ready:** a pop-up says when the user is what an update is waiting for, and what to do about it.
+- Setup asks for the passphrase before the first item.
+- Redo stays on screen after undoing the only item.
+- Typing no longer slows down with thousands of items, and a long list opens faster.
+- For apps: `Workspace` has a `draft`, `AskToSave` and `whenFree` guard a screen, and `edit` no longer takes a name.
+
 ## 0.2.0
 The first version: stage one of [the spec](docs/spec.md).
 - Saved data with numbered formats, and a rollback copy on the device before a format changes.

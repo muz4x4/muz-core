@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CoreContext, createUpdates, currentRoute, startCore, whatHolds, type Core, type RecordKinds } from '../core';
@@ -38,7 +38,7 @@ async function started() {
 describe.each([...Object.keys(SCREENS), ...extras.map((extra) => extra.screen)])('the screen “%s”', (name) => {
   it('opens with your data and in the demo, with the bar and a way back', async () => {
     const core = await started();
-    location.hash = name === 'item' ? '#/item/bike' : `#/${name}`;
+    location.hash = name === 'item' ? '#/item/bike' : name === 'add' ? '#/add/one' : `#/${name}`;
     await show(core);
     for (const mode of ['real', 'demo']) {
       if (mode === 'demo') await act(async () => core.enterDemo());
@@ -52,7 +52,7 @@ describe.each([...Object.keys(SCREENS), ...extras.map((extra) => extra.screen)])
   it('holds an update only if it is listed as holding work', async () => {
     const core = await start();
     location.hash = `#/${name}`;
-    expect(whatHolds(core.real, holdsWork(currentRoute().screen))).toBe(name in SCREENS && SCREENS[name as keyof typeof SCREENS] === 'holds' ? 'screen' : null);
+    expect(whatHolds(core.workspace.get(), holdsWork(currentRoute().screen))).toBe(name in SCREENS && SCREENS[name as keyof typeof SCREENS] === 'holds' ? 'screen' : null);
   });
 });
 
@@ -62,22 +62,161 @@ it('starts with three choices, and the line about risk', async () => {
   expect(screen.getByText(/Free to use at your own risk/)).toBeTruthy();
 });
 
-it('saves an item as it is typed, and never half an amount', async () => {
-  const user = userEvent.setup();
-  const core = await started();
-  location.hash = '#/item/bike';
+const typing = async (core: Core, address: string) => {
+  location.hash = address;
   await show(core);
-  const amount = screen.getByLabelText('Amount');
-  await user.clear(amount);
-  await user.type(amount, '99.5x');
-  expect(screen.getByText(/isn’t saved/)).toBeTruthy();
-  await user.type(amount, '{Backspace}');
+  return userEvent.setup();
+};
+const savedItem = async (id: string) => (await start()).real.get().data.records['items']?.[id];
+
+it('saves an item only when Save is tapped, as one change', async () => {
+  const core = await started();
+  const before = core.real.get().backup.unsavedChanges;
+  const user = await typing(core, '#/item/bike');
+  const save = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+  expect(save().disabled).toBe(true);
   await user.type(screen.getByLabelText('Title'), '!');
-  const saved = (await start()).real.get().data.records['items']?.['bike'];
-  expect(saved).toMatchObject({ amount: 99.5, title: 'Bike service!' });
-  // Nothing typed is unsaved, so only Undo could hold an update once the user leaves the box.
-  await act(async () => (document.activeElement as HTMLElement).blur());
+  await user.clear(screen.getByLabelText('Amount'));
+  await user.type(screen.getByLabelText('Amount'), '99.5');
+  expect(screen.getByText('Not saved yet.')).toBeTruthy();
+  expect(await savedItem('bike')).toMatchObject({ amount: 180, title: 'Bike service' });
+  expect(core.real.get().backup.unsavedChanges).toBe(before);
+  expect(core.hold()).toBe('draft');
+  await user.click(save());
+  expect(await savedItem('bike')).toMatchObject({ amount: 99.5, title: 'Bike service!' });
+  expect(core.real.get().backup.unsavedChanges).toBe(before + 1);
   expect(core.hold()).toBe('undo');
+  await act(async () => void (await core.real.undo()));
+  expect(await savedItem('bike')).toMatchObject({ amount: 180, title: 'Bike service' });
+});
+
+it('has nothing to save once a box is back as it was', async () => {
+  const core = await started();
+  const user = await typing(core, '#/item/bike');
+  await user.type(screen.getByLabelText('Title'), '!{Backspace}');
+  await user.clear(screen.getByLabelText('Amount'));
+  await user.type(screen.getByLabelText('Amount'), '180');
+  await user.tab();
+  expect(core.workspace.get().draft.get()).toBeNull();
+});
+
+it('never saves half an amount, and says why', async () => {
+  const core = await started();
+  const user = await typing(core, '#/item/bike');
+  await user.type(screen.getByLabelText('Amount'), 'x');
+  expect(screen.getByText(/isn’t an amount/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await savedItem('bike')).toMatchObject({ amount: 180 });
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  const question = screen.getByRole('alertdialog', { name: 'Discard what you typed in “Bike service”?' });
+  expect(within(question).queryByRole('button', { name: 'Save' })).toBeNull();
+});
+
+it('asks before leaving something unsaved, whichever way the user goes', async () => {
+  const core = await started();
+  const user = await typing(core, '#/item/bike');
+  await user.type(screen.getByLabelText('Title'), '!');
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('Bike service!');
+  expect(location.hash).toBe('#/item/bike');
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy();
+  expect(await savedItem('bike')).toMatchObject({ title: 'Bike service!' });
+
+  await act(async () => { location.hash = '#/add/new-one'; });
+  await user.type(await screen.findByLabelText('Title'), 'Hat');
+  await user.click(screen.getByRole('button', { name: /^Backup: / }));
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(await screen.findByRole('heading', { name: 'Backup' })).toBeTruthy();
+  expect(await savedItem('new-one')).toBeUndefined();
+  expect(core.workspace.get().draft.get()).toBeNull();
+});
+
+it('gives back what was typed if the app closed before it was saved', async () => {
+  const user = await typing(await started(), '#/add/new-one');
+  await user.type(screen.getByLabelText('Title'), 'Hat');
+  cleanup();
+  location.hash = '';
+  const core = await start();
+  expect(core.real.get().data.records['items']).not.toHaveProperty('new-one');
+  await show(core);
+  expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('Hat');
+  expect(screen.getByText(/before the app closed/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await savedItem('new-one')).toMatchObject({ title: 'Hat' });
+  expect((await start()).workspace.get().draft.get()).toBeNull();
+});
+
+it('keeps what was typed when the device won’t save it', async () => {
+  const [one, other] = [await started(), await start()];
+  const user = await typing(one, '#/item/bike');
+  await user.type(screen.getByLabelText('Title'), '!');
+  await other.real.edit((now) => ({ ...now, ...demo() }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('alertdialog', { name: 'That wasn’t saved' })).toBeTruthy();
+  expect(one.workspace.get().draft.get()?.values).toEqual({ title: 'Bike service!' });
+});
+
+describe('an update that is ready', () => {
+  const ready = (core: Core) => {
+    const switchNow = vi.fn();
+    return { switchNow, core: { ...core, updates: { ...core.updates, state: { get: () => READY, subscribe: () => () => undefined }, switchNow } } };
+  };
+  const READY = { stage: 'ready', version: '9.0.0', isOverdue: false } as const;
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] }));
+  afterEach(() => void vi.useRealTimers());
+  /** A second at a time, as it passes for the user. */
+  const wait = async (time: number) => {
+    for (let passed = 0; passed < time; passed += 1_000) await act(async () => void vi.advanceTimersByTime(1_000));
+  };
+
+  it('asks for an unsaved item once the user has paused, saves it, and updates', async () => {
+    const { switchNow, core } = ready(await started());
+    const user = await typing(core, '#/item/bike');
+    await user.type(screen.getByLabelText('Title'), '!');
+    await wait(9_000);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await wait(3_000);
+    const question = screen.getByRole('alertdialog', { name: 'Update ready' });
+    expect(question.textContent).toContain('Save this item to finish updating. It only takes a few seconds.');
+    await user.click(within(question).getByRole('button', { name: 'Save and update' }));
+    expect(await savedItem('bike')).toMatchObject({ title: 'Bike service!' });
+    await vi.waitFor(() => expect(switchNow).toHaveBeenCalled());
+  });
+
+  it('leaves only the small message after Later', async () => {
+    const { switchNow, core } = ready(await started());
+    const user = await typing(core, '#/item/bike');
+    await user.type(screen.getByLabelText('Title'), '!');
+    await wait(12_000);
+    await user.click(screen.getByRole('button', { name: 'Later' }));
+    await wait(50 * 60_000);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText('Save your item to finish.')).toBeTruthy();
+    await wait(15 * 60_000);
+    expect(screen.getByRole('alertdialog', { name: 'Update ready' })).toBeTruthy();
+    expect(switchNow).not.toHaveBeenCalled();
+  });
+
+  it('offers to discard an item that can’t be saved yet', async () => {
+    const { switchNow, core } = ready(await started());
+    const user = await typing(core, '#/item/bike');
+    await user.type(screen.getByLabelText('Amount'), 'x');
+    await wait(12_000);
+    expect(screen.getByRole('alertdialog').textContent).toContain('Finish or discard this item to update.');
+    expect(screen.getByRole('button', { name: 'Go back to it' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Discard and update' }));
+    await vi.waitFor(() => expect(switchNow).toHaveBeenCalled());
+    expect(core.workspace.get().draft.get()).toBeNull();
+  });
+
+  it('says nothing over the screen when nobody is holding it up', async () => {
+    await show(ready(await start()).core);
+    await wait(60_000);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
 });
 
 it('shows a save that failed over any screen', async () => {
