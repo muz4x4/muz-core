@@ -11,7 +11,7 @@ export interface CoreConfig {
   encrypt: boolean;
   /** Backs up to the user's own Google Drive too. Needs `src/core/drive`. */
   drive: boolean;
-  /** Not built yet, so it must be off. */
+  /** Not finished yet, so it must be off. */
   sync: boolean;
   /** Public. Never a client secret. */
   googleClientId?: string;
