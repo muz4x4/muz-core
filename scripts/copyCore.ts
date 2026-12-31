@@ -2,11 +2,17 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { hashCore, LOCK, packageVersion } from './coreFiles.ts';
 
+/** The part for Google Drive, which only an app with `drive` on in its `config.ts` gets. */
+const DRIVE = 'src/core/drive';
+const CONFIG = 'src/app/config.ts';
+const usesDrive = (app: string): boolean => /^\s*drive: true,/m.test(readFileSync(join(app, CONFIG), 'utf8'));
+
 /** Replaces an app's core with this one, and notes which it is. */
 export function copyCore(from: string, to: string): string {
   if (!existsSync(join(to, 'package.json'))) throw new Error(`${to} isn’t an app.`);
   rmSync(join(to, 'src/core'), { recursive: true, force: true });
   cpSync(join(from, 'src/core'), join(to, 'src/core'), { recursive: true });
+  if (!usesDrive(to)) rmSync(join(to, DRIVE), { recursive: true, force: true });
   const version = packageVersion(from);
   writeFileSync(join(to, LOCK), `${JSON.stringify({ version, sha256: hashCore(to) }, null, 2)}\n`);
   return version;
@@ -14,7 +20,7 @@ export function copyCore(from: string, to: string): string {
 
 /** Only Muz Core has these. The rest of an app works without them. */
 const LEFT_OUT = [
-  'src/test-versions', '.github/workflows/test-version.yml', 'e2e/full/test-versions.spec.ts', 'e2e/full/builds.ts',
+  'src/test-versions', '.github/workflows/test-version.yml', 'e2e/full/test-versions.spec.ts', 'e2e/full/builds.ts', 'e2e/drive.spec.ts',
   'scripts/newApp.test.ts', 'scripts/copyCore.ts', 'scripts/copy-core.ts', 'scripts/new-app.ts', 'scripts/list-apps.ts', 'docs', 'CHANGELOG.md', 'README.md', 'CLAUDE.md',
   '.git', 'node_modules', 'dist', 'builds', 'test-results', 'playwright-report', '.personal-words',
 ];
@@ -30,6 +36,9 @@ export function startApp(from: string, to: string, repoName: string, appName: st
     if (!existsSync(path)) continue;
     writeFileSync(path, readFileSync(path, 'utf8').replaceAll('muz-core', repoName).replaceAll('Muz Core', appName));
   }
+  // Google accepts only addresses on its list, so Drive starts off, and Muz Core's client ID stays behind.
+  const settings = readFileSync(join(to, CONFIG), 'utf8');
+  writeFileSync(join(to, CONFIG), settings.replace('  drive: true,', '  drive: false,').replace(/(?: {2}\/\/.*\n)? {2}googleClientId: .*\n/, ''));
   const version = packageVersion(from);
   for (const file of ['package.json', 'package-lock.json']) {
     const path = join(to, file);

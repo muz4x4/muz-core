@@ -24,6 +24,18 @@ describe('an app started from Muz Core', () => {
     expect(read('src/app/config.ts')).not.toContain('Muz Core');
     expect(packageVersion(app)).toBe('0.1.0');
   });
+  it('starts without Google Drive, and gets that part once it is turned on', () => {
+    expect(existsSync(join(app, 'src/core/drive'))).toBe(false);
+    const settings = read('src/app/config.ts');
+    expect(settings).toContain('drive: false,');
+    expect(settings).not.toMatch(/googleClientId|Google accepts/);
+    writeFileSync(join(app, 'src/app/config.ts'), settings.replace('drive: false', 'drive: true'));
+    copyCore('.', app);
+    expect(existsSync(join(app, 'src/core/drive/index.ts'))).toBe(true);
+    writeFileSync(join(app, 'src/app/config.ts'), settings);
+    copyCore('.', app);
+    expect(existsSync(join(app, 'src/core/drive'))).toBe(false);
+  });
   it('uses nothing that was left out', () => {
     symlinkSync(resolve('node_modules'), join(app, 'node_modules'));
     execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit'], { cwd: app, stdio: 'pipe' });

@@ -1,0 +1,71 @@
+import type { CoreConfig, RecordKinds, Timestamp } from '../domain';
+import type { RollbackCopy, SettingsStore } from '../storage';
+import type { Backups } from './backups';
+import type { DataStore } from './dataStore';
+import type { Store } from './store';
+
+export interface DriveState {
+  /** Whether the user has connected Google Drive on this device. */
+  isOn: boolean;
+  email: string | null;
+  /** The job under way, for a progress bar. `fraction` runs from 0 to 1. */
+  step: { text: string; fraction: number } | null;
+  /** What went wrong last, in words the user can act on. */
+  problem: string | null;
+  /** Google wants the user to sign in again, and the app can't do it for them. */
+  needsUser: boolean;
+  /** Whether Drive holds everything that is on this device. */
+  isBackedUp: boolean;
+  lastBackupAt: Timestamp | null;
+  /** A backup was cut off, and is still to be made again. */
+  wasInterrupted: boolean;
+  /** Whether to ask for a sign-in over whatever screen is open. */
+  shouldRemind: boolean;
+}
+
+/** One backup or rollback copy in Drive. */
+export interface DriveCopy {
+  id: string;
+  name: string;
+  madeAt: Timestamp;
+  /** Such as `iPad`. */
+  device: string;
+  isFromHere: boolean;
+}
+
+/** The optional part, in `src/core/drive`. Jobs resolve to the reason they weren't done, or null. */
+export interface Drive {
+  state: Store<DriveState>;
+  isBusy(): boolean;
+  /** Leaves for Google's page, and comes back to the screen that is open now. */
+  signIn(): Promise<string | null>;
+  /** What is in Drive stays there. */
+  disconnect(): Promise<void>;
+  backUpNow(): Promise<string | null>;
+  /** Throws an error with words for the user. */
+  list(): Promise<{ backups: DriveCopy[]; rollbacks: DriveCopy[] }>;
+  read(copy: DriveCopy): Promise<string>;
+  snooze(): Promise<void>;
+  /** Does whatever is due. It also runs by itself every few seconds. */
+  look(): Promise<void>;
+}
+
+export interface DriveParts {
+  config: CoreConfig;
+  kinds: RecordKinds;
+  settings: SettingsStore;
+  real: DataStore;
+  backups: Backups;
+  rollbackCopy(): Promise<RollbackCopy | null>;
+  /** False while there is no data that may be backed up, such as when it can't be read. */
+  mayBackUp(): boolean;
+  /** Whether the page could go to Google and back without the user losing or missing anything. */
+  mayLeave(): boolean;
+}
+
+/** What `src/core/drive` gives the core. An app that doesn't use Google Drive hasn't got that folder. */
+export interface DrivePlugin {
+  /** Takes Google's answer out of the address. Called before anything else reads that. */
+  takeAnswer(repoName: string): unknown;
+  open(parts: DriveParts, answer: unknown): Promise<Drive>;
+}

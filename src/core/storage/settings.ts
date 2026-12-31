@@ -37,6 +37,32 @@ export interface Draft {
   values: Record<string, string | boolean>;
 }
 
+/** The sign-in to Google. It stays on this device, and never goes in a backup. */
+export interface GoogleSession {
+  token: string;
+  expiresAt: Timestamp;
+  /** Which account this device backs up to. Null until Google has said. */
+  email: string | null;
+  /** Google won't renew the pass without the user. */
+  mustAsk: boolean;
+  /** When the app last tried to renew it by itself. */
+  renewedAt: Timestamp;
+}
+/** What this device has put in Google Drive. */
+export interface DriveRecord {
+  deviceId: string;
+  /** The `lastChangeAt` of the data that the newest backup there holds. Undefined until there is one. */
+  holds?: Timestamp | null;
+  lastBackupAt: Timestamp | null;
+  /** The last backup the app made by itself, which a later one that day may replace. */
+  lastAutomatic: { id: string; madeAt: Timestamp; count: number } | null;
+  /** `asked` waits for a sign-in. `started` means that one was cut off. */
+  unfinished: 'asked' | 'started' | null;
+  /** Which rollback copy was sent last. */
+  rollbackSent: string | null;
+  remindAfter: Timestamp;
+}
+
 interface Settings {
   backupLock: BackupLock;
   unfinishedBackup: UnfinishedBackup;
@@ -45,6 +71,8 @@ interface Settings {
   lastVersion: string;
   lastUpdate: LastUpdate;
   draft: Draft;
+  googleSession: GoogleSession;
+  drive: DriveRecord;
 }
 
 export interface SettingsStore {

@@ -1,0 +1,469 @@
+// @vitest-environment jsdom
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Records } from '../domain';
+import { createUpdates, startCore, type Core, type CoreParts, type Drive } from '../services';
+import { openDatabase } from '../storage';
+import { fails, notes, TEST_CONFIG, works } from '../testing';
+import type { DrivePlugin } from '../services';
+import { SHARED_FOLDER } from './googleDrive';
+import { takeAnswer, type SignInAnswer } from './googleSignIn';
+import { openDrive } from './openDrive';
+import { createPretendGoogle, type PretendGoogle } from './pretendGoogle';
+
+const PASSPHRASE = 'made up words for tests';
+const MINUTE = 60_000;
+let count = 0;
+let app = '';
+let google: PretendGoogle;
+/** Where the page went. */
+let left: string[] = [];
+/** How far ahead of the real time the tests are. */
+let ahead = 0;
+let isFree = true;
+const now = () => Date.now() + ahead;
+
+beforeEach(() => {
+  app = `drive-${(count += 1)}`;
+  google = createPretendGoogle();
+  left = [];
+  ahead = 0;
+  isFree = true;
+  vi.stubGlobal('fetch', google.fetch);
+  vi.stubGlobal('setInterval', () => 0);
+  sessionStorage.clear();
+  location.hash = '';
+});
+afterEach(() => vi.unstubAllGlobals());
+
+/** The real one, but with the tests' clock, and without going anywhere. */
+const plugin: DrivePlugin = {
+  takeAnswer,
+  open: (parts, answer) => openDrive({ ...parts, mayLeave: () => isFree }, answer as SignInAnswer | null, { now, leaveFor: (address) => void left.push(address) }),
+};
+async function start(parts: Partial<CoreParts> = {}, name = app): Promise<Core & { drive: Drive }> {
+  const core = await startCore({
+    config: { ...TEST_CONFIG, repoName: name, drive: true, googleClientId: 'made-up' }, kinds: notes(), version: '1.0.0', drivePlugin: plugin,
+    demo: () => ({}), isUnsavedScreen: () => false, updates: createUpdates(name, '1.0.0', () => false), ...parts,
+  });
+  if (!core.drive) throw new Error('No drive');
+  return core as Core & { drive: Drive };
+}
+const write = (words: string) => (records: Records): Records => ({ ...records, notes: { ...records['notes'], [words]: { title: words } } });
+const without = (words: string) => (records: Records): Records => ({ ...records, notes: Object.fromEntries(Object.entries(records['notes'] ?? {}).filter(([id]) => id !== words)) });
+
+/** What Google adds to the address when it sends the user back. */
+function comeBack(answer: Record<string, string>): void {
+  const state = new URL(left.at(-1) ?? 'https://example.com').searchParams.get('state') ?? '';
+  location.hash = `#${new URLSearchParams({ state, scope: 'https://www.googleapis.com/auth/drive.file', ...answer })}`;
+}
+const PASS = { access_token: 'good-pass', expires_in: '3600' };
+
+/** A device with one note and a passphrase, signed in to Google. */
+async function connected(parts: Partial<CoreParts> = {}) {
+  const core = await start(parts);
+  core.setSetup('done');
+  await core.real.edit(write('First'));
+  await core.backups.setPassphrase(PASSPHRASE);
+  await core.drive.signIn();
+  comeBack(PASS);
+  return start(parts);
+}
+const backupsThere = () => google.in(app, 'backup');
+const rollbacksThere = () => google.in(app, 'rollback');
+/** Long enough after a change for the app to back it up. */
+async function wait(drive: Drive, time = MINUTE): Promise<void> {
+  ahead += time;
+  await drive.look();
+}
+
+describe('signing in', () => {
+  it('asks only for the app’s own files, and comes back to the same screen without the pass in the address', async () => {
+    location.hash = '#/restore';
+    const core = await start();
+    expect(await core.drive.signIn()).toBeNull();
+    const query = new URL(left[0] ?? '').searchParams;
+    expect(Object.fromEntries(query)).toMatchObject({ client_id: 'made-up', response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.file', prompt: 'select_account' });
+    comeBack(PASS);
+    const back = await start();
+    expect(location.hash).toBe('#/restore');
+    expect(back.drive.state.get()).toMatchObject({ isOn: true, problem: null });
+  });
+
+  it('ignores an answer it didn’t ask for', async () => {
+    location.hash = `#${new URLSearchParams({ state: 'someone-else', ...PASS })}`;
+    expect((await start()).drive.state.get().isOn).toBe(false);
+    expect(location.hash).not.toContain('good-pass');
+  });
+
+  it('never leaves when Google can’t be reached', async () => {
+    google.fault = 'drop';
+    expect(await (await start()).drive.signIn()).toContain('can’t be reached');
+    expect(left).toEqual([]);
+  });
+
+  it.each([
+    [{ error: 'access_denied' }, 'didn’t finish'],
+    [{ ...PASS, scope: 'email' }, 'leave that box ticked'],
+  ])('stays off after %j', async (answer, words) => {
+    await (await start()).drive.signIn();
+    comeBack(answer as Record<string, string>);
+    const state = (await start()).drive.state.get();
+    expect(state.isOn).toBe(false);
+    expect(state.problem).toContain(words);
+  });
+
+  it('refuses another account, and sends nothing', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    expect(backupsThere()).toHaveLength(1);
+    await core.real.edit(write('Second'));
+    ahead += 2 * 60 * MINUTE;
+    await core.drive.look();
+    google.email = 'someone-else';
+    comeBack(PASS);
+    const other = await start();
+    await wait(other.drive);
+    expect(other.drive.state.get()).toMatchObject({ needsUser: true, problem: expect.stringContaining('Nothing was sent') });
+    expect(backupsThere()).toHaveLength(1);
+  });
+});
+
+describe('a pass that has run out', () => {
+  async function lapsed() {
+    const core = await connected();
+    await wait(core.drive);
+    left = [];
+    await core.real.edit(write('Second'));
+    ahead += 2 * 60 * MINUTE;
+    return core;
+  }
+
+  it('is renewed without a question, but only when nothing is half done', async () => {
+    const { drive } = await lapsed();
+    isFree = false;
+    await drive.look();
+    expect(left).toEqual([]);
+    expect(drive.state.get().needsUser).toBe(false);
+    isFree = true;
+    await drive.look();
+    expect(new URL(left[0] ?? '').searchParams.get('prompt')).toBe('none');
+    comeBack(PASS);
+    const back = await start();
+    await back.drive.look();
+    expect(back.drive.state.get()).toMatchObject({ isBackedUp: true, needsUser: false });
+    expect(back.real.get().backup.unsavedChanges).toBe(0);
+  });
+
+  it('is left alone while there is nothing to send', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    left = [];
+    await wait(core.drive, 5 * 60 * MINUTE);
+    expect(left).toEqual([]);
+    expect(core.drive.state.get()).toMatchObject({ needsUser: false, shouldRemind: false });
+  });
+
+  it('asks the user once Google won’t renew it, and can be put off for a day', async () => {
+    const { drive } = await lapsed();
+    await drive.look();
+    comeBack({ error: 'interaction_required' });
+    const back = await start();
+    await back.drive.look();
+    expect(back.drive.state.get()).toMatchObject({ needsUser: true, shouldRemind: true });
+    expect(left).toHaveLength(1);
+    await back.drive.snooze();
+    expect(back.drive.state.get().shouldRemind).toBe(false);
+    await wait(back.drive, 25 * 60 * MINUTE);
+    expect(back.drive.state.get().shouldRemind).toBe(true);
+  });
+
+  it('tries again soon after a time with no connection', async () => {
+    const { drive } = await lapsed();
+    google.fault = 'drop';
+    await drive.look();
+    google.fault = null;
+    await drive.look();
+    expect(left).toEqual([]);
+    await wait(drive, 6_000);
+    expect(left).toHaveLength(1);
+  });
+
+  it('makes the backup that was asked for once the user is back', async () => {
+    const { drive } = await lapsed();
+    expect(await drive.backUpNow()).toBeNull();
+    comeBack(PASS);
+    const back = await start();
+    expect(back.drive.state.get().wasInterrupted).toBe(false);
+    await back.drive.look();
+    expect(back.drive.state.get().isBackedUp).toBe(true);
+  });
+
+  it('is noticed when Google refuses it early', async () => {
+    const core = await connected();
+    google.tokens.clear();
+    await wait(core.drive);
+    expect(backupsThere()).toHaveLength(0);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: false });
+  });
+});
+
+describe('backing up', () => {
+  it('waits for a run of changes to end, locks it, and turns the light green', async () => {
+    const core = await connected();
+    await core.drive.look();
+    expect(backupsThere()).toHaveLength(0);
+    await wait(core.drive);
+    const [made] = backupsThere();
+    expect(made?.name).toMatch(new RegExp(`^${app}-\\d{4}-\\d\\d-\\d\\d-\\d{4}\\.backup$`));
+    expect(made?.text).not.toContain('First');
+    expect(core.real.get().backup).toMatchObject({ unsavedChanges: 0, firstUnsavedChangeAt: null });
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, step: null, problem: null });
+    expect((await core.backups.open(made?.text ?? ''))?.data).toEqual(core.real.get().data);
+    await wait(core.drive);
+    expect(backupsThere()).toHaveLength(1);
+  });
+
+  it('puts everything in the app’s folder, inside the one that all the apps share', async () => {
+    const elsewhere = google.put({ name: SHARED_FOLDER, appProperties: { app: SHARED_FOLDER, role: 'folder' } });
+    await wait((await connected()).drive);
+    const [folder] = google.in(app, 'folder');
+    expect(folder).toMatchObject({ name: 'Demo App', parents: [elsewhere.id] });
+    expect(backupsThere()[0]?.parents).toEqual([folder?.id]);
+    expect(google.in(SHARED_FOLDER, 'folder')).toHaveLength(1);
+  });
+
+  it('makes its folder again after the user has binned it', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    for (const file of google.files.values()) file.trashed = true;
+    await core.real.edit(write('Second'));
+    await wait(core.drive);
+    expect(backupsThere()[0]?.parents).toEqual([google.in(app, 'folder')[0]?.id]);
+    expect(google.in(app, 'folder')[0]?.parents).toEqual([google.in(SHARED_FOLDER, 'folder')[0]?.id]);
+  });
+
+  it('keeps changes made during the upload for the next one', async () => {
+    const core = await connected();
+    const sending = google.fetch;
+    let hasEdited = false;
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      if (address.includes('/upload/') && !hasEdited) {
+        hasEdited = true;
+        await core.real.edit(write('Meanwhile'));
+      }
+      return sending(address, options);
+    });
+    await wait(core.drive);
+    expect(core.real.get().backup.unsavedChanges).toBe(1);
+    expect(core.drive.state.get().isBackedUp).toBe(false);
+    await wait(core.drive);
+    expect((await core.backups.open(google.in(app, 'backup').at(-1)?.text ?? ''))?.data.records['notes']).toHaveProperty('Meanwhile');
+  });
+
+  it('keeps the newest seven from this device, and bins nothing of another device or app', async () => {
+    const own = (name: string) => ({ app: name, role: 'backup', device: 'another-device' });
+    const kept = [google.put({ appProperties: own(app) }), google.put({ appProperties: own('muz-portfolio') })];
+    const core = await connected();
+    for (let made = 0; made < 9; made += 1) {
+      await core.real.edit(write(`Note ${made}`));
+      expect(await core.drive.backUpNow()).toBeNull();
+    }
+    expect(backupsThere().filter(({ appProperties }) => appProperties['device'] !== 'another-device')).toHaveLength(7);
+    expect(kept.every(({ trashed }) => !trashed)).toBe(true);
+  });
+
+  it('replaces its own earlier one of the day, unless records have gone since', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const [first] = backupsThere();
+    await core.real.edit(write('Second'));
+    await wait(core.drive);
+    const [second, ...more] = backupsThere();
+    expect(more).toEqual([]);
+    expect(second?.id).not.toBe(first?.id);
+    await core.real.edit(without('Second'));
+    await wait(core.drive);
+    expect(backupsThere()).toHaveLength(2);
+    expect(second?.trashed).toBe(false);
+  });
+
+  it('counts nothing that didn’t arrive whole, and keeps the last good one', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const [good] = backupsThere();
+    await core.real.edit(write('Second'));
+    google.garble = (text) => text.slice(0, -5);
+    await wait(core.drive);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: false, problem: expect.stringContaining('whole') });
+    expect(core.real.get().backup.unsavedChanges).toBe(1);
+    expect(good?.trashed).toBe(false);
+  });
+
+  it('starts again by itself after the app closed part way, and says so', async () => {
+    const core = await connected();
+    google.fault = 'drop';
+    await wait(core.drive);
+    google.fault = null;
+    const again = await start();
+    // Google says who it is before anything is marked as begun, so cut it off later than that.
+    expect(again.drive.state.get().isBackedUp).toBe(false);
+    const sending = google.fetch;
+    vi.stubGlobal('fetch', (address: string, options: RequestInit) => (address.includes('/upload/') ? Promise.reject(new TypeError('Load failed')) : sending(address, options)));
+    await again.drive.look();
+    vi.stubGlobal('fetch', sending);
+    const reopened = await start();
+    expect(reopened.drive.state.get().wasInterrupted).toBe(true);
+    await reopened.drive.look();
+    expect(reopened.drive.state.get()).toMatchObject({ wasInterrupted: false, isBackedUp: true });
+    expect(backupsThere()).toHaveLength(1);
+  });
+
+  it.each([
+    [{ status: 403, body: 'storageQuotaExceeded' }, 'is full'],
+    [{ status: 503, body: '' }, 'is busy'],
+    [{ status: 403, body: 'no' }, 'refused'],
+  ])('says what went wrong for %j, and doesn’t hammer Google', async (fault, words) => {
+    const core = await connected();
+    google.fault = fault;
+    await wait(core.drive);
+    expect(core.drive.state.get().problem).toContain(words);
+    const asked = google.asked.length;
+    await wait(core.drive, 10_000);
+    expect(google.asked).toHaveLength(asked);
+    google.fault = null;
+    await wait(core.drive, 6 * MINUTE);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, problem: null });
+  });
+
+  it('never trusts the device about being offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await wait((await connected()).drive);
+    expect(backupsThere()).toHaveLength(1);
+  });
+
+  it('never sends what is older than another window has saved', async () => {
+    const [one, other] = [await connected(), await start()];
+    await other.real.edit(write('Newer'));
+    await wait(one.drive);
+    expect(backupsThere()).toHaveLength(0);
+    expect(one.drive.state.get().problem).toContain('another window');
+  });
+
+  it('never puts an empty backup in place of data it can’t read', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const database = await openDatabase(app);
+    const document = await database.get('data', 'current');
+    await database.put('data', { ...document, records: { notes: { n: { title: 5 } } } } as never, 'current');
+    const damaged = await start();
+    expect(damaged.damage.get()).not.toBeNull();
+    // What is there can still be brought back.
+    expect((await damaged.drive.list()).backups).toMatchObject([{ isFromHere: true }]);
+    await damaged.backups.prepare(damaged.real);
+    await wait(damaged.drive, 5 * MINUTE);
+    // Not even tried.
+    expect(damaged.drive.state.get().problem).toBeNull();
+    expect(backupsThere()).toHaveLength(1);
+    expect(google.asked.filter((asked) => asked.startsWith('POST /upload'))).toHaveLength(1);
+  });
+
+  it('stops after disconnecting, and leaves what is in Drive', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    await core.drive.disconnect();
+    await core.real.edit(write('Second'));
+    await wait(core.drive);
+    expect(backupsThere()).toHaveLength(1);
+    expect((await start()).drive.state.get()).toMatchObject({ isOn: false, email: null, lastBackupAt: null });
+  });
+});
+
+describe('restoring', () => {
+  it('brings a backup to a new device, which then uses the same passphrase', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const data = core.real.get().data;
+    // Another device, as far as storage goes.
+    const database = await openDatabase(app);
+    await database.clear('data');
+    await database.clear('settings');
+    ahead = 0;
+    await (await start()).drive.signIn();
+    comeBack(PASS);
+    const fresh = await start();
+    const { backups: [copy] } = await fresh.drive.list();
+    if (!copy) throw new Error('Nothing listed');
+    expect(copy.isFromHere).toBe(false);
+    const text = await fresh.drive.read(copy);
+    expect(await fresh.backups.open(text)).toBeNull();
+    const opened = await fresh.backups.open(text, PASSPHRASE);
+    if (opened) expect(await fresh.backups.restore(fresh.real, opened)).toBeNull();
+    expect(fresh.real.get().data).toEqual(data);
+  });
+
+  it('never lists or reads another app’s files, even if Google hands them over', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const theirs = google.put({ appProperties: { app: 'muz-portfolio', role: 'backup', device: 'x' }, text: 'theirs' });
+    const answer = google.answer.bind(google);
+    google.answer = (address, ...rest) => {
+      const found = answer(address, ...rest);
+      if (!found || !address.includes('q=')) return found;
+      return { ...found, body: JSON.stringify({ files: [...JSON.parse(found.body).files, { ...theirs, size: '6' }] }) };
+    };
+    expect((await core.drive.list()).backups).toHaveLength(1);
+    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true })).rejects.toThrow('no longer');
+    for (let made = 0; made < 9; made += 1) {
+      await core.real.edit(write(`Note ${made}`));
+      await core.drive.backUpNow();
+    }
+    expect(theirs.trashed).toBe(false);
+  });
+});
+
+describe('rollback copies', () => {
+  it('go to Drive after an update changes the format, named and locked, apart from the backups', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const updated = await start({ kinds: notes(works), version: '1.1.0' });
+    await updated.drive.look();
+    const [copy, ...more] = rollbacksThere();
+    expect(more).toEqual([]);
+    expect(copy?.name).toMatch(new RegExp(`^${app}-ROLLBACK-format1-to-2-app1\\.0\\.0-\\d{4}-\\d\\d-\\d\\d-\\d{4}-\\w+\\.backup$`));
+    expect(copy?.text).not.toContain('First');
+    const { rollbacks: [listed] } = await updated.drive.list();
+    if (!listed) throw new Error('Nothing listed');
+    const opened = await updated.backups.open(await updated.drive.read(listed));
+    await updated.real.edit(write('Newer'));
+    if (opened) await updated.backups.restore(updated.real, opened, true);
+    expect(updated.real.get().data.records['notes']).toEqual({ First: { title: 'First', colour: 'blue' } });
+    // It isn't a backup, so the light doesn't turn green.
+    expect(updated.real.get().backup.unsavedChanges).toBeGreaterThan(0);
+    await updated.drive.look();
+    expect(rollbacksThere()).toHaveLength(1);
+  });
+
+  it('are sent once for one update that keeps failing, and never hold it up', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    google.fault = 'drop';
+    const failed = await start({ kinds: notes(fails), version: '1.1.0' });
+    expect(failed.failure).not.toBeNull();
+    await failed.drive.look();
+    expect(rollbacksThere()).toHaveLength(0);
+    google.fault = null;
+    await wait(failed.drive);
+    sessionStorage.setItem(`${app}:try-again`, 'yes');
+    await wait((await start({ kinds: notes(fails), version: '1.1.0' })).drive);
+    expect(rollbacksThere()).toHaveLength(1);
+  });
+
+  it('are kept to the last two from this device', async () => {
+    await wait((await connected()).drive);
+    const steps = [works, works, works];
+    for (let made = 1; made <= steps.length; made += 1) await wait((await start({ kinds: notes(...steps.slice(0, made)), version: `1.${made}.0` })).drive);
+    expect(rollbacksThere().map(({ name }) => /format\d-to-\d/.exec(name)?.[0])).toEqual(['format2-to-3', 'format3-to-4']);
+    expect(backupsThere()).toHaveLength(1);
+  });
+});

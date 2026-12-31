@@ -7,6 +7,7 @@ const LAYERS = {
   storage: ['domain'],
   backup: ['domain', 'storage'],
   services: ['domain', 'storage', 'backup'],
+  drive: ['domain', 'storage', 'backup', 'services'],
   ui: [],
   features: ['services', 'domain', 'storage', 'backup', 'ui'],
 };

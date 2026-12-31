@@ -4,6 +4,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CoreContext, createUpdates, currentRoute, startCore, whatHolds, type Core, type RecordKinds } from '../core';
+import { drivePlugin } from '../core/plugins';
 import { openDatabase } from '../core/storage';
 import { fails } from '../core/testing';
 import { App } from './App';
@@ -25,7 +26,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const start = (kinds: RecordKinds = records, version = '1.0.0') => startCore({
-  config: { ...config, repoName }, kinds: Object.assign({}, kinds, ...extras.map((extra) => extra.kinds)), version, updates: createUpdates(repoName, version, () => false), demo, isUnsavedScreen: () => holdsWork(currentRoute().screen),
+  drivePlugin, config: { ...config, repoName }, kinds: Object.assign({}, kinds, ...extras.map((extra) => extra.kinds)), version, updates: createUpdates(repoName, version, () => false), demo, isUnsavedScreen: () => holdsWork(currentRoute().screen),
 });
 const show = (core: Core) => act(async () => void render(<CoreContext value={core}><App /></CoreContext>));
 async function started() {

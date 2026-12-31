@@ -4,7 +4,7 @@ import styles from './help.module.css';
 import { TestNotice } from './Welcome';
 
 /** Say only what this version really does. */
-const SECTIONS: { title: string; points: string[] }[] = [
+const SECTIONS: { title: string; points: string[]; isForDrive?: boolean }[] = [
   {
     title: 'Using the list',
     points: [
@@ -18,11 +18,23 @@ const SECTIONS: { title: string; points: string[] }[] = [
   {
     title: 'Your data',
     points: [
-      'Your list is kept on this device only. Nothing is sent anywhere.',
+      'Your list is kept on this device only. Nothing leaves it unless you say so.',
       'You lose it if you clear the browser’s data, remove the app from your Home Screen, or lose the device. Only a backup protects you.',
       'To back up, tap Backup at the top, then Back up to a file. The file is locked with your passphrase.',
-      'To bring it back, open Backup, then Restore, and choose the file. A lost passphrase can’t be recovered.',
+      'To bring it back, open Backup, then Restore, and choose a backup. A lost passphrase can’t be recovered.',
       'The light is green when everything is backed up, yellow when something has changed, and red after 3 days.',
+    ],
+  },
+  {
+    title: 'Google Drive',
+    isForDrive: true,
+    points: [
+      'It’s off until you connect it. Tap Backup at the top, then Connect Google Drive.',
+      'The app then backs up by itself, about 20 seconds after you change something, while it’s open and online. It can’t back up while it’s closed.',
+      'Your backups are locked with your passphrase before they leave this device. They go in a folder called MUZ-APPS in your own Google Drive. Google can see their names, sizes and times, but not what’s in them.',
+      'It keeps the newest 7 backups from each device. Older ones go to the bin in your Drive, where Google keeps them for 30 days.',
+      'Google’s sign-in lasts about an hour. The app renews it by going to Google and straight back, so you may see a flicker. Sometimes only you can sign in, and then it asks you.',
+      'This is backup, not syncing. Each device still has its own list.',
     ],
   },
   {
@@ -54,7 +66,8 @@ function jumpTo(target: HTMLElement | null | undefined): void {
 }
 
 export function HelpScreen() {
-  const { config, version } = useCore();
+  const { config, version, drive } = useCore();
+  const sections = SECTIONS.filter(({ isForDrive }) => !isForDrive || drive);
   const [licences, setLicences] = useState('Loading…');
   const top = useRef<HTMLDivElement>(null);
   const headings = useRef(new Map<string, HTMLElement>());
@@ -66,9 +79,9 @@ export function HelpScreen() {
         <TestNotice />
       </div>
       <nav aria-label="Help sections" className={styles.menu}>
-        {SECTIONS.map(({ title }) => <button key={title} type="button" onClick={() => jumpTo(headings.current.get(title))}>{title}</button>)}
+        {sections.map(({ title }) => <button key={title} type="button" onClick={() => jumpTo(headings.current.get(title))}>{title}</button>)}
       </nav>
-      {SECTIONS.map(({ title, points }) => (
+      {sections.map(({ title, points }) => (
         <section key={title}>
           <h2 tabIndex={-1} ref={(heading) => { if (heading) headings.current.set(title, heading); }}>{title}</h2>
           <ul>

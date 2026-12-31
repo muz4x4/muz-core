@@ -16,12 +16,12 @@ const { version: packageVersion } = JSON.parse(readFileSync(new URL('./package.j
 const version = process.env['BUILD_VERSION'] || packageVersion;
 const extra = JSON.parse(process.env['BUILD_EXTRA'] || '{}') as Record<string, unknown>;
 
-/** Lets the app load only its own files and contact nothing else. */
+/** Lets the app load only its own files, and contact nothing else but Google Drive, in apps that use it. */
 const CONTENT_SECURITY_POLICY = [
   "default-src 'none'", "script-src 'self'",
   // React sets styles on elements directly.
   "style-src 'self' 'unsafe-inline'",
-  "font-src 'self'", "img-src 'self' data:", "manifest-src 'self'", "worker-src 'self'", "connect-src 'self'", "base-uri 'none'", "form-action 'none'",
+  "font-src 'self'", "img-src 'self' data:", "manifest-src 'self'", "worker-src 'self'", `connect-src 'self'${config.drive ? ' https://www.googleapis.com' : ''}`, "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
 /** Fills in the page from `config.ts`. */

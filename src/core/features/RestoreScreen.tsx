@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { countRecords, describeCounts, UnreadableDataError } from '../domain';
-import type { OpenedBackup } from '../services';
+import type { DriveCopy, OpenedBackup } from '../services';
 import type { RollbackCopy } from '../storage';
 import { Button, Card, capitalise, formatMoment, Message, Note, Page, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
+import { DriveCopies } from './DriveCopies';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { PassphraseField } from './PassphraseField';
 import { go, goBack, goInstead } from './router';
@@ -22,13 +23,13 @@ export function RestoreScreen() {
   );
 }
 
-type Chosen = { from: 'file'; opened: OpenedBackup } | { from: 'rollback'; copy: RollbackCopy };
+type Chosen = { from: 'file'; opened: OpenedBackup; isRollback: boolean } | { from: 'rollback'; copy: RollbackCopy };
 
 /** Choose a copy, look at what is in it, and only then replace what is here. */
 export function RestoreSteps({ onRestored }: { onRestored(): void }) {
-  const { backups, rollbackCopy, kinds } = useCore();
+  const { backups, drive, rollbackCopy, kinds } = useCore();
   const [copy, setCopy] = useState<RollbackCopy | null>(null);
-  const [locked, setLocked] = useState<{ name: string; text: string } | null>(null);
+  const [locked, setLocked] = useState<{ name: string; text: string; isRollback: boolean } | null>(null);
   const [passphrase, setPassphrase] = useState('');
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [problem, setProblem] = useState<string>();
@@ -37,13 +38,13 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
 
   useEffect(() => void rollbackCopy().then(setCopy, () => undefined), [rollbackCopy]);
 
-  async function look(name: string, text: string, typed?: string): Promise<void> {
+  async function look(name: string, text: string, isRollback = false, typed?: string): Promise<void> {
     setProblem(undefined);
     setIsWorking(true);
     try {
       const opened = await backups.open(text, typed);
-      if (opened) setChosen({ from: 'file', opened });
-      else setLocked({ name, text });
+      if (opened) setChosen({ from: 'file', opened, isRollback });
+      else setLocked({ name, text, isRollback });
     } catch (error) {
       setProblem(error instanceof UnreadableDataError || (error instanceof Error && error.name === 'FormatChangeError') ? `${error.message} Nothing was changed.` : 'That file could not be opened. Nothing was changed.');
     } finally {
@@ -58,14 +59,28 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
     await look(file.name, await file.text());
   }
 
+  async function fetchCopy(copy: DriveCopy, isRollback: boolean): Promise<void> {
+    if (!drive) return;
+    setLocked(null);
+    setPassphrase('');
+    setProblem(undefined);
+    setIsWorking(true);
+    try {
+      await look(copy.name, await drive.read(copy), isRollback);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'That backup could not be read. Nothing was changed.');
+      setIsWorking(false);
+    }
+  }
+
   if (chosen) return <Confirm chosen={chosen} onCancel={() => setChosen(null)} onRestored={onRestored} />;
   return (
     <>
-      <Button look="raised" disabled={isWorking} onClick={() => picker.current?.click()}>{isWorking && !locked ? 'Checking…' : 'Choose a backup file'}</Button>
+      <Button look="raised" disabled={isWorking} onClick={() => picker.current?.click()}>{isWorking && !locked ? 'Getting it and checking it…' : 'Choose a backup file'}</Button>
       {/* No file types are listed, because an iPhone would then grey out backup files. */}
       <input ref={picker} type="file" hidden aria-label="Backup file" onChange={(event) => { void pick(event.target.files?.[0]); event.target.value = ''; }} />
       {locked && (
-        <form onSubmit={(event: FormEvent) => { event.preventDefault(); void look(locked.name, locked.text, passphrase); }} style={{ display: 'grid', gap: 14 }}>
+        <form onSubmit={(event: FormEvent) => { event.preventDefault(); void look(locked.name, locked.text, locked.isRollback, passphrase); }} style={{ display: 'grid', gap: 14 }}>
           <Message tone="plain">{locked.name}</Message>
           <PassphraseField label="Passphrase for this backup" value={passphrase} problem={problem} onChange={(event) => { setPassphrase(event.target.value); setProblem(undefined); }} />
           <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and check'}</Button>
@@ -73,6 +88,7 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
       )}
       {problem && !locked && <Message tone="problem">{problem}</Message>}
       <Note>Nothing changes until you’ve seen what’s in the backup and said yes.</Note>
+      {drive && <DriveCopies drive={drive} isWorking={isWorking} onChoose={(chosenCopy, isRollback) => void fetchCopy(chosenCopy, isRollback)} />}
       {copy && (
         <>
           <SectionTitle>Rollback copy</SectionTitle>
@@ -89,15 +105,15 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
   const { data: current, backup } = useStore(real);
   const [isWorking, setIsWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const isRollback = chosen.from === 'rollback';
-  const [data, madeAt, appVersion] = isRollback ? [chosen.copy.document, chosen.copy.madeAt, chosen.copy.document.savedBy] : [chosen.opened.data, chosen.opened.createdAt, chosen.opened.appVersion];
+  const isRollback = chosen.from === 'rollback' || chosen.isRollback;
+  const [data, madeAt, appVersion] = chosen.from === 'rollback' ? [chosen.copy.document, chosen.copy.madeAt, chosen.copy.document.savedBy] : [chosen.opened.data, chosen.opened.createdAt, chosen.opened.appVersion];
   const isEmpty = countRecords(current, kinds) === 0;
   const isNewerHere = backup.lastChangeAt !== null && backup.lastChangeAt > madeAt;
   const hasUnsaved = backup.firstUnsavedChangeAt !== null;
 
   async function replace(): Promise<void> {
     setIsWorking(true);
-    const refusal = isRollback ? await restoreRollback(chosen.copy) : await backups.restore(real, chosen.opened);
+    const refusal = chosen.from === 'rollback' ? await restoreRollback(chosen.copy) : await backups.restore(real, chosen.opened, chosen.isRollback);
     if (refusal === null) return onRestored();
     real.dismissSaveProblem();
     setProblem(refusal);

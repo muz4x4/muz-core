@@ -74,7 +74,7 @@ function FirstItemStep({ onNext }: { onNext(): void }) {
 }
 
 function BackupStep({ onNext }: { onNext(): void }) {
-  const { backups, real } = useCore();
+  const { backups, real, drive } = useCore();
   const hasPassphrase = useStore(backups.hasPassphrase);
   const { backup } = useStore(real);
   const [now] = useState(() => Date.now());
@@ -86,6 +86,7 @@ function BackupStep({ onNext }: { onNext(): void }) {
       <Title>Make your first backup</Title>
       <p>On an iPhone or iPad, tap Save to Files on the share sheet and choose iCloud Drive.</p>
       <BackupButton />
+      {drive && <Note>The app can also back up by itself to your Google Drive. After setup, tap Backup at the top.</Note>}
       <Button look="link" onClick={onNext}>Skip</Button>
     </>
   );

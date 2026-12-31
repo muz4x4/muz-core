@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { Drive } from '../services';
 import { Button } from '../ui';
 import styles from './bar.module.css';
 import { useCore, useStore, useWorkspace } from './hooks';
@@ -18,7 +19,7 @@ export function Strip() {
 }
 
 function Messages() {
-  const { failure, tryAgain, updates, kinds } = useCore();
+  const { failure, tryAgain, updates, kinds, drive } = useCore();
   const { screen } = useRoute();
   const update = useStore(updates.state);
   const [isAsking, setIsAsking] = useState(false);
@@ -54,7 +55,13 @@ function Messages() {
       </Bar>
     );
   }
-  return dialog;
+  return <>{drive && <DriveInterrupted drive={drive} />}{dialog}</>;
+}
+
+function DriveInterrupted({ drive }: { drive: Drive }) {
+  const { wasInterrupted, needsUser, problem } = useStore(drive.state);
+  if (!wasInterrupted || needsUser || problem) return null;
+  return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
 }
 
 function DemoBar() {

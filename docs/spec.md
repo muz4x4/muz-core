@@ -2,7 +2,7 @@
 
 One small, tested module that every Muz app copies at a pinned version. It holds the parts that must behave the same everywhere: saved data, backup, restore, updates and the top bar, with Google Drive and syncing as an optional part.
 
-Approved by Muz on 31 December 2026. **Only stage one is built,** and Google Drive is next. Stage one has been tried on a real iPad and iPhone (section 13). Section 11 has what was settled, and section 12 what stage two still has to test.
+Approved by Muz on 31 December 2026. **Stage one is built** and has been tried on a real iPad and iPhone (section 13). **Of stage two, Google Drive backups are built** (section 14) but not yet tried with real Google Drive, and syncing isn't built. Section 11 has what was settled, and section 12 what stage two still has to do.
 
 ## 1. Where the rules live
 
@@ -42,8 +42,8 @@ Three files in `src/app/`. Nothing inside `src/core/` is ever edited in an app.
 | `logo` | `icon.svg` | Top bar and Home Screen icon |
 | `themeColour` | `#15161c` | Status bar |
 | `encrypt` | on or off | On for money or private data. Applies to backup files, Drive backups, synced copies and rollback copies in Drive |
-| `drive` | on or off | Stage two |
-| `sync` | on or off | Stage two. Needs `drive` on |
+| `drive` | on or off | Google Drive backups. Needs `src/core/drive`, which `copy-core.ts` gives only to apps with this on |
+| `sync` | on or off | Stage two, not built yet, so it must be off. Needs `drive` on |
 | `googleClientId` | public ID | Needed when `drive` is on. Never a client secret |
 
 1. The core refuses to start if `repoName` is missing, `sync` is on without `drive`, or `drive` is on without a client ID.
@@ -193,7 +193,7 @@ Muz, 31 December 2026:
 
 1. **Every app's Drive files go in one folder, `MUZ-APPS`, with a folder for each app inside it** (Muz, 31 December 2026).
 2. **This may not work across all the apps, and needs a real test first.** With the `drive.file` permission an app sees only what its own Google project made. Portfolio and Spend Analyser share a project, but Page Turner and Cadence each have their own. They probably can't see a `MUZ-APPS` folder another project made, so each would make a second one. Google's documentation doesn't settle it.
-3. Portfolio's `src/services/driveFolder.ts` already finds the oldest of several folders by a mark on it, which is the place to start.
+3. Muz Core uses the Google project of Portfolio and Spend Analyser, with their client ID (Muz, 31 December 2026). Google accepted its address the same day.
 4. Existing apps move only when Muz asks, one at a time.
 5. **How often to check for other devices' changes is a setting, 30 seconds unless changed** (Muz, 31 December 2026). Muz Core shows it, and a new app may offer it as an option. The choices suggested are 10 seconds, 30 seconds, 5 minutes and 1 hour. It never delays the user's own changes, which go about a second after they are made. The app also checks when it opens or comes back, and has **Sync now**.
 6. **Never use `navigator.onLine` to decide whether to sync or update.** It can wrongly say offline, and then nothing is tried. Spend Analyser's sync had this fault, and Portfolio's `driveSync.ts` has the same check, so don't copy it. Try, and treat no answer as offline. After reconnecting, a first try that fails is tried again soon, not a minute later. Stage one doesn't use it anywhere.
@@ -228,3 +228,20 @@ By Muz on 31 December 2026, from the Home Screen, with versions 0.3.0 to 0.3.6-t
 2. The two messages for an app that can't start or is slow to arrive, which only test browsers have shown.
 3. On the iPad, the top edge of the bar looks blurred under the clock. A WebKit fault with that description (301994) is open.
 4. On the iPhone, the window for choosing a backup file opened in another app's folder, and showed more places only after Recently Deleted was tapped. iOS decides that, not the app.
+
+## 14. Google Drive backups
+
+Built in 0.4.0. The rules are in the skill, section 6. This is how the core keeps them.
+
+1. **Own files only.** Google lets an app reach what any app in the same Google project made. So every file carries its app's `repoName`, and `googleDrive.ts` checks that before it reads or bins one. It never bins a folder.
+2. **Folders:** `MUZ-APPS`, marked as shared, and one for the app inside it. If two devices each make one at the same moment, all of them use the older.
+3. **When:** about 20 seconds after the last change, while the app is open and signed in. Drive has to hold everything, even what is already safe in a file. The first backup is made soon after connecting.
+4. **Counted only when whole.** Google's checksum of what arrived must match what was sent. Only then does the light turn green and an old backup go to the bin.
+5. **Seven are kept for each device,** because without syncing two devices can hold different data. A later automatic backup replaces that device's earlier one of the same day, unless it holds fewer records, which could be a mistake.
+6. **Never sent:** data from a window that another has overtaken, and an empty list standing in for data that can't be read.
+7. **Rollback copies** go up when the app next has a connection and a sign-in. An update never waits for them. One that keeps failing sends its copy once. The last two for each device are kept.
+8. **After a failure:** with no connection it tries again at 5 seconds, then doubles the wait up to 60. After anything else it waits 5 minutes. Coming back to the app tries at once.
+9. **Renewing the sign-in** happens only when there is something to send, nothing is half done, nobody has touched the screen for 10 seconds, and no new version is waiting. If only the user can sign in, a pop-up asks. It can be put off for a day.
+10. **An app's own part:** its address must be on the Google project's list, and `connect-src` in `vite.config.ts` lets it reach Google only when `drive` is on.
+
+**Tested only against a pretend Google** (`pretendGoogle.ts`). Still to try on a real iPad and iPhone: signing in from the Home Screen, a backup, a restore on the other device, the quiet renewal after an hour, closing the app part way, and a rollback copy from a test version.

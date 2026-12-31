@@ -25,3 +25,7 @@ One word for one idea, in screens, code and tests.
 | **test version** | A build made only to try updating, numbered such as `0.2.0-t7`. |
 | **test record** | A small record beside the items, which test versions change. |
 | **extras** | What a test version adds to the app. An ordinary app has none. |
+| **shared folder** | `MUZ-APPS` in the user's Google Drive, with a folder inside it for each app. |
+| **pass** | What Google gives the app after a sign-in. It lasts about an hour. |
+| **renew** | Getting a new pass by going to Google and straight back, with no question. |
+| **pretend Google** | The stand-in for Google Drive that the tests use. No proof of the real one. |

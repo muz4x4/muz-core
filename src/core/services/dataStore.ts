@@ -30,6 +30,8 @@ export interface DataStore extends Store<DataState> {
   replaceAll(data: SavedData, backedUpAt: Timestamp | null): Promise<string | null>;
   confirmBackup(madeAt: Timestamp, held: number): Promise<string | null>;
   snoozeBackupReminder(): Promise<string | null>;
+  /** False once another window has saved something that this one hasn't read. */
+  isCurrent(): Promise<boolean>;
   /** True while a save is under way. */
   isSaving(): boolean;
 }
@@ -103,6 +105,7 @@ export function createDataStore(repository: Repository, initial: DataState, { is
     )),
     confirmBackup: (madeAt, held) => update((state) => ({ ...state, backup: recordBackup(state.backup, madeAt, held, now()) })),
     snoozeBackupReminder: () => update((state) => ({ ...state, backup: snoozeReminder(state.backup, now()) })),
+    isCurrent: repository.isCurrent,
     isSaving: () => saving > 0,
   };
 }

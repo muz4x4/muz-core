@@ -1,15 +1,14 @@
-import { BareScreen, go, goInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore } from '../core';
-import { useState } from 'react';
+import { BareScreen, go, goBack, goInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore, useRoute } from '../core';
 
 /** The first thing anyone sees. The line about risk shows only here and in Help. */
 export function Welcome() {
-  const { config, enterDemo, setSetup } = useCore();
-  const [isRestoring, setIsRestoring] = useState(false);
-  if (isRestoring) {
+  const { config, drive, enterDemo, setSetup } = useCore();
+  // In the address, so that Google sends the user back to it after signing in.
+  if (useRoute().screen === 'restore') {
     return (
       <BareScreen>
         <div data-holds>
-          <ScreenHeader title="Restore" onBack={() => setIsRestoring(false)} />
+          <ScreenHeader title="Restore" onBack={goBack} />
           <Page><RestoreSteps onRestored={() => { setSetup('started'); goInstead(''); }} /></Page>
         </div>
       </BareScreen>
@@ -25,7 +24,7 @@ export function Welcome() {
           <TestNotice />
           <Rows><Row title="Try the demo" detail="Look around with made-up data" onClick={enterDemo} end={<span />} /></Rows>
           <div style={{ borderRadius: 20, overflow: 'hidden', background: 'var(--brand)' }}><Row title="Set up" detail={<span style={{ color: '#dfe3ff' }}>Start your own list</span>} onClick={() => { setSetup('started'); go('setup'); }} end={<span />} /></div>
-          <Rows><Row title="Restore" detail="From a backup" onClick={() => setIsRestoring(true)} end={<span />} /></Rows>
+          <Rows><Row title="Restore" detail={drive ? 'From Google Drive or a file' : 'From a backup'} onClick={() => go('restore')} end={<span />} /></Rows>
           <p style={{ color: 'var(--muted)', fontSize: 14 }}><OwnRiskLine /></p>
         </Page>
       </div>

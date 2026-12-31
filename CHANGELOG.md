@@ -2,6 +2,14 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.4.0
+- **Backs up to your own Google Drive, by itself.** Connect it from the Backup screen. Backups are locked with your passphrase, and go in `MUZ-APPS`, in a folder for the app. The newest 7 from each device are kept.
+- **Restore lists what is in Google Drive,** also on a new device.
+- **Rollback copies go to Drive too,** as a second copy, listed apart from the backups.
+- A backup that was cut off is made again. When Google wants a new sign-in, the app asks.
+- It is backup only. Syncing isn't built yet.
+- For apps: `drive` in `config.ts` turns it on, with a `googleClientId`. Then run `copy-core.ts` again to get `src/core/drive`, add the app's address to the Google project, and take the new `vite.config.ts`. `DataStore` and `Repository` have `isCurrent`.
+
 ## 0.3.6
 - **An update can no longer leave the app blank.** Just after a release, GitHub can hand out the page of the version before with the new files. The app stored both, and then opened blank from then on. It now refuses any file that isn't the new version's own, and tries again.
 - **A copy that is already blank is repaired** by the next version, which takes over by itself. Saved data stays.

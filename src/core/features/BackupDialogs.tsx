@@ -1,18 +1,20 @@
 import { shouldRemind } from '../domain';
+import type { Drive } from '../services';
 import { Button, Dialog, formatMoment, plural } from '../ui';
+import { DriveSignIn } from './DrivePanel';
 import { useCore, useNow, useStore, useWorkspace } from './hooks';
 import { go, useRoute } from './router';
 import { useFileBackup } from './useFileBackup';
 
 /** The questions about backups that can come up on any screen. Only one shows at a time. */
 export function BackupDialogs() {
-  const { backups, damage } = useCore();
+  const { backups, damage, drive } = useCore();
   const unfinished = useStore(backups.unfinished);
   const wasInterrupted = useStore(backups.wasInterrupted);
   const isDamaged = useStore(damage) !== null;
   if (useWorkspace().mode === 'demo' || isDamaged) return null;
   if (unfinished) return wasInterrupted ? <Interrupted /> : <DidItSave fileName={unfinished.fileName} />;
-  return <Overdue />;
+  return drive ? <SignInAgain drive={drive} /> : <Overdue />;
 }
 
 /** The app can't see the user's files, so only their yes turns the light green. */
@@ -40,6 +42,25 @@ function Interrupted() {
       <Button disabled={!isReady} onClick={() => void share()}>Finish backup</Button>
       <Button look="raised" onClick={() => void backups.confirm(real)}>The first one did save</Button>
       <Button look="link" onClick={() => void backups.drop()}>Leave it for now</Button>
+    </Dialog>
+  );
+}
+
+/** Google's sign-in lapses. A sign on another screen is easy to miss, so this asks, and never holds up a new version. */
+function SignInAgain({ drive }: { drive: Drive }) {
+  const { updates } = useCore();
+  const { shouldRemind: isWanted } = useStore(drive.state);
+  const draft = useStore(useWorkspace().draft);
+  const isUpdating = useStore(updates.state).stage === 'ready';
+  const { screen } = useRoute();
+  if (!isWanted) return <Overdue />;
+  // These have their own button, or something half done.
+  if (draft || isUpdating || ['backup', 'restore', 'passphrase', 'setup'].includes(screen)) return null;
+  return (
+    <Dialog label="Sign in to Google" mayClose>
+      <p>This device isn’t backing up to Google Drive, because Google wants you to sign in again. Your data is safe on this device.</p>
+      <DriveSignIn drive={drive} />
+      <Button look="link" onClick={() => void drive.snooze()}>Remind me tomorrow</Button>
     </Dialog>
   );
 }
