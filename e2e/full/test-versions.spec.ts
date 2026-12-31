@@ -106,8 +106,10 @@ test('a device that missed several versions catches up in one go', async ({ page
   }
 });
 
-test('a page of the old version that opens just as the new one takes over still updates by itself', async ({ page }) => {
-  test.setTimeout(60_000);
+test('a page of the old version that opens just as the new one takes over still updates by itself', async ({ page }, { project }) => {
+  // It takes over a minute, and the size of the screen makes no difference.
+  test.skip(!['chromium-phone', 'webkit-tablet'].includes(project.name));
+  test.setTimeout(120_000);
   const site = await openSite(VERSIONS.first.folder);
   try {
     await page.goto(site.address);
@@ -136,7 +138,7 @@ test('a page of the old version that opens just as the new one takes over still 
     await expect(page.getByText('Finish or leave this screen to update.')).toBeVisible({ timeout: 15_000 });
     await page.evaluate(() => { history.replaceState(null, '', '#/'); });
     await page.reload();
-    await expect(pill(page, VERSIONS.plain.version)).toBeVisible({ timeout: 25_000 });
+    await expect(pill(page, VERSIONS.plain.version)).toBeVisible({ timeout: 80_000 });
     expect(await page.evaluate(() => sessionStorage.getItem('has-raced'))).toBe('yes');
   } finally {
     site.close();

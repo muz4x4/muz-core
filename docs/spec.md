@@ -227,7 +227,7 @@ By Muz on 31 December 2026, from the Home Screen, with versions 0.3.0 to 0.3.6-t
 **No passphrase asked for.** The iPad restored the iPhone's backup without asking. By the code that is right: the iPhone had been set up from the iPad's backup and most likely kept its lock, so the iPad already had the passphrase.
 
 **Still open**
-1. The passphrase filled in from the Passwords app with Face ID, on a second device.
+1. Neither device seems to have saved the passphrase in the Passwords app by itself, and the cause isn't known. Once Muz had added it by hand, the iPad's passphrase box offered it.
 2. The two messages for an app that can't start or is slow to arrive, which only test browsers have shown.
 3. On the iPad, the top edge of the bar looks blurred under the clock. It isn't this app's own fault: Spend Analyser, with the other kind of status bar, has it too. It is most likely a WebKit fault (301994), so it is left alone until Apple fixes it.
 4. On the iPhone, the window for choosing a backup file opened in another app's folder, and showed more places only after Recently Deleted was tapped. iOS decides that, not the app.

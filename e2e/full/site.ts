@@ -16,11 +16,13 @@ export async function openSite(first: string) {
   let wait = 0;
   let trickle = 0;
   let isDown = false;
+  let looks = 0;
   let oldPage: Buffer | null = null;
   const server = createServer((request, response) => {
     if (isDown) return void response.writeHead(503).end();
     const path = normalize(new URL(request.url ?? '/', 'http://localhost').pathname.replace(BASE, '/'));
     const send = (type: string, body: string | Buffer) => void response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' }).end(body);
+    if (path.endsWith('version.json')) looks += 1;
     if (onlyNumber && path.endsWith('version.json')) return send('application/json', JSON.stringify({ version: onlyNumber }));
     if (oldPage && /^\/(index\.html)?$/.test(path)) return send('text/html', oldPage);
     const file = join(folder, path === '/' ? 'index.html' : path);
@@ -57,6 +59,17 @@ export async function openSite(first: string) {
     pageArrives() { oldPage = null; },
     releaseStuck() { releases += 1; isSavingStuck = true; },
     publishNumberOnly(version: string) { onlyNumber = version; },
+    /**
+     * Does something that opens the app, and waits until it has looked for a new version, as it does each time it opens. A
+     * release before that would be found at once, ahead of what the test does next.
+     */
+    async waitForLook(open: () => Promise<unknown>): Promise<void> {
+      const before = looks;
+      await open();
+      while (looks === before) await new Promise((resolve) => setTimeout(resolve, 50));
+      // The browser's own part of the look is asked for at the same moment.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    },
     close: () => server.close(),
   };
 }
