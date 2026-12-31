@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { beginSync, noteChanges, questionsIn, recordsIn, settle, type SharedCopy, type SyncState } from './sync';
-import { canJoinChanges, changesSince, fingerprint, hasSeenTheSame, repairWith, isDifferent, wholeWith, followChanges, markChanges, markRead, markWhole, needsWhole, type ChangesMark, type ReadMark, type SentMark } from './syncChanges';
+import { canJoinChanges, changesSince, fingerprint, hasSeenTheSame, repairWith, isDifferent, wholeWith, noteFor, type FileNote, followChanges, markChanges, markRead, markWhole, needsWhole, type ReadMark, type SentMark } from './syncChanges';
 import { mergeCopy } from './syncMerge';
 import { plainText } from './syncParts';
 import type { RecordKinds, Records, SavedRecord } from './types';
 
 const kinds: RecordKinds = { things: {
-  one: 'Thing', many: 'Things', problem: () => null, changes: [], samples: [], first: () => ({ main: { name: 'Main', price: 0, labels: [] } }),
-  joining: { name: 'later', price: 'ask', labels: 'each' },
+  one: 'Thing', many: 'Things', problem: () => null, changes: [], samples: [], first: () => ({ main: { name: 'Main', price: 0, currency: 'AUD', labels: [] } }),
+  joining: { name: 'later', price: 'ask', currency: 'ask', labels: 'each' }, together: [['price', 'currency']],
 } };
 const plainCopy = ({ seen, devices, records, replaced }: SyncState): SharedCopy => JSON.parse(JSON.stringify({ seen, devices, records, replaced })) as SharedCopy;
 const size = (copy: SharedCopy): number => plainText(copy).length;
 
-interface Sent { whole: { id: string; copy: SharedCopy }; changes: { mark: ChangesMark; copy: SharedCopy }; print: number; all: SharedCopy }
+const formats = { things: 1 };
+const noteOf = (copy: SharedCopy) => ({ print: fingerprint(copy), formats });
+
+interface Sent { whole: { note: FileNote; copy: SharedCopy }; changes: { note: FileNote; copy: SharedCopy }; all: SharedCopy }
 
 class Device {
   state: SyncState;
@@ -22,7 +25,7 @@ class Device {
   fetched = { whole: 0, changes: 0 };
   /** How often the fingerprints differed. */
   noticed = 0;
-  constructor(readonly name: string, private clock: number, public records: Records = { things: { main: { name: 'Main', price: 0, labels: [] } } }) {
+  constructor(readonly name: string, private clock: number, public records: Records = { things: { main: { name: 'Main', price: 0, currency: 'AUD', labels: [] } } }) {
     this.state = beginSync(this.records, kinds, name, name, 0);
   }
   get things(): Record<string, SavedRecord> { return this.records['things'] ?? {}; }
@@ -37,13 +40,12 @@ class Device {
   }
   /** `isWhole` for a whole copy before its time, such as after an update. */
   send(isWhole = false): void {
-    const print = fingerprint(this.state);
     const all = plainCopy(this.state);
     const last = this.files.at(-1);
     if (last && this.sent && !this.sent.isShort && !isWhole) {
       const copy = plainCopy(changesSince(this.state, this.sent));
-      this.sent = markChanges(this.sent, size(copy));
-      this.files.push({ whole: last.whole, changes: { mark: this.sent, copy }, print, all });
+      this.sent = markChanges(this.sent, this.state, size(copy));
+      this.files.push({ whole: last.whole, changes: { note: noteFor(this.state, this.sent, formats), copy }, all });
       if (!needsWhole(this.sent)) return;
     }
     // Straight after a small file, so whoever reads that one needn't fetch this.
@@ -51,7 +53,8 @@ class Device {
     const isSame = before !== undefined && plainText([before.all.seen, before.all.records]) === plainText([all.seen, all.records]);
     const id = `${this.name}${this.files.length}`;
     this.sent = markWhole(this.state, id, size(all), this.sent, isSame);
-    this.files.push({ whole: { id, copy: all }, changes: { mark: this.sent, copy: plainCopy(changesSince(this.state, this.sent)) }, print, all });
+    const note = noteFor(this.state, this.sent, formats);
+    this.files.push({ whole: { note, copy: all }, changes: { note, copy: plainCopy(changesSince(this.state, this.sent)) }, all });
   }
   /** What an app does, checked against joining the whole copy as it was at that moment. */
   join(other: Device, file: Sent, isTrusting = false): boolean {
@@ -59,9 +62,10 @@ class Device {
     const expected = mergeCopy(this.state, file.all, kinds, 1);
     let state = this.state;
     let mark = this.read.get(other.name) ?? null;
-    if (!isTrusting && !canJoinChanges(mark, file.changes.mark)) {
-      const whole = wholeWith(file.whole.copy, file.changes.copy);
-      expect(fingerprint(whole)).toBe(file.print);
+    if (!isTrusting && !canJoinChanges(mark, file.changes.note.mark)) {
+      const whole = wholeWith(file.whole.copy, file.whole.note, file.changes.copy, file.changes.note);
+      if (!whole) throw new Error('They go together');
+      expect(fingerprint(whole)).toBe(file.changes.note.print);
       state = mergeCopy(state, whole, kinds, 1);
       this.fetched.whole += 1;
     } else {
@@ -69,8 +73,8 @@ class Device {
       this.fetched.changes += 1;
     }
     // One that is older than what this device has read says nothing about how far it is.
-    if (!isLate || mark?.whole === file.changes.mark.whole) mark = markRead(mark, file.changes.mark);
-    if (isDifferent(state, file.changes.copy.seen, file.print)) this.noticed += 1;
+    if (!isLate || mark?.whole === file.changes.note.mark.whole) mark = markRead(mark, file.changes.note.mark);
+    if (isDifferent(state, formats, file.changes.copy.seen, file.changes.note)) this.noticed += 1;
     this.become(state);
     if (mark) this.read.set(other.name, mark);
     const facts = ({ seen, records, replaced }: SyncState) => plainText([seen, records, replaced.map(({ change, lost }) => plainText([change, lost])).sort()]);
@@ -100,8 +104,8 @@ function run(seed: number, isTrusting: boolean): { wrong: number; noticed: numbe
     const was = device.things[id];
     const what = pick(12);
     if (what < 4) {
-      const fresh = id === 'main' ? { name: 'Main', price: 0, labels: [] } : { name: `n${step}`, price: step, labels: [] };
-      device.edit({ ...device.things, [id]: was ? { ...was, ...one<SavedRecord>([{ name: `n${step}` }, { price: step }, { labels: [one(['p', 'q', 's'])] }]) } : fresh });
+      const fresh = id === 'main' ? { name: 'Main', price: 0, currency: 'AUD', labels: [] } : { name: `n${step}`, price: step, currency: 'AUD', labels: [] };
+      device.edit({ ...device.things, [id]: was ? { ...was, ...one<SavedRecord>([{ name: `n${step}` }, { price: step }, { price: step, currency: 'JPY' }, { labels: [one(['p', 'q', 's'])] }]) } : fresh });
     } else if (what === 4) device.edit(Object.fromEntries(Object.entries(device.things).filter(([each]) => each !== id)));
     else if (what === 5) {
       const [question] = questionsIn(device.state, kinds);
@@ -147,7 +151,7 @@ describe('sending only what changed', () => {
     a.edit({ ...a.things, x: { name: 'Red hat', price: 11, labels: ['p', 'q'] }, z: { name: 'New', price: 5, labels: [] } });
     // As if b had lost all of that, but not the word that it had it.
     b.become({ ...b.state, seen: { ...b.state.seen, ...a.state.seen } });
-    expect(isDifferent(b.state, a.state.seen, fingerprint(a.state))).toBe(true);
+    expect(isDifferent(b.state, formats, a.state.seen, noteOf(a.state))).toBe(true);
     b.become(repairWith(b.state, plainCopy(a.state), kinds, b.now()));
     expect(b.things['z']).toEqual({ name: 'New', price: 5, labels: [] });
     expect(b.things['x']).toEqual({ name: 'Red hat', price: 11, labels: ['p', 'q'] });
@@ -173,7 +177,7 @@ describe('sending only what changed', () => {
       for (let round = 0; round < 8; round += 1) for (const device of devices) for (const other of devices) {
         const theirs = plainCopy(other.state);
         if (!hasSeenTheSame(device.state, theirs.seen)) device.become(mergeCopy(device.state, theirs, kinds, device.now()));
-        else if (isDifferent(device.state, theirs.seen, fingerprint(theirs))) {
+        else if (isDifferent(device.state, formats, theirs.seen, noteOf(theirs))) {
           const shownByBoth = Object.keys(device.things).filter((each) => plainText(device.things[each]) === plainText(other.things[each]));
           const before = device.things;
           device.become(repairWith(device.state, theirs, kinds, device.now()));
@@ -187,6 +191,89 @@ describe('sending only what changed', () => {
     expect(repairs).toBeGreaterThan(30);
   }, 60_000);
 
+  /** Three devices with one item, where b believes that it has seen whatever `change` did on a. */
+  const three = (change: SavedRecord) => {
+    const devices = [new Device('a', 1_000), new Device('b', 2_000), new Device('c', 3_000)] as const;
+    const [a, b, c] = devices;
+    const tell = (to: Device, from: Device) => to.become(mergeCopy(to.state, plainCopy(from.state), kinds, to.now()));
+    const set = (device: Device, fields: SavedRecord) => device.edit({ ...device.things, x: { ...device.things['x'], ...fields } });
+    const miss = (from: Device, by: Device, fields: SavedRecord) => {
+      set(from, fields);
+      by.become({ ...by.state, seen: { ...by.state.seen, ...from.state.seen } });
+    };
+    const settleDown = () => { for (let round = 0; round < 4; round += 1) for (const to of devices) for (const from of devices) if (to !== from) tell(to, from); };
+    const asked = (device: Device) => questionsIn(device.state, kinds).flatMap(({ choices }) => choices.map(({ values }) => plainText(values))).sort();
+    set(a, { name: 'Hat', price: 10, currency: 'AUD', labels: ['p'] });
+    settleDown();
+    miss(a, b, change);
+    return { a, b, c, set, miss, settleDown, asked, repair: (one: Device, other: Device) => one.become(repairWith(one.state, plainCopy(other.state), kinds, one.now())) };
+  };
+
+  it('keeps an open question through a second repair, with each amount and its currency', () => {
+    const { a, b, c, set, miss, settleDown, asked, repair } = three({ name: 'Red hat' });
+    repair(b, a);
+    settleDown();
+    set(a, { price: 11 });
+    set(c, { price: 900, currency: 'JPY' });
+    settleDown();
+    const both = ['{"currency":"AUD","price":11}', '{"currency":"JPY","price":900}'];
+    expect(asked(a)).toEqual(both);
+    for (const [one, other] of [[a, b], [b, c], [c, a]] as const) {
+      // One of them loses its side of the question, and the word that it had it stays.
+      const record = one.state.records['things']?.['x'];
+      if (!record) throw new Error('No item');
+      const half = Object.fromEntries(Object.entries(record.parts).map(([part, versions]) => [part, part === 'price' || part === 'currency' ? versions.slice(0, 1) : versions]));
+      one.become({ ...one.state, records: { ...one.state.records, things: { ...one.state.records['things'], x: { ...record, parts: half } } } });
+      expect(isDifferent(one.state, formats, other.state.seen, noteOf(other.state))).toBe(true);
+      repair(one, other);
+      expect(asked(one)).toEqual(both);
+      settleDown();
+      expect([a, b, c].map(asked)).toEqual([both, both, both]);
+    }
+    miss(a, b, { name: 'Blue hat' });
+    repair(a, b);
+    settleDown();
+    expect([a, b, c].map(asked)).toEqual([both, both, both]);
+  });
+
+  it('leaves what both have alone in a repair, so a third device’s own change isn’t asked about', () => {
+    const { a, b, c, set, settleDown, asked, repair } = three({ name: 'Red hat' });
+    set(c, { price: 50, labels: [] });
+    repair(b, a);
+    settleDown();
+    for (const device of [a, b, c]) expect([device.things['x'], asked(device)]).toEqual([{ name: 'Red hat', price: 50, currency: 'AUD', labels: [] }, []]);
+  });
+
+  it('ends the same when both repair at once, and asks about an amount only if it differs', () => {
+    const { a, b, c, settleDown, asked, repair } = three({ price: 11 });
+    const [ours, theirs] = [a.state, b.state];
+    a.become(repairWith(ours, plainCopy(theirs), kinds, 9_000));
+    b.become(repairWith(theirs, plainCopy(ours), kinds, 9_000));
+    settleDown();
+    expect(new Set([a, b, c].map(({ state }) => fingerprint(state))).size).toBe(1);
+    expect([a.things['x']?.['price'], asked(a)]).toEqual([11, []]);
+    repair(a, b);
+    expect(a.things).toEqual(b.things);
+  });
+
+  it('doesn’t compare devices whose data is in different formats, or join files that don’t go together', () => {
+    const { a, b } = three({ name: 'Red hat' });
+    expect(isDifferent(b.state, formats, a.state.seen, { ...noteOf(a.state), formats: { things: 2 } })).toBe(false);
+    a.send();
+    a.edit({ ...a.things, y: { name: 'Coat', price: 1, currency: 'AUD', labels: [] } });
+    a.send(true);
+    const [first, second] = a.files;
+    if (!first || !second) throw new Error('Not sent');
+    expect(wholeWith(second.whole.copy, second.whole.note, first.changes.copy, first.changes.note)).toBeNull();
+  });
+
+  it('says which amount went, when each device claims to have replaced the other’s', () => {
+    const { a, b } = three({ price: 11 });
+    b.edit({ ...b.things, x: { ...b.things['x'], price: 12 } });
+    const joined = mergeCopy(b.state, { ...plainCopy(a.state), seen: b.state.seen }, kinds, 1);
+    expect(joined.replaced.map(({ lost }) => lost)).toContain(11);
+  });
+
   it('needs the whole copy on a new device, or when what it goes with was never read', () => {
     const mark = { whole: 'two', number: 1, same: { whole: 'one', number: 7 } };
     expect(canJoinChanges(null, mark)).toBe(false);
@@ -199,7 +286,7 @@ describe('sending only what changed', () => {
   it('sends the whole copy again if something changed that a small file wouldn’t show', () => {
     const device = new Device('a', 1, { things: {} });
     device.send();
-    device.edit({ main: { name: 'Main', price: 0, labels: [] } });
+    device.edit({ main: { name: 'Main', price: 0, currency: 'AUD', labels: [] } });
     expect(needsWhole(device.sent)).toBe(true);
     device.send();
     expect(device.sent?.same).toBeNull();

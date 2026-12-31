@@ -23,10 +23,10 @@ export function mergeCopy(mine: SyncState, theirs: SharedCopy, kinds: RecordKind
     for (const [id, other] of Object.entries(saved)) {
       const record = Object.hasOwn(known, id) ? known[id] : undefined;
       const merged = record ? mergeRecord(mine, theirs, record, other, kinds[kind]) : { record: other, lost: [] as Lost };
+      replaced.push(...merged.lost.map((lost) => ({ kind, id, ...lost, at: now })));
       if (merged.record === record) continue;
       next[id] = merged.record;
       isChanged = true;
-      replaced.push(...merged.lost.map((lost) => ({ kind, id, ...lost, at: now })));
     }
     records[kind] = next;
   }
@@ -68,7 +68,10 @@ function mergeRecord(mine: SharedCopy, theirs: SharedCopy, a: SyncedRecord, b: S
       else if (!knowsNames(ours ? b : a, part)) parts[part] = ours ?? other ?? [];
       else if (kept.length > 0) parts[part] = inPartOrder(part, kept);
     } else if (kind?.joining?.[part] === 'ask') {
-      parts[part] = ours && other ? inOrder(atLeastOne(keepUnseen(mine, theirs, ours, other), [...ours, ...other])) : ours ?? other ?? [];
+      const kept = keepUnseen(mine, theirs, ours ?? [], other ?? []);
+      parts[part] = ours && other ? inOrder(atLeastOne(kept, [...ours, ...other])) : ours ?? other ?? [];
+      // Each says it replaced the other's, so one of them is wrong, and an amount goes. The user is told which.
+      if (ours && other && kept.length === 0) lost.push(...[...ours, ...other].filter((version) => !isFromStart(version) && plainText(version[3]) !== plainText(parts[part]?.[0]?.[3])).map((version) => ({ field: part, lost: version[3], change: nameOf(version) })));
     } else {
       const set = fieldsWith(kind, part).filter((field) => versionsOf(a, field) || versionsOf(b, field));
       const winner = laterSet(set, a, b);
@@ -79,7 +82,8 @@ function mergeRecord(mine: SharedCopy, theirs: SharedCopy, a: SyncedRecord, b: S
   const record = { here: inOrder(atLeastOne(keepUnseen(mine, theirs, a.here, b.here), [...a.here, ...b.here])), parts };
   const deletion = record.here.find(([, , , value]) => value === false);
   const cameBack = deletion && isHere(record) && !(isHere(a) && isHere(b));
-  return plainText(record) === plainText(a) ? { record: a, lost: [] } : { record, lost: cameBack ? [...lost, { field: null, lost: null, change: nameOf(deletion) }] : lost };
+  if (plainText(record) === plainText(a)) return { record: a, lost };
+  return { record, lost: cameBack ? [...lost, { field: null, lost: null, change: nameOf(deletion) }] : lost };
 }
 
 /**
