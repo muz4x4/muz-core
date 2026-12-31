@@ -2,7 +2,7 @@
 
 One small, tested module that every Muz app copies at a pinned version. It holds the parts that must behave the same everywhere: saved data, backup, restore, updates and the top bar, with Google Drive and syncing as an optional part.
 
-Approved by Muz on 31 December 2026. **Only stage one is built.** Section 11 has what was settled, and section 12 what stage two still has to test.
+Approved by Muz on 31 December 2026. **Only stage one is built.** It has been tried on a real iPad and iPhone (section 13). Section 11 has what was settled, and section 12 what stage two still has to test.
 
 ## 1. Where the rules live
 
@@ -141,6 +141,8 @@ Muz makes one from any device, with no code change:
 4. Settings shows which kind is running and what should happen.
 5. The test parts sit in `src/test-versions/`, outside the core. The script that starts a new app leaves them out, and a test checks that.
 
+6. Publishing waits until GitHub gives out every new file, which can take up to 10 minutes. Try the update once the run has its green tick.
+
 **The catch:** every copy of Muz Core gets the test versions, so it can never hold real data. Its "test app" notice stays for good, even after 1.0.
 
 ## 8. How apps use the core
@@ -200,3 +202,29 @@ Muz, 31 December 2026:
    - **A sign-in renewal counts as a try only once Google can be reached** (`js/drive.js`, `renew`). Counting one made with no connection blocked the rest for 10 minutes.
    - **An app with a lock screen renews Google's sign-in before that screen shows,** when it has under 30 minutes left (`lockedRenewal`). Unlocking quickly could otherwise cut the renewal off. What can be read while locked is only two times, never the sign-in or an email address.
    - Its automatic Drive backup still asks `navigator.onLine` first, so leave that check out (rule 6).
+
+## 13. Tried on real devices
+
+By Muz on 31 December 2026, from the Home Screen, with versions 0.3.0 to 0.3.6-t6.
+
+| | iPad | iPhone |
+| --- | --- | --- |
+| An update arrives by itself, and the data stays | Yes | Yes |
+| The first update of a new copy | Not tried | Yes, from 0.3.6 to 0.3.6-t6. In 0.3.5 it went black |
+| A copy that opens black is repaired, with its data | Never happened | Yes, by 0.3.6, after closing and reopening once |
+| "Update ready" says what is holding an update up | Yes | Not tried |
+| A data change that fails puts the data back, and the next version fixes it | Yes | Not tried |
+| A slow data change closed part way, then **Try again** | Yes | Not tried |
+| Works in aeroplane mode | Yes | Yes |
+| Undo, redo, and an unsaved item kept after closing | Yes | Not tried |
+| Backup to a file, and the light goes green | Yes | Not tried |
+| Restore | Yes, its own backup | Yes, the iPad's backup with its passphrase |
+| A wrong passphrase is refused | Not tried | Yes |
+
+**The black screen.** The likely cause is that GitHub gave out the old page with the new files just after a release, and the iPhone stored the mix. It was reproduced in test browsers and the repair worked on the iPhone, but nobody saw GitHub send the old page.
+
+**Still open**
+1. The passphrase filled in from the Passwords app with Face ID, on a second device.
+2. The two messages for an app that can't start or is slow to arrive, which only test browsers have shown.
+3. On the iPad, the top edge of the bar looks blurred under the clock. A WebKit fault with that description (301994) is open.
+4. On the iPhone, the window for choosing a backup file opened in another app's folder, and showed more places only after Recently Deleted was tapped. iOS decides that, not the app.

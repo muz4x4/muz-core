@@ -2,13 +2,13 @@
 
 The parts every Muz app shares, and a tiny list app that shows and tests them. Muz owns it. Its users are Muz, trying updates on real devices, and whoever builds the next app.
 
-**Stage: building (0.x).** [docs/spec.md](docs/spec.md) says what it does and why. [docs/glossary.md](docs/glossary.md) has the words the code uses. Muz's three app skills (`new-muz-app`, `version-sync-backup-muz-app`, `release-muz-app`) hold the rules.
+**Stage: building (0.x).** Stage one passed its trial on a real iPad and iPhone on 31 December 2026. [docs/spec.md](docs/spec.md) says what it does and why. [docs/glossary.md](docs/glossary.md) has the words the code uses. Muz's three app skills (`new-muz-app`, `version-sync-backup-muz-app`, `release-muz-app`) hold the rules.
 
 ## Rules
 1. **A test app for good, even after 1.0.** Every copy gets the test versions, so it never holds real data, and it always says so.
-2. **Merging.** The first version, stage one, waits for a separate review and Muz's yes. After that, a change merges by itself once `test` passes, until an app with real data takes the core. From then on, every change to `src/core/` needs Muz's yes.
+2. **Merging.** A change merges by itself once `test` passes, until an app with real data takes the core. From then on, every change to `src/core/` needs Muz's yes.
 3. **Always ask first** about cost, a new account or permission, weaker privacy, deleting something, or anything that can't be undone.
-4. **Stage two (Google Drive and syncing) isn't built.** It waits for stage one to be tried on a real iPhone and iPad, and used in one new app.
+4. **Stage two (Google Drive and syncing) isn't built.** It waits for stage one to be used in one new app. The trial on a real iPhone and iPad is done ([spec, section 13](docs/spec.md)).
 5. **A fault in the core is a fault in every app.** Anything in `src/core/` that touches saved data, backup or updates needs a test that fails without the change.
 
 ## Where things are
@@ -54,3 +54,6 @@ No secrets, email addresses, real people's names or real data in files, commits,
 5. A box that saves by itself, as a setting does, shows its change only once that has saved, a moment after the key was pressed. `Field` keeps what was typed until then, so use it for every box. A plain input loses letters. Test boxes with real key presses, because `fill` hides this.
 6. A browser test on a desktop isn't proof of an iPhone. Installing, the share sheet, Face ID and updates still need real devices.
 7. Move between screens only with `go`, `goInstead` and `goBack`, and wrap anything else that takes a record off the screen in `whenFree`. They ask about an unsaved draft first.
+8. Every stored file has a checksum, and one that isn't the version's own stops the whole update. So `e2e/full/site.ts` must never alter a file on its way to the service worker. Nor may the worker pass `integrity` to `fetch`: the browser then gives nothing until the whole file is in, and slow connections never get the update.
+9. `public/start-help.js` runs when the app can't, so it uses nothing of the app's and its name never changes.
+10. Workbox asks for `index.html` at its plain address, and GitHub keeps a file for up to 10 minutes whatever follows the `?`. Just after a release that can be the old page.
