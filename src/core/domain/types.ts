@@ -25,6 +25,8 @@ export interface FormatChange {
 export interface RecordKind {
   one: string;
   many: string;
+  /** What the user calls one record, such as an item's title. Restore uses it to say what would change. */
+  nameOf?(record: SavedRecord): string;
   /** Not the user's own data, so it is left out of lists and counts. */
   isHidden?: boolean;
   /** What is wrong with a saved record in the newest format, in words that follow the record's name, or null. */

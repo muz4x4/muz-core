@@ -29,7 +29,7 @@ export function DriveCopies({ drive, isWorking, onChoose }: { drive: Drive; isWo
       {canLook && !found && !problem && <Message tone="plain">Looking in Google Drive…</Message>}
       {canLook && problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={() => { setProblem(null); void load(); }}>Look again</Button></>}
       {canLook && found && found.backups.length === 0 && <Note>There are no backups from this app in Google Drive.</Note>}
-      {canLook && found && found.backups.length > 0 && <Note>Each device keeps up to 7 recent ones, and the last one of each month for a year. The rest go to the bin in your Google Drive for 30 days.</Note>}
+      {canLook && found && found.backups.length > 0 && <HowItWorks />}
       {canLook && found && <CopyGroups hasDates copies={found.backups} isWorking={isWorking} onChoose={(copy) => onChoose(copy, false)} />}
       {canLook && found && found.rollbacks.length > 0 && (
         <>
@@ -50,11 +50,32 @@ function CopyRows({ copies, isWorking, hasDates = false, onChoose }: CopyProps) 
   const nameOf = (copy: DriveCopy) => capitalise(formatMoment(copy.madeAt, undefined, copies.some((other) => other !== copy && minuteOf(other) === minuteOf(copy))));
   const detailOf = ({ device, isFromHere, counts, isSameAsHere, restoredAt, size }: DriveCopy) => [
     !isFromHere && (device || 'Another device'), counts && sayCounts(counts, kinds), formatSize(size),
-    isSameAsHere ? 'Same as this device now' : restoredAt !== null && `Just before you restored ${formatMoment(restoredAt)}`,
+    isSameAsHere ? 'Same as this device now' : restoredAt !== null && `You restored ${formatMoment(restoredAt)}, after this`,
   ].filter(Boolean).join(' · ');
-  /** Most have no date, because they go when newer ones need their place. */
-  const stayOf = ({ keptUntil, isNewest }: DriveCopy) => (isNewest ? 'The newest, so it stays' : keptUntil !== null ? `Kept until ${formatDay(keptUntil)}` : 'Kept until newer ones need its place');
-  return <Rows>{copies.map((copy) => <Row key={copy.id} title={nameOf(copy)} detail={<>{detailOf(copy)}<span style={{ display: 'block' }}>{hasDates && stayOf(copy)}</span></>} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
+  return <Rows>{copies.map((copy) => <Row key={copy.id} title={nameOf(copy)} detail={<>{detailOf(copy)}<span style={{ display: 'block' }}>{hasDates && sayHowLong(copy)}</span></>} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
+}
+
+/** Most have no date, because they go when newer ones need their place. */
+export const sayHowLong = ({ keptUntil, keptAs }: DriveCopy): string => {
+  const why = { newest: 'The newest', month: 'Monthly', restore: 'Before a restore' };
+  const how = keptUntil === null ? 'kept until a newer one replaces it' : `kept until ${formatDay(keptUntil)}`;
+  return keptAs ? `${why[keptAs]}, ${how}` : capitalise(how);
+};
+
+/** Closed until it is wanted, so the list stays in view. */
+function HowItWorks() {
+  return (
+    <details style={{ fontSize: 14, lineHeight: 1.45, color: 'var(--muted)' }}>
+      <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontSize: 15, fontWeight: 600, color: 'var(--accent)', cursor: 'pointer' }}>How backups work</summary>
+      <ol style={{ margin: '4px 0 0', paddingLeft: 22, display: 'grid', gap: 8 }}>
+        <li><strong>When one is made:</strong> about 20 seconds after your last change, while the app is open. If nothing changed, there’s no new one.</li>
+        <li><strong>Recent ones:</strong> each device keeps up to 7. A new one replaces one that’s needed least.</li>
+        <li><strong>Which go last:</strong> the newest, the biggest one of the latest day, and the last one of each day before that.</li>
+        <li><strong>Extra ones, on top of the 7:</strong> the last one of each month is kept for a year. One from just before a restore is kept for a week, so you can go back.</li>
+        <li><strong>After that:</strong> it goes to the bin in your Google Drive, and Google deletes it 30 days later.</li>
+      </ol>
+    </details>
+  );
 }
 
 /** This device's own come first, because the others may hold different data. */

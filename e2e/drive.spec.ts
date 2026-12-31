@@ -73,6 +73,17 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   await expect(page.getByRole('heading', { name: 'From this device' })).toBeVisible();
   await expect(page.getByText(/^1 item · 1 KB · Same as this device now/)).toBeVisible();
 
+  await backToList(page);
+  await backToList(page);
+  await addItem(page, 'Scarf', '5');
+  await light(page).click();
+  await page.getByRole('button', { name: /^Restore/ }).click();
+  await page.getByText('How backups work').click();
+  await expect(page.getByText('is kept for a year')).toBeVisible();
+  await page.getByRole('button', { name: /1 item/ }).click();
+  await expect(page.getByText('Removes', { exact: true })).toBeVisible();
+  await expect(page.getByRole('definition').filter({ hasText: /^Scarf$/ })).toBeVisible();
+
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
   await pretend(other, google);
   await other.goto('./');
@@ -84,6 +95,7 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   await expect(other.getByText('doesn’t open this backup')).toBeVisible();
   await other.getByLabel('Passphrase for this backup').fill(PASSPHRASE);
   await other.getByRole('button', { name: 'Unlock and check' }).click();
+  await expect(other.getByText('Kept until a newer one replaces it')).toBeVisible();
   await other.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(other.getByRole('button', { name: /^Hat/ })).toBeVisible();
   await other.context().close();

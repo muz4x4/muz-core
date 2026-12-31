@@ -7,8 +7,9 @@ import { backupsToKeep } from './retention';
 import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
 
 const KEPT_ROLLBACKS = 2;
+/** In one day. */
 const KEPT_BEFORE_RESTORES = 3;
-/** After this long nobody is likely to be putting a wrong restore right, and earlier days need the places. */
+/** After this long nobody is likely to be putting a wrong restore right. */
 const KEPT_BEFORE_RESTORES_FOR = 7 * 86_400_000;
 /** A few more than Drive keeps. One that is gone from there is looked for and not found. */
 const KEPT_CONTENTS = 10;
@@ -189,9 +190,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   /** Keeps a backup from before a restore. The first ones of a day stay, because the good one is most likely from before the first restore. */
   function protect(saved: DriveRecord, id: string | null): DriveRecord {
-    const today = saved.beforeRestores.filter(({ at }) => localDate(at) === localDate(now()));
-    if (id === null || today.some((one) => one.id === id)) return saved;
-    return { ...saved, beforeRestores: [...today, { id, at: now() }].slice(0, KEPT_BEFORE_RESTORES) };
+    // Those that are still kept stay in the list, because Restore gives the user their date.
+    const kept = saved.beforeRestores.filter(({ at }) => Math.abs(now() - at) < KEPT_BEFORE_RESTORES_FOR);
+    const today = kept.filter(({ at }) => localDate(at) === localDate(now()));
+    if (id === null || kept.some((one) => one.id === id) || today.length >= KEPT_BEFORE_RESTORES) return saved;
+    return { ...saved, beforeRestores: [...kept, { id, at: now() }] };
   }
 
   /** What a backup made now would hold. */
@@ -333,7 +336,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     id: file.id, name: file.name, madeAt: file.createdAt, device: file.device, isFromHere: file.deviceId === record.deviceId,
     counts: readCounts(file.note && (await backups.openNote(file.note))), isSameAsHere: file.id === record.newest && isUpToDate(),
     restoredAt: record.beforeRestores.find(({ id }) => id === file.id)?.at ?? null,
-    size: file.size, keptUntil: plan.get(file.id)?.until ?? null, isNewest: plan.get(file.id)?.isNewest ?? false,
+    size: file.size, keptUntil: plan.get(file.id)?.until ?? null, keptAs: plan.get(file.id)?.why ?? null,
   });
   let listed: DriveFile[] = [];
 

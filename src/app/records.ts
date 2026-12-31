@@ -1,5 +1,5 @@
 import type { RecordKinds } from '../core/domain';
-import { itemProblem } from './items';
+import { itemProblem, titleOf, type Item } from './items';
 
 /**
  * Every kind of data the app keeps. To change a format, add a step to the end of `changes` and a made-up record in the
@@ -9,6 +9,7 @@ export const records: RecordKinds = {
   items: {
     one: 'Item',
     many: 'Items',
+    nameOf: (record) => titleOf(record as unknown as Item),
     problem: itemProblem,
     changes: [],
     samples: [],

@@ -113,6 +113,35 @@ export const countsIn = ({ records }: SavedData, kinds: RecordKinds): Record<str
 export const sayCounts = (counts: Record<string, number>, kinds: RecordKinds): string =>
   Object.entries(kinds).filter(([name]) => Object.hasOwn(counts, name)).map(([name, kind]) => `${counts[name]} ${(counts[name] === 1 ? kind.one : kind.many).toLowerCase()}`).join(' and ');
 
+/** What a restore would do to each record that isn't the same in both, by its name. */
+export interface Differences {
+  comesBack: string[];
+  goes: string[];
+  changes: string[];
+}
+
+export function differencesIn(here: SavedData, backup: SavedData, kinds: RecordKinds): Differences {
+  const found: Differences = { comesBack: [], goes: [], changes: [] };
+  for (const [name, kind] of Object.entries(kinds)) {
+    if (kind.isHidden) continue;
+    const [now, then] = [here.records[name] ?? {}, backup.records[name] ?? {}];
+    const nameOf = (record: SavedRecord) => kind.nameOf?.(record) ?? `One ${kind.one.toLowerCase()}`;
+    for (const [id, record] of Object.entries(then)) {
+      const current = Object.hasOwn(now, id) ? now[id] : undefined;
+      if (!current) found.comesBack.push(nameOf(record));
+      else if (!isSameRecord(current, record)) found.changes.push(nameOf(current));
+    }
+    for (const [id, record] of Object.entries(now)) if (!Object.hasOwn(then, id)) found.goes.push(nameOf(record));
+  }
+  return found;
+}
+
+/** Whatever order the fields were added in. */
+const isSameRecord = (one: SavedRecord, other: SavedRecord): boolean => {
+  const fields = Object.keys({ ...one, ...other });
+  return fields.every((field) => JSON.stringify(one[field]) === JSON.stringify(other[field]));
+};
+
 export const describeCounts = (data: SavedData, kinds: RecordKinds): string => sayCounts(countsIn(data, kinds), kinds);
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

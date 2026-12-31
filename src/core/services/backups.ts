@@ -83,7 +83,7 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
       const used = lockToUse();
       const { data, backup } = store.get();
       const madeAt = Date.now();
-      const text = await sealBackup(app, { data, createdAt: madeAt, appVersion }, used);
+      const text = await sealBackup(app, { data, createdAt: madeAt, appVersion, lastChangeAt: backup.lastChangeAt }, used);
       await checkFile(text, used);
       return { fileName: backupFileName(app, madeAt, device), text, madeAt, held: backup.unsavedChanges };
     },
@@ -93,7 +93,7 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
     async prepareRollback({ document, madeAt, toFormats }) {
       const used = lockToUse();
       const { formats, records, savedBy } = document;
-      const text = await sealBackup(app, { data: { formats, records }, createdAt: madeAt, appVersion: savedBy }, used);
+      const text = await sealBackup(app, { data: { formats, records }, createdAt: madeAt, appVersion: savedBy, lastChangeAt: document.backup.lastChangeAt }, used);
       await checkFile(text, used);
       const name = `${app}-ROLLBACK-format${appFormat(formats)}-to-${appFormat(toFormats)}-app${savedBy}`;
       return { fileName: backupFileName(name, madeAt, deviceKindHere()), text };

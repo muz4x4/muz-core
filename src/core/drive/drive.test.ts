@@ -362,7 +362,7 @@ describe('backing up', () => {
     expect(backupsThere()).toEqual([first, second, other]);
     expect((await core.drive.list()).backups).toMatchObject([
       { id: other.id, isFromHere: false, counts: null, isSameAsHere: false },
-      { id: second?.id, counts: { notes: 2 }, isSameAsHere: false, restoredAt: expect.any(Number) },
+      { id: second?.id, counts: { notes: 2 }, isSameAsHere: false, restoredAt: expect.any(Number), keptAs: 'newest' },
       { id: first?.id, counts: { notes: 1 }, isSameAsHere: true },
     ]);
     // Google can read this part of a file.
@@ -556,7 +556,10 @@ describe('which old backups are kept', () => {
       await wait(core.drive);
     }
     expect(good?.trashed).toBe(false);
-    expect(backupsThere()).toHaveLength(7);
+    // The first three from before a restore that day, on top of the seven. Each keeps the date that Restore gave.
+    expect(backupsThere()).toHaveLength(10);
+    const { backups } = await core.drive.list();
+    expect(backups.filter(({ keptAs }) => keptAs === 'restore')).toHaveLength(3);
   });
 
   it.each(['/generateIds', '/upload/'])('nor the one that was still on its way when the restore was made, at %s', async (place) => {
@@ -643,7 +646,7 @@ describe('which old backups are kept', () => {
       expect([tooOld, notLast].map((file) => file?.trashed)).toEqual([true, true]);
       const { backups } = await core.drive.list();
       expect(backups.find(({ name }) => name === '2026-03-31')?.keptUntil).toBe(Date.parse('2027-03-31T02:00:00Z'));
-      expect(backups[0]).toMatchObject({ isNewest: true, keptUntil: null });
+      expect(backups[0]).toMatchObject({ keptAs: 'newest', keptUntil: null });
     } finally {
       vi.useRealTimers();
     }
@@ -740,7 +743,7 @@ describe('restoring', () => {
       return { ...found, body: JSON.stringify({ files: [...JSON.parse(found.body).files, { ...theirs, size: '6' }] }) };
     };
     expect((await core.drive.list()).backups).toHaveLength(1);
-    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true, counts: null, isSameAsHere: false, restoredAt: null, size: 0, keptUntil: null, isNewest: false })).rejects.toThrow('no longer');
+    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true, counts: null, isSameAsHere: false, restoredAt: null, size: 0, keptUntil: null, keptAs: null })).rejects.toThrow('no longer');
     for (let made = 0; made < 9; made += 1) {
       await core.real.edit(write(`Note ${made}`));
       await core.drive.backUpNow();

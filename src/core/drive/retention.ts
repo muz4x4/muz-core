@@ -6,17 +6,17 @@ const KEPT_MONTHS = 12;
 
 /** One backup to keep. `until` is null when no date can be given, because it goes when newer ones need its place. */
 export interface Kept {
-  isNewest: boolean;
+  why: 'newest' | 'month' | 'restore' | null;
   until: Timestamp | null;
 }
 
 /**
  * Which of one device's backups to keep, once the newest is known to be whole.
  *
- * The last one of each month is kept for a year. On top of those there are seven places, and they go in this order, so
- * that a day of deletions, or a wrong restore, can't push out what is needed to put it right: the newest, those from
- * just before a restore, the biggest of the newest day, then the last of each earlier day. Any places left go to the
- * newest of the rest. `beforeRestores` gives how long each of those keeps its place.
+ * The last one of each month is kept for a year, and one from just before a restore until the time that
+ * `beforeRestores` gives. On top of those there are seven places, and they go in this order, so that a day of deletions
+ * can't push out what is needed to put it right: the newest, the biggest of the newest day, then the last of each
+ * earlier day. Any places left go to the newest of the rest.
  */
 export function backupsToKeep(backups: readonly DriveFile[], beforeRestores: ReadonlyMap<string, Timestamp>, now: Timestamp): Map<string, Kept> {
   const newestFirst = [...backups].sort((one, other) => other.createdAt - one.createdAt);
@@ -28,13 +28,17 @@ export function backupsToKeep(backups: readonly DriveFile[], beforeRestores: Rea
   const lastOf = (periodOf: (file: DriveFile) => string) => newestFirst.filter((file, place) => place > 0 && periodOf(file) !== periodOf(newestFirst[place - 1] as DriveFile));
   // Until its month is over nobody knows which one is the last, so it needs one of the places until then.
   const monthly = lastOf(monthOf).filter((file) => aYearAfter(file.createdAt) > now);
-  for (const file of monthly) kept.set(file.id, { isNewest: false, until: aYearAfter(file.createdAt) });
+  for (const file of monthly) kept.set(file.id, { why: 'month', until: aYearAfter(file.createdAt) });
+  for (const { id } of newestFirst) {
+    const until = beforeRestores.get(id) ?? 0;
+    if (until > now && id !== newest.id && !kept.has(id)) kept.set(id, { why: 'restore', until });
+  }
 
   // The size stands in for how much is in it, as Google already sees that.
   const biggest = newestFirst.filter((file) => dayOf(file) === dayOf(newest)).reduce((most, file) => (file.size > most.size ? file : most), newest);
-  const inTurn = [newest, ...newestFirst.filter(({ id }) => (beforeRestores.get(id) ?? 0) > now), biggest, ...lastOf(dayOf), ...newestFirst].map(({ id }) => id);
+  const inTurn = [newest, biggest, ...lastOf(dayOf), ...newestFirst].map(({ id }) => id);
   const places = [...new Set(inTurn)].filter((id) => !kept.has(id)).slice(0, PLACES);
-  for (const id of places) kept.set(id, { isNewest: id === newest.id, until: id === newest.id ? null : beforeRestores.get(id) ?? null });
+  for (const id of places) kept.set(id, { why: id === newest.id ? 'newest' : null, until: null });
   return kept;
 }
 

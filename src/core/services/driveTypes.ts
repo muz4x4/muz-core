@@ -55,7 +55,8 @@ export interface DriveCopy {
   size: number;
   /** It stays at least until then. Null when that depends on what comes after it. */
   keptUntil: Timestamp | null;
-  isNewest: boolean;
+  /** Why it has a place: the newest, the last one of its month, or from just before a restore. */
+  keptAs: 'newest' | 'month' | 'restore' | null;
 }
 
 /** The optional part, in `src/core/drive`. Jobs resolve to the reason they weren't done, or null. */

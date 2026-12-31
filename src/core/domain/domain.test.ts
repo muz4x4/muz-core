@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { TEST_CONFIG } from '../testing';
-import { backupStatus, checkConfig, compareVersions, ConfigError, isIsoDate, NEVER_CHANGED, OVERDUE_AFTER, recordBackup, recordChange, shouldRemind, snoozeReminder } from '.';
+import { notes, TEST_CONFIG } from '../testing';
+import { backupStatus, checkConfig, compareVersions, ConfigError, differencesIn, isIsoDate, NEVER_CHANGED, OVERDUE_AFTER, recordBackup, recordChange, shouldRemind, snoozeReminder } from '.';
 
 it('puts versions in order, with test versions between releases', () => {
   const inOrder = ['nonsense', '0.1.9', '0.2.0', '0.2.0-t7', '0.2.0-t10', '0.2.1', '0.10.0', '1.0.0'];
   expect([...inOrder].reverse().sort(compareVersions)).toEqual(inOrder);
   expect(compareVersions('0.2.0-t7', '0.2.0-t7')).toBe(0);
+});
+
+it('says by name what a restore would do', () => {
+  const kinds = { notes: { ...notes()['notes'], one: 'Note', many: 'Notes', problem: () => null, changes: [], samples: [], nameOf: (record: Record<string, unknown>) => String(record['title']) } };
+  const data = (notes: Record<string, Record<string, unknown>>) => ({ formats: { notes: 1 }, records: { notes } });
+  const here = data({ a: { title: 'Same', size: 1 }, b: { title: 'New name' }, c: { title: 'Only here' } });
+  expect(differencesIn(here, data({ a: { size: 1, title: 'Same' }, b: { title: 'Old name' }, d: { title: 'Only there' } }), kinds)).toEqual({ comesBack: ['Only there'], goes: ['Only here'], changes: ['New name'] });
+  expect(differencesIn(here, here, kinds)).toEqual({ comesBack: [], goes: [], changes: [] });
 });
 
 describe('settings', () => {

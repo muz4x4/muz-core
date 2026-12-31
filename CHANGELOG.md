@@ -4,9 +4,14 @@ The number is the version of the app and of the core. An app takes a new core ve
 
 ## 0.4.2
 - **The last backup of each month stays in Google Drive for a year,** on top of the 7 recent ones. Before, a mistake found a month later could be past recovering.
-- **Restore shows each backup's size and how long it stays.** Most have no date, because they go when newer ones need their place.
+- **A backup from just before a restore stays for a week,** also on top of the 7, so restoring no longer costs earlier days their places.
+- **Restore shows each backup's size, why it is kept and how long it stays.** Most have no date, because they go when newer ones need their place.
+- **Tapping a backup shows everything about it before you restore:** which device made it, its last change, its size, the app version, how long it's kept, and which items it would bring back, remove or change, by name.
+- **Restore explains how backups work,** and which one goes when a new one comes.
 - **The Backup screen shows the room in Google Drive:** what this app takes up, and what is free.
 - **A warning before Google Drive is full,** and a message on every screen once it is. Backups there stop then, but the data is safe on the device.
+
+- For apps: a kind in `records.ts` can have `nameOf`, so Restore can name its records.
 
 ## 0.4.1
 - **Restore says what each backup in Google Drive holds,** such as `6 items`. It marks the one that is the same as this device now, and the one from just before a restore. This device's backups are listed apart from other devices', and two made in the same minute show seconds.
