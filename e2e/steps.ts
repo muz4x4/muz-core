@@ -26,10 +26,10 @@ export async function backToList(page: Page): Promise<void> {
   if (await back.isVisible()) await back.click();
 }
 
-export async function choosePassphrase(page: Page): Promise<void> {
+export async function choosePassphrase(page: Page, passphrase = PASSPHRASE): Promise<void> {
   await page.getByRole('button', { name: 'Type my own instead' }).click();
-  await page.getByLabel('Your own passphrase').fill(PASSPHRASE);
-  await page.getByLabel('Type it again').fill(PASSPHRASE);
+  await page.getByLabel('Your own passphrase').fill(passphrase);
+  await page.getByLabel('Type it again').fill(passphrase);
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Use this passphrase' }).click();
 }

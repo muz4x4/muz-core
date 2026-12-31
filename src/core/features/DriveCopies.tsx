@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { sayCounts } from '../domain';
 import type { Drive, DriveCopy } from '../services';
 import { Button, capitalise, formatDay, formatMoment, formatSize, Message, Note, plural, Row, Rows, SectionTitle } from '../ui';
@@ -8,7 +8,7 @@ import { useCore, useStore } from './hooks';
 type Found = Awaited<ReturnType<Drive['list']>>;
 
 /** The backups in Google Drive, to choose one to restore. */
-export function DriveCopies({ drive, isWorking, onChoose }: { drive: Drive; isWorking: boolean; onChoose(copy: DriveCopy, isRollback: boolean): void }) {
+export function DriveCopies({ drive, isWorking, said, onChoose }: { drive: Drive; isWorking: boolean; said: Said; onChoose(copy: DriveCopy, isRollback: boolean): void }) {
   const { isOn, needsUser } = useStore(drive.state);
   const [found, setFound] = useState<Found | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -30,19 +30,19 @@ export function DriveCopies({ drive, isWorking, onChoose }: { drive: Drive; isWo
       {canLook && problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={() => { setProblem(null); void load(); }}>Look again</Button></>}
       {canLook && found && found.backups.length === 0 && <Note>There are no backups from this app in Google Drive.</Note>}
       {canLook && found && found.backups.length > 0 && <HowItWorks />}
-      {canLook && found && <CopyGroups hasDates copies={found.backups} isWorking={isWorking} onChoose={(copy) => onChoose(copy, false)} />}
+      {canLook && found && <CopyGroups hasDates copies={found.backups} isWorking={isWorking} said={said} onChoose={(copy) => onChoose(copy, false)} />}
       {canLook && found && found.rollbacks.length > 0 && (
         <>
           <SectionTitle>Rollback copies in Google Drive</SectionTitle>
           <Note>Made before an update changed how data is saved. Going back loses anything newer. Each device keeps its last two.</Note>
-          <CopyGroups copies={found.rollbacks} isWorking={isWorking} onChoose={(copy) => onChoose(copy, true)} />
+          <CopyGroups copies={found.rollbacks} isWorking={isWorking} said={said} onChoose={(copy) => onChoose(copy, true)} />
         </>
       )}
     </>
   );
 }
 
-function CopyRows({ copies, isWorking, hasDates = false, onChoose }: CopyProps) {
+function CopyRows({ copies, isWorking, hasDates = false, said, onChoose }: CopyProps) {
   const { kinds } = useCore();
   if (copies.length === 0) return null;
   const minuteOf = ({ madeAt }: DriveCopy) => Math.floor(madeAt / 60_000);
@@ -53,7 +53,7 @@ function CopyRows({ copies, isWorking, hasDates = false, onChoose }: CopyProps) 
     files > 0 && plural(files, 'attached file'), waiting > 0 && `${plural(waiting, 'file')} not sent yet`,
     isSameAsHere ? 'Same as this device now' : restoredAt !== null && `You restored ${formatMoment(restoredAt)}, after this`,
   ].filter(Boolean).join(' · ');
-  return <Rows>{copies.map((copy) => <Row key={copy.id} title={nameOf(copy)} detail={<>{detailOf(copy)}<span style={{ display: 'block' }}>{hasDates && sayHowLong(copy)}</span></>} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
+  return <Rows>{copies.map((copy) => <Row key={copy.id} title={nameOf(copy)} detail={<>{detailOf(copy)}<span style={{ display: 'block' }}>{hasDates && sayHowLong(copy)}</span><RowSays said={said?.id === copy.id ? said : null} /></>} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
 }
 
 /** Most have no date, because they go when newer ones need their place. */
@@ -94,7 +94,20 @@ function CopyGroups({ copies, ...props }: CopyProps) {
   );
 }
 
+/** Said in the row that was tapped, because anywhere else can be out of sight in a long list. */
+function RowSays({ said }: { said: Said }) {
+  const line = useRef<HTMLSpanElement>(null);
+  const problem = said?.problem;
+  useEffect(() => { if (problem) line.current?.scrollIntoView?.({ block: 'nearest' }); }, [problem]);
+  if (!said || (!said.isWorking && !problem)) return null;
+  return <span ref={line} role={said.isWorking ? 'status' : 'alert'} style={{ display: 'block', marginTop: 4, scrollMarginBottom: 24, fontWeight: 700, color: said.isWorking ? 'var(--accent)' : 'var(--problem)' }}>{said.isWorking ? 'Getting it and checking it…' : problem}</span>;
+}
+
+/** What happened to the backup that was tapped. */
+type Said = { id: string; isWorking: boolean; problem: string | undefined } | null;
+
 interface CopyProps {
+  said: Said;
   copies: DriveCopy[];
   isWorking: boolean;
   /** Whether to say how long each one stays. */

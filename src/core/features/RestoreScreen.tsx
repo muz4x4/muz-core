@@ -35,6 +35,8 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [problem, setProblem] = useState<string>();
   const [isWorking, setIsWorking] = useState(false);
+  /** The backup in Google Drive that was tapped last. Its row says what happened, because the top may be out of sight. */
+  const [tapped, setTapped] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => void rollbackCopy().then(setCopy, () => undefined), [rollbackCopy]);
@@ -55,7 +57,7 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
 
   async function pick(file: File | undefined): Promise<void> {
     if (!file) return;
-    setLocked(null);
+    setTapped(null);
     setPassphrase('');
     const { text, rest } = await splitBackup(file);
     await look(file.name, text, false, undefined, undefined, rest);
@@ -63,7 +65,7 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
 
   async function fetchCopy(copy: DriveCopy, isRollback: boolean): Promise<void> {
     if (!drive) return;
-    setLocked(null);
+    setTapped(copy.id);
     setPassphrase('');
     setProblem(undefined);
     setIsWorking(true);
@@ -75,22 +77,34 @@ export function RestoreSteps({ onRestored }: { onRestored(): void }) {
     }
   }
 
-  if (chosen) return <Confirm chosen={chosen} onCancel={() => setChosen(null)} onRestored={onRestored} />;
+  if (chosen) return <Confirm chosen={chosen} onCancel={() => { setChosen(null); setLocked(null); setPassphrase(''); }} onRestored={onRestored} />;
+  if (locked) {
+    const from = locked.copy;
+    return (
+      <form onSubmit={(event: FormEvent) => { event.preventDefault(); void look(locked.name, locked.text, locked.isRollback, passphrase, from, locked.rest); }} style={{ display: 'grid', gap: 14 }}>
+        <ShowTop />
+        <Card>
+          <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{from ? `${locked.isRollback ? 'Rollback copy' : 'Backup'} from ${formatMoment(from.madeAt)}` : locked.name}</h2>
+          {from && <p style={{ margin: '6px 0 0', color: 'var(--muted)' }}>Made on {from.isFromHere ? 'this device' : from.device || 'another device'}</p>}
+        </Card>
+        <Note>It’s locked. Type the passphrase in use {from ? `on ${from.isFromHere ? 'this' : 'that'} device at the time` : 'when it was made'}.</Note>
+        <PassphraseField label="Passphrase for this backup" value={passphrase} problem={problem} onChange={(event) => { setPassphrase(event.target.value); setProblem(undefined); }} />
+        <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and check'}</Button>
+        <Button look="link" disabled={isWorking} onClick={() => { setLocked(null); setPassphrase(''); setProblem(undefined); setTapped(null); }}>Cancel</Button>
+      </form>
+    );
+  }
+  const said = tapped === null ? null : { id: tapped, isWorking, problem };
   return (
     <>
-      <Button look="raised" disabled={isWorking} onClick={() => picker.current?.click()}>{isWorking && !locked ? 'Getting it and checking it…' : 'Choose a backup file'}</Button>
+      <Note>Nothing changes until you’ve seen what’s in the backup and said yes.</Note>
+      <SectionTitle>A file you saved</SectionTitle>
+      <Button look="raised" disabled={isWorking} onClick={() => picker.current?.click()}>{isWorking && tapped === null ? 'Getting it and checking it…' : 'Choose a saved file'}</Button>
       {/* No file types are listed, because an iPhone would then grey out backup files. */}
       <input ref={picker} type="file" hidden aria-label="Backup file" onChange={(event) => { void pick(event.target.files?.[0]); event.target.value = ''; }} />
-      {locked && (
-        <form onSubmit={(event: FormEvent) => { event.preventDefault(); void look(locked.name, locked.text, locked.isRollback, passphrase, locked.copy, locked.rest); }} style={{ display: 'grid', gap: 14 }}>
-          <Message tone="plain">{locked.name}</Message>
-          <PassphraseField label="Passphrase for this backup" value={passphrase} problem={problem} onChange={(event) => { setPassphrase(event.target.value); setProblem(undefined); }} />
-          <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and check'}</Button>
-        </form>
-      )}
-      {problem && !locked && <Message tone="problem">{problem}</Message>}
-      <Note>Nothing changes until you’ve seen what’s in the backup and said yes.</Note>
-      {drive && <DriveCopies drive={drive} isWorking={isWorking} onChoose={(chosenCopy, isRollback) => void fetchCopy(chosenCopy, isRollback)} />}
+      {problem && tapped === null && <Message tone="problem">{problem}</Message>}
+      <Note>Only for a backup you made with Back up to a file.{drive && ' Backups in Google Drive are listed below, so don’t look for them here.'}</Note>
+      {drive && <DriveCopies drive={drive} isWorking={isWorking} said={said} onChoose={(chosenCopy, isRollback) => void fetchCopy(chosenCopy, isRollback)} />}
       {copy && (
         <>
           <SectionTitle>Rollback copy</SectionTitle>
@@ -136,9 +150,6 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
     return () => { isCurrent = false; };
   }, [files, chosen, copy, drive, fileStore]);
 
-  // It takes the place of a long list, which may have been scrolled a long way down.
-  useEffect(() => { document.querySelector('main h1')?.scrollIntoView?.(); }, []);
-
   /** The ones that can't be had are left out, once the user has been told. True if there is something to tell. */
   async function bring(): Promise<boolean> {
     if (toBring.length === 0) return false;
@@ -174,6 +185,7 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
 
   return (
     <div data-holds aria-busy={isWorking} style={{ display: 'grid', gap: 14 }}>
+      <ShowTop />
       <Card>
         <h2 style={{ fontSize: 19 }}>{isRollback ? 'Rollback copy' : 'Backup'} from {formatMoment(madeAt)}</h2>
         <Facts facts={[
@@ -198,6 +210,12 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
       <Button look="link" disabled={isWorking} onClick={onCancel}>Cancel</Button>
     </div>
   );
+}
+
+/** For a step that takes the place of a long list, which may have been scrolled a long way down. */
+function ShowTop() {
+  useEffect(() => { document.querySelector('main h1')?.scrollIntoView?.(); }, []);
+  return null;
 }
 
 function Facts({ facts }: { facts: [string, string | false | undefined][] }) {
