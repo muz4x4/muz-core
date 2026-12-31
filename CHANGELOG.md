@@ -2,6 +2,11 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.3.3
+From the first trial on a real iPhone.
+- The first Restore screen no longer sits under the clock, where its back button couldn't be tapped. The three screens for a problem at start-up, a data change and a broken screen had the same fault.
+- For apps: `BareScreen` holds a screen shown without the bar.
+
 ## 0.3.2
 - The message after a failed update says that the data is safe and that nothing needs doing.
 

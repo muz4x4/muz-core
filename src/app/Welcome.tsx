@@ -1,4 +1,4 @@
-import { go, goInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore } from '../core';
+import { BareScreen, go, goInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore } from '../core';
 import { useState } from 'react';
 
 /** The first thing anyone sees. The line about risk shows only here and in Help. */
@@ -7,10 +7,12 @@ export function Welcome() {
   const [isRestoring, setIsRestoring] = useState(false);
   if (isRestoring) {
     return (
-      <div data-holds>
-        <ScreenHeader title="Restore" onBack={() => setIsRestoring(false)} />
-        <Page><RestoreSteps onRestored={() => { setSetup('started'); goInstead(''); }} /></Page>
-      </div>
+      <BareScreen>
+        <div data-holds>
+          <ScreenHeader title="Restore" onBack={() => setIsRestoring(false)} />
+          <Page><RestoreSteps onRestored={() => { setSetup('started'); goInstead(''); }} /></Page>
+        </div>
+      </BareScreen>
     );
   }
   return (

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { BareScreen } from './BareScreen';
 import { BackupDialogs } from './BackupDialogs';
 import { BackupScreen } from './BackupScreen';
 import styles from './frame.module.css';
@@ -37,7 +38,7 @@ export function Frame({ about, settings, withoutData, children }: Props) {
   }, [screen, id]);
 
   const CoreScreen = Object.hasOwn(CORE_SCREENS, screen) ? CORE_SCREENS[screen] : undefined;
-  if (problem !== null) return <div className={styles.shell}><main className={styles.screen}><Recovery problem={problem} /></main><SaveProblem /></div>;
+  if (problem !== null) return <><BareScreen><Recovery problem={problem} /></BareScreen><SaveProblem /></>;
   const isShowingOldData = failure !== null && mode === 'real' && !CoreScreen && ![about, settings, ...withoutData].includes(screen);
   return (
     <div className={styles.shell}>
