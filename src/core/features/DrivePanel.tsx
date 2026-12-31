@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Drive } from '../services';
 import { Button, Card, Dialog, formatMoment, formatSize, Message, Note, plural, Row } from '../ui';
 import { useCore, useStore } from './hooks';
@@ -25,8 +25,54 @@ export function DriveProblem({ drive }: { drive: Drive }) {
   return problem && <Message tone="problem">{problem}</Message>;
 }
 
+export type DrivePass = 'ready' | 'trying' | 'offline' | 'ask';
+/** How often it looks for a connection. */
+const TRY_AGAIN = 20_000;
+/**
+ * For a screen that can't do without Google. A pass that has run out is renewed by itself, and without a connection it
+ * tries again. `isScreenFree` is as for `reconnect`. `DrivePassNeeded` shows what it gives back.
+ */
+export function useDrivePass(drive: Drive, isScreenFree = false): DrivePass {
+  const { isOn, hasPass, needsUser } = useStore(drive.state);
+  const [end, setEnd] = useState<DrivePass>('trying');
+  const isMissing = isOn && !hasPass;
+  useEffect(() => {
+    if (!isMissing) return;
+    let isCurrent = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = async (isAgain: boolean) => {
+      const next = await drive.reconnect({ isAgain, isScreenFree }).catch(() => 'ask' as const);
+      if (!isCurrent) return;
+      setEnd(next === 'leaving' ? 'trying' : next);
+      // The page is about to go. If it never does, only the user can help.
+      if (next === 'leaving') timer = setTimeout(() => setEnd('ask'), TRY_AGAIN);
+      if (next === 'offline') timer = setTimeout(() => void attempt(true), TRY_AGAIN);
+    };
+    void attempt(false);
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [drive, isMissing, isScreenFree]);
+  if (hasPass) return 'ready';
+  if (!isOn || needsUser) return 'ask';
+  return end === 'ready' ? 'trying' : end;
+}
+
+/** In place of what needs Google. `why` says what a tap brings back. */
+export function DrivePassNeeded({ drive, pass, why }: { drive: Drive; pass: DrivePass; why: string }) {
+  if (pass === 'ready') return null;
+  if (pass === 'trying') return <Message tone="plain">Reconnecting to Google Drive…</Message>;
+  return (
+    <>
+      <Note>{pass === 'offline' ? 'There’s no connection to Google Drive. This tries again by itself.' : `Your Google sign-in has run out. ${why}`}</Note>
+      <DriveSignIn drive={drive} />
+    </>
+  );
+}
+
 /** On every screen that needs Google, so the user never has to look for it. Google sends them back to the same screen. */
-export function DriveSignIn({ drive, label = 'Sign in to Google' }: { drive: Drive; label?: string }) {
+export function DriveSignIn({ drive, label = 'Reconnect Google Drive' }: { drive: Drive; label?: string }) {
   const { problem } = useStore(drive.state);
   const [isLeaving, setIsLeaving] = useState(false);
   async function signIn(): Promise<void> {

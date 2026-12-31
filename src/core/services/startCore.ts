@@ -7,7 +7,7 @@ import { createBackups, type Backups } from './backups';
 import { createDataStore, type DataStore } from './dataStore';
 import { createDrafts, type DraftStore } from './drafts';
 import type { Drive, DrivePlugin } from './driveTypes';
-import { lastTouch, watchUser, whatHolds, type Hold } from './holding';
+import { lastTouch, UNDO_HOLDS_FOR, watchUser, whatHolds, type Hold } from './holding';
 import { QUIET_FOR } from './quietMoment';
 import { createStore, type Store } from './store';
 import type { Updates } from './updates';
@@ -111,12 +111,20 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   const backups = await createBackups(config, kinds, settings, version, fileStore);
   const rollbackCopy = async () => (await rollback.get('copy', 'latest')) ?? null;
   const inTheWay = () => whatHolds(workspace.get(), parts.isUnsavedScreen()) ?? (real.isSaving() ? 'moment' : null);
+  // A new version goes first, because it reopens the page as well.
+  const mayLeave = (hold = inTheWay()) => !document.hidden && hold === null && parts.updates.state.get().stage !== 'ready';
+  /** After a tap, undo would hold for as long as the user is about. Here only a change made just now is worth it. */
+  const holdNow = (isScreenFree: boolean) => {
+    const hold = inTheWay();
+    const mayGo = hold === 'undo' || (hold === 'screen' && isScreenFree);
+    return mayGo && Date.now() >= (real.get().backup.lastChangeAt ?? 0) + UNDO_HOLDS_FOR ? null : hold;
+  };
   const drive = (await plugin?.open({
     config, kinds, settings, files: fileStore, real, backups, rollbackCopy,
     // Data that can't be read shows as none, and none must never be backed up in its place.
     mayBackUp: () => damage.get() === null && setup.get() !== 'new',
-    // A new version goes first, because it reopens the page as well.
-    mayLeave: () => !document.hidden && inTheWay() === null && Date.now() >= lastTouch() + QUIET_FOR && parts.updates.state.get().stage !== 'ready',
+    mayLeaveNow: (isScreenFree) => mayLeave(holdNow(isScreenFree)),
+    mayLeave: () => mayLeave() && Date.now() >= lastTouch() + QUIET_FOR,
   }, answer)) ?? null;
   const hold = () => inTheWay() ?? (drive?.isBusy() ? 'moment' : null);
 

@@ -14,7 +14,24 @@ export function Strip() {
       {useWorkspace().mode === 'demo' && <DemoBar />}
       <Messages />
       <HeldUpdate />
+      <Reconnecting />
     </>
+  );
+}
+
+/** A pop-up that needs no tap. The screen is about to change by itself, or can't get what it needs just now. */
+function Reconnecting() {
+  const { drive } = useCore();
+  return drive && <ReconnectingTo drive={drive} />;
+}
+function ReconnectingTo({ drive }: { drive: Drive }) {
+  const { notice } = useStore(drive.state);
+  if (!notice) return null;
+  return (
+    <div className={styles.notice} role="status">
+      <strong>{notice === 'expired' ? 'Reconnecting to Google Drive…' : 'No connection to Google Drive'}</strong>
+      <span>{notice === 'expired' ? 'Your Google sign-in has run out. The screen may change for a moment, then you’ll be back here.' : 'Your data is safe on this device. It tries again by itself.'}</span>
+    </div>
   );
 }
 

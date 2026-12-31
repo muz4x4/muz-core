@@ -16,6 +16,10 @@ export interface DriveState {
   problem: string | null;
   /** Google wants the user to sign in again, and the app can't do it for them. */
   needsUser: boolean;
+  /** Whether Google will answer now. False once the pass has run out, also if it can be renewed without the user. */
+  hasPass: boolean;
+  /** For a short pop-up. `expired`: the page is about to go to Google and back. */
+  notice: 'expired' | 'offline' | null;
   /** Whether Drive holds everything that is on this device. */
   isBackedUp: boolean;
   lastBackupAt: Timestamp | null;
@@ -83,6 +87,13 @@ export interface Drive {
   bring(wanted: readonly FileRef[], files: KeptFiles): Promise<FileRef[]>;
   /** Brings back one file that this device has lost. */
   bringBack(ref: FileRef): Promise<string | null>;
+  /**
+   * For a screen that needs Google. Renews a pass that has run out, once, by leaving for Google and coming back to the
+   * same screen, unless that would cost the user something. `ask`: only a tap on `DriveSignIn` helps now. Without a
+   * connection it says so in the pop-up, but not when `isAgain`. `isScreenFree`: the screen marks what is half done with `data-holds`, so it may be left
+   * although it is on the app's list of screens with unsaved work.
+   */
+  reconnect(how?: { isAgain?: boolean; isScreenFree?: boolean }): Promise<'ready' | 'leaving' | 'offline' | 'ask'>;
   snooze(): Promise<void>;
   /** Puts the message about little room away for a while. */
   hideSpaceWarning(): Promise<void>;
@@ -102,6 +113,8 @@ export interface DriveParts {
   mayBackUp(): boolean;
   /** Whether the page could go to Google and back without the user losing or missing anything. */
   mayLeave(): boolean;
+  /** The same, for when the user has just asked for something that needs Google. */
+  mayLeaveNow(isScreenFree: boolean): boolean;
 }
 
 /** What `src/core/drive` gives the core. An app that doesn't use Google Drive hasn't got that folder. */

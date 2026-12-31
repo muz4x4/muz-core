@@ -2,6 +2,13 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.5.1
+- **Google Drive reconnects by itself** on every screen that needs it once the sign-in has run out. A short message says why the screen changes, and then the app is back at the same screen and the same backup. If Google wants you, or something is half done, there is a **Reconnect Google Drive** button right there.
+- Without a connection it says so, stays where it is and tries again.
+- **A backup shows in the Restore list as soon as it's made.** The list also updates by itself while it's open.
+- An attached file that can't be found on the device now says so at the first tap.
+- For apps: `useDrivePass` with `DrivePassNeeded` is for any screen that needs Google, and `useDriveList` holds the backups in Drive. `#/restore/<id>` opens that backup.
+
 ## 0.5.0
 - **Items can have a file attached,** such as a PDF or a photo. Tap **Attach a file** in an item.
 - **Big backups to Google Drive.** Each attached file is sent once, and later backups send only what's new. A big file goes in parts, and carries on from the same place after the app is left, closed or loses its connection.

@@ -1,6 +1,7 @@
 export * from './AttachedFileBox';
 export * from './BareScreen';
-export { DriveProblem } from './DrivePanel';
+export { DrivePassNeeded, DriveProblem, useDrivePass } from './DrivePanel';
+export { useDriveList } from './DriveCopies';
 export * from './Frame';
 export * from './hooks';
 export * from './OwnRiskLine';

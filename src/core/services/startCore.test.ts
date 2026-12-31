@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Records } from '../domain';
 import { openDatabase } from '../storage';
 import { fails, notes, savedNotes, TEST_CONFIG, works } from '../testing';
+import type { DriveParts, DrivePlugin } from './driveTypes';
 import { startCore, type CoreParts } from './startCore';
 import { createUpdates } from './updates';
 
@@ -197,4 +198,27 @@ it('offers a way back when the saved data is damaged', async () => {
   const core = await start();
   expect(core.damage.get()).toBe('One note has no title.');
   expect(core.setup.get()).toBe('started');
+});
+
+it('lets Google’s page replace a screen only when nothing on it would be lost', async () => {
+  let given: DriveParts | undefined;
+  let isUnsaved = false;
+  const plugin = { takeAnswer: () => null, open: async (parts: DriveParts) => { given = parts; return null; } } as unknown as DrivePlugin;
+  const core = await start({ config: { ...TEST_CONFIG, repoName, drive: true, googleClientId: 'made-up' }, drivePlugin: plugin, isUnsavedScreen: () => isUnsaved });
+  const mayLeave = (isScreenFree = false) => given?.mayLeaveNow(isScreenFree);
+  expect(mayLeave()).toBe(true);
+  isUnsaved = true;
+  expect(mayLeave()).toBe(false);
+  expect(mayLeave(true)).toBe(true);
+  document.body.innerHTML = '<div data-holds></div>';
+  expect(mayLeave(true)).toBe(false);
+  document.body.innerHTML = '<input name="password">';
+  expect(mayLeave(true)).toBe(false);
+  document.body.innerHTML = '';
+  // Undo ends when the page does.
+  await core.real.edit(write('Just now'));
+  expect(mayLeave(true)).toBe(false);
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000);
+  expect(mayLeave(true)).toBe(true);
+  vi.restoreAllMocks();
 });

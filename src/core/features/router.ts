@@ -67,6 +67,9 @@ export const goInstead = (screen: string, id?: string): void => whenFree(() => {
   window.dispatchEvent(new HashChangeEvent('hashchange'));
 });
 
+/** Only changes what the address says about the screen that is open, so nothing has to be asked. */
+export const nameInstead = (screen: string, id?: string): void => history.replaceState({ steps: stepsBack() }, '', addressOf(screen, id));
+
 /** How many of the app's own screens lie behind this one. */
 function stepsBack(): number {
   return (history.state as { steps?: number } | null)?.steps ?? 0;

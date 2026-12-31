@@ -116,10 +116,64 @@ test('backs up by itself, and asks for a sign-in on whatever screen is open once
   const question = page.getByRole('alertdialog', { name: 'Sign in to Google' });
   await expect(question).toBeVisible({ timeout: 15_000 });
   expect(visits[1]?.get('prompt')).toBe('none');
-  await goThroughGoogle(page, question.getByRole('button', { name: 'Sign in to Google' }));
+  await goThroughGoogle(page, question.getByRole('button', { name: 'Reconnect Google Drive' }));
   await expect(page.getByRole('heading', { name: 'Items' })).toBeVisible();
   await page.clock.runFor(30_000);
   await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
+});
+
+const PASS = { access_token: 'good-pass', expires_in: '3600' };
+const atRestore = (page: Page) => page.getByRole('button', { name: /^Restore/ }).click();
+
+test('reconnects by itself for a tapped backup, says why, and opens that one when it is back', async ({ page }) => {
+  await page.clock.install();
+  const google = createPretendGoogle();
+  const visits = await pretend(page, google, [PASS]);
+  await connect(page);
+  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
+  await expect(page.getByText('Everything here is in it.')).toBeVisible();
+  await page.clock.fastForward('02:00:00');
+  // As a tap on one in a list leaves the address.
+  await page.evaluate((id) => {
+    document.documentElement.dataset['before'] = 'yes';
+    location.hash = `#/restore/${id}`;
+  }, google.in('muz-core', 'backup')[0]?.id);
+  await expect(page.getByRole('status').filter({ hasText: 'Your Google sign-in has run out' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('notice.png') });
+  await page.clock.runFor(3_000);
+  await expect(page.locator('html:not([data-before]) main')).toBeVisible();
+  await expect(page.getByText('Kept until a newer one replaces it')).toBeVisible();
+  expect(visits).toHaveLength(2);
+  expect(visits[1]?.get('prompt')).toBe('none');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('heading', { name: 'From this device' })).toBeVisible();
+  expect(page.url()).toMatch(/#\/restore$/);
+});
+
+test('has a button to reconnect on Restore when Google wants the user', async ({ page }) => {
+  await page.clock.install();
+  const google = createPretendGoogle();
+  const visits = await pretend(page, google, [PASS, { error: 'interaction_required' }, PASS]);
+  await connect(page);
+  await page.getByRole('button', { name: 'Back up to Google Drive' }).click();
+  await expect(page.getByText('Everything here is in it.')).toBeVisible();
+  await page.clock.fastForward('02:00:00');
+  await page.evaluate(() => { document.documentElement.dataset['before'] = 'yes'; });
+  await atRestore(page);
+  await page.clock.runFor(3_000);
+  await expect(page.locator('html:not([data-before]) main')).toBeVisible();
+  await expect(page.getByText('Reconnect to see your backups there.')).toBeVisible();
+  await page.clock.runFor(60_000);
+  expect(visits).toHaveLength(2);
+  await goThroughGoogle(page, page.getByRole('button', { name: 'Reconnect Google Drive' }));
+  await expect(page.getByRole('button', { name: /1 item/ })).toBeVisible();
+
+  // One that another device makes meanwhile shows without a tap.
+  const [mine] = google.in('muz-core', 'backup');
+  if (!mine) throw new Error('No backup');
+  google.put({ ...mine, id: 'from-another', appProperties: { ...mine.appProperties, deviceId: 'another', device: 'iPad' } });
+  await page.clock.runFor(31_000);
+  await expect(page.getByRole('heading', { name: 'From other devices' })).toBeVisible();
 });
 
 test('says what went wrong, and the screens fit at 320 points', async ({ page }) => {

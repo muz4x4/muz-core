@@ -40,7 +40,7 @@ afterEach(() => vi.unstubAllGlobals());
 /** The real one, but with the tests' clock, and without going anywhere. */
 const plugin: DrivePlugin = {
   takeAnswer,
-  open: (parts, answer) => openDrive({ ...parts, mayLeave: () => isFree }, answer as SignInAnswer | null, { now, leaveFor: (address) => void left.push(address) }),
+  open: (parts, answer) => openDrive({ ...parts, mayLeave: () => isFree, mayLeaveNow: () => isFree }, answer as SignInAnswer | null, { now, leaveFor: (address) => void left.push(address) }),
 };
 async function start(parts: Partial<CoreParts> = {}, name = app): Promise<Core & { drive: Drive }> {
   const core = await startCore({
@@ -223,6 +223,62 @@ describe('a pass that has run out', () => {
     expect(left).toEqual([]);
     await wait(drive, 6_000);
     expect(left).toHaveLength(1);
+  });
+
+  it('is in the list as soon as it is made, also while Google’s own list lags behind', async () => {
+    const core = await connected();
+    google.listsAfter = 60 * MINUTE;
+    await core.real.edit(write('Second'));
+    expect(await core.drive.backUpNow()).toBeNull();
+    const { backups } = await core.drive.list();
+    expect(backups[0]).toMatchObject({ isFromHere: true, isSameAsHere: true });
+  });
+
+  describe('on a screen that needs Google', () => {
+    it('is renewed once, back to the same screen, after saying why', async () => {
+      const { drive } = await lapsed();
+      location.hash = '#/restore/one';
+      expect(drive.state.get()).toMatchObject({ notice: null });
+      const end = drive.reconnect();
+      await vi.waitFor(() => expect(drive.state.get()).toMatchObject({ notice: 'expired', hasPass: false }));
+      expect(left).toEqual([]);
+      expect(await end).toBe('leaving');
+      expect(left).toHaveLength(1);
+      comeBack({ error: 'interaction_required' });
+      const back = await start();
+      expect(location.hash).toBe('#/restore/one');
+      expect(await back.drive.reconnect()).toBe('ask');
+      expect(left).toHaveLength(1);
+    });
+
+    it('never leaves by itself while something is half done, also if that began during the pop-up', async () => {
+      const { drive } = await lapsed();
+      isFree = false;
+      expect(await drive.reconnect()).toBe('ask');
+      expect(drive.state.get().notice).toBeNull();
+      isFree = true;
+      const end = drive.reconnect();
+      await vi.waitFor(() => expect(drive.state.get().notice).toBe('expired'));
+      isFree = false;
+      expect(await end).toBe('ask');
+      expect(drive.state.get().notice).toBeNull();
+      expect(left).toEqual([]);
+      // It wasn't a try, so the next one still goes.
+      isFree = true;
+      expect(await drive.reconnect()).toBe('leaving');
+    });
+
+    it('stays where it is without a connection, and says so once', async () => {
+      const { drive } = await lapsed();
+      google.fault = 'drop';
+      expect(await drive.reconnect({ isAgain: true })).toBe('offline');
+      expect(drive.state.get().notice).toBeNull();
+      expect(await drive.reconnect()).toBe('offline');
+      expect(drive.state.get().notice).toBe('offline');
+      google.fault = null;
+      expect(await drive.reconnect({ isAgain: true })).toBe('leaving');
+      expect(left).toHaveLength(1);
+    });
   });
 
   it('makes the backup that was asked for once the user is back', async () => {
