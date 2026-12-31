@@ -30,7 +30,7 @@ export function createPretendGoogle(email = 'made-up') {
       binInside(file.id);
     }
   };
-  let clock = Date.parse('2026-01-31T00:00:00Z');
+  let clock = Date.parse('2026-01-02T00:00:00Z');
   const google = {
     files,
     tokens,
@@ -41,6 +41,8 @@ export function createPretendGoogle(email = 'made-up') {
     fault: null as null | 'drop' | { status: number; body: string },
     /** Keeps this many files, but cuts the connection before saying so. */
     loseAnswers: 0,
+    /** Room in the whole account. Null has no limit. */
+    quota: { limit: '16106127360', usage: '1000000000' } as { limit?: string; usage: string },
     /** Leaves out what a file adds up to. */
     hidesSums: false,
     /** Changes what arrives, as a poor connection could. */
@@ -65,7 +67,7 @@ export function createPretendGoogle(email = 'made-up') {
       if (google.fault) return google.fault;
       if (!tokens.has(token)) return { status: 401, body: '{}' };
       const reply = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
-      if (url.pathname === '/drive/v3/about') return reply({ user: { emailAddress: google.email } });
+      if (url.pathname === '/drive/v3/about') return reply({ user: { emailAddress: google.email }, storageQuota: google.quota });
       const [, isUpload, id] = /^\/(upload\/)?drive\/v3\/files(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
       const show = (file: PretendFile) => describe(file, google.hidesSums);
       if (id === 'generateIds') return reply({ ids: [`given-${(given += 1)}`] });

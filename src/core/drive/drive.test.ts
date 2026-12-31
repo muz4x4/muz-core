@@ -624,6 +624,58 @@ describe('which old backups are kept', () => {
     }
   });
 
+  it('the last one of each month stays for a year, whatever else is made', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const { deviceId = '' } = await (await openDatabase(app)).get('settings', 'drive') as { deviceId?: string };
+    google.skip(Date.parse('2026-12-01T00:00:00Z') - Date.parse('2026-01-02T00:00:00Z'));
+    const day = (date: string) => google.put({ name: date, createdTime: `${date}T02:00:00Z`, appProperties: { app, role: 'backup', device: deviceId }, text: 'x'.repeat(400) });
+    const [tooOld, ...months] = ['2025-06-30', '2026-02-28', '2026-03-31', '2026-09-12'].map(day);
+    const notLast = day('2026-09-11');
+    vi.setSystemTime(new Date('2026-12-02T02:00:00Z'));
+    try {
+      for (let made = 0; made < 10; made += 1) {
+        google.skip(DAY);
+        await core.real.edit(write(`Note ${made}`));
+        expect(await core.drive.backUpNow()).toBeNull();
+      }
+      expect(months.map(({ trashed }) => trashed)).toEqual([false, false, false]);
+      expect([tooOld, notLast].map((file) => file?.trashed)).toEqual([true, true]);
+      const { backups } = await core.drive.list();
+      expect(backups.find(({ name }) => name === '2026-03-31')?.keptUntil).toBe(Date.parse('2027-03-31T02:00:00Z'));
+      expect(backups[0]).toMatchObject({ isNewest: true, keptUntil: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says how much room there is, warns before Drive is full, and never lets that stop a backup', async () => {
+    const core = await connected();
+    await wait(core.drive);
+    const { size, ...shown } = { size: Buffer.byteLength(backupsThere()[0]?.text ?? ''), left: 16106127360 - 1000000000, limit: 16106127360 };
+    expect(core.drive.state.get()).toMatchObject({ space: { own: size, ...shown }, isNearlyFull: false, isFull: false });
+    google.quota = { limit: '16106127360', usage: '16000000000' };
+    await core.drive.list();
+    expect(core.drive.state.get()).toMatchObject({ space: { left: 106127360 }, isNearlyFull: true });
+    await core.drive.hideSpaceWarning();
+    expect(core.drive.state.get().isNearlyFull).toBe(false);
+    google.quota = { usage: '16000000000' };
+    await core.drive.list();
+    expect(core.drive.state.get()).toMatchObject({ space: { left: null, limit: null }, isNearlyFull: false });
+    // The answer about room can't be read.
+    google.quota = null as never;
+    await core.real.edit(write('Second'));
+    await wait(core.drive, 30 * MINUTE);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, problem: null });
+    google.fault = { status: 403, body: 'storageQuotaExceeded' };
+    await core.real.edit(write('Third'));
+    await wait(core.drive);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: false, isFull: true, problem: expect.stringContaining('full') });
+    google.fault = null;
+    await wait(core.drive, 6 * MINUTE);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, isFull: false });
+  });
+
   it('a backup that the user bins in Drive is made again', async () => {
     const core = await connected();
     await wait(core.drive);
@@ -688,7 +740,7 @@ describe('restoring', () => {
       return { ...found, body: JSON.stringify({ files: [...JSON.parse(found.body).files, { ...theirs, size: '6' }] }) };
     };
     expect((await core.drive.list()).backups).toHaveLength(1);
-    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true, counts: null, isSameAsHere: false, restoredAt: null })).rejects.toThrow('no longer');
+    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true, counts: null, isSameAsHere: false, restoredAt: null, size: 0, keptUntil: null, isNewest: false })).rejects.toThrow('no longer');
     for (let made = 0; made < 9; made += 1) {
       await core.real.edit(write(`Note ${made}`));
       await core.drive.backUpNow();

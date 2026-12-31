@@ -2,7 +2,7 @@ import type { Timestamp } from '../domain';
 
 const FILES = 'https://www.googleapis.com/drive/v3/files';
 const UPLOADS = 'https://www.googleapis.com/upload/drive/v3/files';
-const ABOUT = 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)';
+const ABOUT = 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)';
 const FOLDER_TYPE = 'application/vnd.google-apps.folder';
 const FIELDS = 'id,name,size,createdTime,sha256Checksum,appProperties';
 const TIMEOUT = 30_000;
@@ -68,6 +68,8 @@ export interface GoogleDrive {
   /** To the Drive bin, where Google keeps it for 30 days. */
   bin(fileId: string): Promise<void>;
   email(): Promise<string>;
+  /** For the whole Google account, in bytes. `limit` is null when there is none. */
+  space(): Promise<{ limit: number | null; left: number | null }>;
 }
 
 /**
@@ -208,6 +210,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
       const address = (user as { emailAddress?: unknown } | undefined)?.emailAddress;
       if (typeof address !== 'string' || address === '') throw new DriveError('refused');
       return address;
+    },
+    async space() {
+      const { limit, usage } = ((await ask(ABOUT))['storageQuota'] ?? {}) as { limit?: unknown; usage?: unknown };
+      const [most, used] = [Number(limit), Number(usage)];
+      return limit === undefined || !Number.isFinite(most) || !Number.isFinite(used) ? { limit: null, left: null } : { limit: most, left: Math.max(0, most - used) };
     },
   };
 }

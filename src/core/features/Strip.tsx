@@ -55,11 +55,20 @@ function Messages() {
       </Bar>
     );
   }
-  return <>{drive && <DriveInterrupted drive={drive} />}{dialog}</>;
+  return <>{drive && <DriveMessages drive={drive} />}{dialog}</>;
 }
 
-function DriveInterrupted({ drive }: { drive: Drive }) {
-  const { wasInterrupted, needsUser, problem } = useStore(drive.state);
+function DriveMessages({ drive }: { drive: Drive }) {
+  const { wasInterrupted, needsUser, problem, isFull, isNearlyFull } = useStore(drive.state);
+  const { screen } = useRoute();
+  // The Backup screen says so itself.
+  if ((isFull || isNearlyFull) && screen !== 'backup') {
+    return (
+      <Bar tone={isFull ? 'problem' : 'warning'} title={isFull ? 'Your Google Drive is full' : 'Your Google Drive is nearly full'} buttons={<Button look="dark" onClick={() => go('backup')}>See more</Button>}>
+        {isFull ? 'New backups can’t be saved there. Your data is safe on this device.' : 'Once it’s full, backups there stop.'}
+      </Bar>
+    );
+  }
   if (!wasInterrupted || needsUser || problem) return null;
   return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
 }

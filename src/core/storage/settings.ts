@@ -69,6 +69,9 @@ export interface DriveRecord {
   /** Which rollback copy was sent last. */
   rollbackSent: string | null;
   remindAfter: Timestamp;
+  /** The room in Google Drive, and when that was. */
+  space?: { own: number; left: number | null; limit: number | null; at: Timestamp };
+  spaceRemindAfter?: Timestamp;
 }
 
 interface Settings {
