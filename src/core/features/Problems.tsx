@@ -3,6 +3,7 @@ import { shareOrDownload } from '../backup';
 import { ConfigError, NewerVersionError, readableRecords, UnreadableDataError } from '../domain';
 import type { Updates } from '../services';
 import { Button, Dialog, Message, Note, Page, ScreenHeader, SectionTitle } from '../ui';
+import { BareScreen } from './BareScreen';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { PassphraseForm } from './PassphraseForm';
 import { RestoreSteps } from './RestoreScreen';
@@ -76,7 +77,7 @@ export function StartProblem({ error, version, updates }: { error: unknown; vers
   const isKnown = error instanceof UnreadableDataError || error instanceof ConfigError;
   const isFull = error instanceof Error && error.name === 'QuotaExceededError';
   return (
-    <>
+    <BareScreen>
       <ScreenHeader title={error instanceof NewerVersionError ? 'Update the app' : 'The app couldn’t start'} />
       <Page>
         <Message tone="problem">{isKnown ? error.message : isFull ? 'This device is full. Free up some space, then open the app again.' : 'The browser would not open this app’s storage.'}</Message>
@@ -84,7 +85,7 @@ export function StartProblem({ error, version, updates }: { error: unknown; vers
         <p>Close the app fully and open it again while you’re online.</p>
         <UpdateHelp version={version} updates={updates} />
       </Page>
-    </>
+    </BareScreen>
   );
 }
 
@@ -112,13 +113,13 @@ function UpdateHelp({ version, updates }: { version: string; updates: Updates })
 /** Shown while the format is changing, before the app itself can open. */
 export function Changing() {
   return (
-    <>
+    <BareScreen>
       <ScreenHeader title="Updating your data" />
       <Page>
         <Message tone="plain">Saving a safety copy, then changing how your data is saved. This can take a while.</Message>
         <Note>Please don’t close the app. If it does close, your data goes back to how it was.</Note>
       </Page>
-    </>
+    </BareScreen>
   );
 }
 
@@ -140,7 +141,7 @@ export class CrashScreen extends Component<{ children: ReactNode }, { error: unk
     const { error } = this.state;
     if (error === null) return this.props.children;
     return (
-      <>
+      <BareScreen>
         <ScreenHeader title="Something went wrong" />
         <Page>
           <Message tone="problem">This screen stopped working. Your saved data hasn’t been changed.</Message>
@@ -149,7 +150,7 @@ export class CrashScreen extends Component<{ children: ReactNode }, { error: unk
           <p>If it keeps happening, please don’t clear your browser data. Pass on these details:</p>
           <Note>Version {__APP_VERSION__}: {error instanceof Error ? error.message : String(error)}</Note>
         </Page>
-      </>
+      </BareScreen>
     );
   }
 }

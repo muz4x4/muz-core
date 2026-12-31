@@ -213,3 +213,42 @@ test('nothing runs off the side, and the bar fits, at 320 points and up', async 
     }
   }
 });
+
+test('nothing sits under the clock or the bar at the bottom of a phone', async ({ page, browserName }, { project }) => {
+  test.skip(browserName !== 'chromium', 'Only this engine can pretend to have a clock over the page.');
+  test.skip(!project.name.includes('phone'), 'One size is enough.');
+  const CLOCK = 59;
+  const BOTTOM = 34;
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: CLOCK, bottom: BOTTOM } });
+  const height = page.viewportSize()?.height ?? 0;
+
+  /** Looks at the top of the screen, and then at its end. */
+  async function isClear(heading: string | RegExp): Promise<void> {
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    const top = await page.evaluate(() => Math.min(...[...document.querySelectorAll('h1, button')].map((part) => part.getBoundingClientRect().top)));
+    expect(top, `the top of ${heading}`).toBeGreaterThanOrEqual(CLOCK);
+    const end = await page.evaluate(() => {
+      const scroller = document.querySelector('main');
+      if (!scroller) return Infinity;
+      scroller.scrollTo(0, scroller.scrollHeight);
+      return Math.max(...[...scroller.querySelectorAll('h1, button')].map((part) => part.getBoundingClientRect().bottom));
+    });
+    expect(end, `the end of ${heading}`).toBeLessThanOrEqual(height - BOTTOM);
+  }
+
+  await page.goto('./');
+  await isClear(/^Welcome to/);
+  await page.getByRole('button', { name: /^Restore/ }).click();
+  await isClear('Restore');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: /^Set up/ }).click();
+  await isClear('Setup, step 1 of 4');
+  for (const [screen, heading] of [['settings', 'Settings'], ['help', 'Help'], ['backup', 'Backup'], ['restore', 'Restore'], ['passphrase', 'Choose a passphrase'], ['add/one', 'New item']] as const) {
+    await page.goto(`./#/${screen}`);
+    await isClear(heading);
+  }
+  await page.addInitScript(() => { IDBFactory.prototype.open = () => { throw new Error('No storage'); }; });
+  await page.reload();
+  await isClear('The app couldn’t start');
+});
