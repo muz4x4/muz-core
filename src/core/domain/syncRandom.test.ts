@@ -3,7 +3,8 @@ import { beginSync, noteChanges, questionsIn, recordsIn, settle, type SharedCopy
 import { mergeCopy } from './syncMerge';
 import { changeCopyFormat } from './syncFormat';
 import { plainText } from './syncParts';
-import type { RecordKind, RecordKinds, Records, SavedRecord } from './types';
+import { stepProblem } from './syncSteps';
+import type { JoiningRules, RecordKind, RecordKinds, Records, SavedRecord } from './types';
 
 /**
  * Random changes on three devices with wrong clocks, checked against a slow stand-in that remembers every change ever
@@ -182,18 +183,31 @@ function checkNotes(device: Device, id: string, unit: readonly string[], record:
   }
 }
 
-/** New names, a list too, a new field, and an amount that is worked out with its own currency. */
+/** One of each thing a step may do: new names, a list too, a new field, a field split, an amount worked out with its own currency, a set made one field, and a field dropped. */
+const count = { count: 'ask' } as const;
+const [first, second] = [
+  { joining: { name: 'later', price: 'ask', currency: 'ask', ...count, from: 'later', to: 'later', labels: 'each' }, together: [['price', 'currency'], ['from', 'to']] },
+  { joining: { title: 'later', amount: 'ask', currency: 'ask', ...count, from: 'later', to: 'later', labels: 'each' }, together: [['amount', 'currency'], ['from', 'to']] },
+] as const satisfies JoiningRules[];
 const newer: RecordKinds = {
   things: {
     ...kinds['things'] as RecordKind,
-    joining: { title: 'later', cost: 'ask', currency: 'ask', count: 'ask', from: 'later', to: 'later', tags: 'each', colour: 'later' },
-    together: [['cost', 'currency'], ['from', 'to']],
+    joining: { title: 'later', isEven: 'later', money: 'ask', from: 'later', to: 'later', tags: 'each', colour: 'later' },
+    together: [['from', 'to']],
+    samples: [
+      { name: 'Hat', price: 1, currency: 'AUD', count: 1, from: 1, to: 2, labels: ['red', 'big'] },
+      { title: 'Hat', amount: 100, currency: 'AUD', count: 1, from: 1, to: 2, labels: ['red', 'big'] },
+    ],
     changes: [
-      { what: 'New names', renamed: { title: 'name', amount: 'price' }, change: ({ name, price, ...rest }) => ({ ...rest, title: name, amount: price }) },
-      { what: 'In cents', renamed: { cost: 'amount', tags: 'labels' }, change: ({ amount, labels, ...rest }) => ({ ...rest, tags: labels, cost: Number(amount) * (rest['currency'] === 'JPY' ? 1 : 100), colour: 'blue' }) },
+      { what: 'New names, in cents', joinedBy: first, renamed: { title: 'name', amount: 'price' }, change: ({ name, price, ...rest }) => ({ ...rest, title: name, amount: Number(price) * (rest['currency'] === 'JPY' ? 1 : 100) }) },
+      { what: 'One amount', joinedBy: second, renamed: { money: 'amount', tags: 'labels', title: 'title', isEven: 'title' }, dropped: ['currency', 'count'], change: ({ amount, currency, labels, count: _, ...rest }) => ({ ...rest, isEven: Number(rest['title']) % 2 === 0, tags: labels, money: `${amount} ${currency}`, colour: 'blue' }) },
     ],
   },
 };
+
+it('the steps tried here are ones that an app may have', async () => {
+  for (const place of [0, 1]) expect(await stepProblem(newer['things'] as RecordKind, place)).toBeNull();
+});
 
 it('changing the format on each device before joining ends the same as joining first', async () => {
   let questions = 0;

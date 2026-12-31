@@ -8,5 +8,6 @@ export * from './sync';
 export * from './syncFormat';
 export * from './syncMerge';
 export * from './syncParts';
+export * from './syncSteps';
 export * from './types';
 export * from './versions';

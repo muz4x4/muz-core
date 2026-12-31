@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NewerVersionError, UnreadableDataError } from './savedData';
 import { beginSync, moveToSync, noteChanges, questionsIn, recordsIn, isBehindItself, renameDevice, settle, settleAll, type Question, type SharedCopy, type SyncState } from './sync';
-import { changeCopyFormat, readCopy, readSyncState, renamingProblem, writeCopy } from './syncFormat';
+import { changeCopyFormat, readCopy, readSyncState, writeCopy } from './syncFormat';
 import { mergeCopy } from './syncMerge';
 import { joiningProblem, plainText } from './syncParts';
 import type { FormatChange, RecordKind, RecordKinds, Records, SavedRecord } from './types';
@@ -441,11 +441,91 @@ describe('a format change, with changes from before it', () => {
     expect(inUse([mergeCopy(one, edited, newer, 1)])).toMatchObject({ price: 11, currency: 'AUD' });
   });
 
-  it('must say which field got a new name', async () => {
-    const step: FormatChange = { what: 'Call it title', change: ({ name, ...rest }) => ({ ...rest, title: name }) };
-    expect(await renamingProblem(step, { name: 'Hat' })).toContain('renamed');
-    expect(await renamingProblem({ ...step, renamed: { title: 'name' } }, { name: 'Hat' })).toBeNull();
+  it('that changes the names in a list keeps what was put in and taken out', async () => {
+    const listed = kindWith({ joining: { labels: 'each' } });
+    const lower = kindWith({ joining: { labels: 'each' }, changes: [{ what: 'Small letters', change: ({ labels }) => ({ labels: [...new Set((labels as string[]).map((label) => label.toLowerCase()))] }) }] });
+    const [a, b] = [new Device('a', 1_000, listed), new Device('b', 50_000, listed)];
+    a.set('x', { labels: ['Home', 'Work', 'red'] });
+    talk(a, b);
+    a.set('x', { labels: ['Work', 'red', 'Red'] });
+    b.set('x', { labels: ['Home', 'Work', 'Big'] });
+    expect(inUse(await changeEach([a, b], lower))).toEqual({ labels: ['big', 'red', 'work'] });
   });
+
+  it('never fills in a field that was added to a set from another device’s change', async () => {
+    const newer = kindWith({ joining: { name: 'later', price: 'ask', note: 'later', rate: 'ask' }, together: [['price', 'rate']], changes: [{ what: 'A rate', joinedBy: { joining: { name: 'later', price: 'ask', note: 'later' } }, change: (record) => record }] });
+    const [a, b] = pair(50_000);
+    b.set('x', { price: 99 });
+    const [one, other] = await Promise.all([a, b].map(({ state }) => changeCopyFormat(state, { things: 1 }, newer)));
+    if (!one || !other) throw new Error('Nothing changed');
+    const edited = noteChanges(one, {}, { things: { x: { name: 'Hat', price: 500, rate: 0.01, note: '' } } }, newer, 3_000);
+    const joined = mergeCopy(edited, other, newer, 1);
+    expect(asked([joined], newer)).toEqual(['{"price":500,"rate":0.01}', '{"price":99}']);
+    expect(inUse([joined])).toEqual({ name: 'Hat', price: 99, note: '' });
+  });
+
+  it('keeps a change to a set that is made one field, whichever field gives it its name', async () => {
+    const one = { joining: { price: 'later' } } as const;
+    const two = { joining: { price: 'later', currency: 'later' }, together: [['price', 'currency']] } as const;
+    const newer = kindWith({ joining: { money: 'later' }, changes: [
+      { what: 'Add a currency', joinedBy: one, change: (record) => ({ ...record, currency: 'AUD' }) },
+      { what: 'One field', joinedBy: two, renamed: { money: 'currency' }, dropped: ['price'], change: ({ price, currency }) => ({ money: `${currency} ${price}` }) },
+    ] });
+    const [a, b] = [new Device('a', 1_000, kindWith(one)), new Device('b', 1_100, kindWith(one))];
+    a.set('x', { price: 50 });
+    talk(a, b);
+    b.set('x', { price: 40 });
+    expect(inUse(await changeEach([a, b], newer))).toEqual({ money: 'AUD 40' });
+  });
+
+  it('keeps a name out of a list though it used to be another’s', async () => {
+    const listed = { joining: { labels: 'each' } } as const;
+    const names = (change: (names: string[]) => string[]): FormatChange => ({ what: 'Names', joinedBy: listed, change: ({ labels }) => ({ labels: change(labels as string[]) }) });
+    const newer = kindWith({ ...listed, changes: [names((all) => all.filter((name) => name !== 'Old')), names((all) => all.map((name) => (name === 'Archive' ? 'Old' : name)))] });
+    const [a, b] = [new Device('a', 1_000, kindWith(listed)), new Device('b', 1_100, kindWith(listed))];
+    a.set('x', { labels: ['Old', 'Archive'] });
+    talk(a, b);
+    a.set('x', { labels: ['Old'] });
+    expect(inUse(await changeEach([a, b], newer))).toEqual({ labels: [] });
+  });
+
+  it('knows a new field from one of the same name that was dropped, whichever versions a device went through', async () => {
+    const drop: FormatChange = { what: 'Drop the note', dropped: ['note'], change: ({ note: _, ...rest }) => rest };
+    const [two, three] = [[drop], [drop, { what: 'A new note', change: (record: SavedRecord) => ({ ...record, note: 'none' }) }]]
+      .map((changes, place) => kindWith({ changes, joining: { name: 'later', price: 'ask', ...(place === 1 ? { note: 'later' as const } : {}) } }));
+    const [a, b] = [new Device('a', 900_000), new Device('b')];
+    a.set('x', { name: 'Hat', price: 10, note: 'Old' });
+    talk(a, b);
+    const straight = await changeCopyFormat(a.state, { things: 1 }, three as RecordKinds);
+    const byWayOf = await changeCopyFormat(await changeCopyFormat(b.state, { things: 1 }, two as RecordKinds), { things: 2 }, three as RecordKinds);
+    const edited = noteChanges(byWayOf, {}, { things: { x: { name: 'Hat', price: 10, note: 'Mine' } } }, three as RecordKinds, 1);
+    expect(inUse([mergeCopy(straight, edited, three as RecordKinds, 1)])?.['note']).toBe('Mine');
+  });
+
+  it('tries out each open change without needing a record the app would accept', async () => {
+    const checked = { joining: { from: 'ask', to: 'ask' }, problem: ({ from, to }: SavedRecord) => (Number(from) > Number(to) ? 'ends before it starts' : null) } as const;
+    const [a, b] = [new Device('a', 1, kindWith(checked)), new Device('b', 50_000, kindWith(checked))];
+    a.set('x', { from: 1, to: 9 });
+    talk(a, b);
+    a.set('x', { from: 5 });
+    b.set('x', { from: 2, to: 3 });
+    a.read(b.file());
+    const newer = kindWith({ ...checked, changes: [{ what: 'Nothing much', change: (record) => record }] });
+    expect(asked(await changeEach([a, b], newer), newer)).toEqual(['{"from":2}', '{"from":5}']);
+  });
+
+});
+
+it('a device that comes back after a long time brings nothing deleted back, and what it changed meanwhile is joined', () => {
+  const [a, b] = pair();
+  a.set('y', { name: 'Coat', price: 5, note: '' });
+  talk(a, b);
+  a.remove('y');
+  for (let change = 0; change < 500; change += 1) a.set('x', { note: `${change}` });
+  b.set('z', { name: 'Made while away', price: 1, note: '' });
+  talk(a, b);
+  expect(Object.keys(b.things).sort()).toEqual(['x', 'z']);
+  expect(a.things).toEqual(b.things);
 });
 
 describe('a question that has changed since it was shown', () => {
@@ -518,6 +598,13 @@ describe('a copy from another device', () => {
 
   it('is read as it was written', async () => {
     expect(recordsIn(await readCopy(file(), kinds), {})).toEqual({ things: { x: { name: 'Hat', price: 1, note: '' } } });
+  });
+
+  it('is read though a kind has nothing in it yet, as after an update that adds one', async () => {
+    const more: RecordKinds = { ...kinds, labels: thing() };
+    const state = await changeCopyFormat(new Device('a').set('x', { name: 'Hat', price: 1, note: '' }).state, { things: 1 }, more);
+    const copy: unknown = JSON.parse(JSON.stringify(writeCopy(state, { things: 1, labels: 1 }, more)));
+    expect(recordsIn(await readCopy(copy, more), {})).toEqual({ things: { x: { name: 'Hat', price: 1, note: '' } }, labels: {} });
   });
 
   it('is refused if a newer version made it, or one that joins by other rules', async () => {

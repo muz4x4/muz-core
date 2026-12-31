@@ -21,10 +21,27 @@ export interface FormatChange {
   change(record: SavedRecord): SavedRecord | Promise<SavedRecord>;
   /** The old name of each field it renames, such as `{ title: 'name' }`. Syncing needs it, or changes to that field are lost. */
   renamed?: Readonly<Record<string, string>>;
+  /** The fields it takes away for good, so that a later field of the same name isn't taken for the old one. */
+  dropped?: readonly string[];
+  /**
+   * Needed only when `sync` is on: the joining rules as they were in the format before this step, copied from the kind.
+   * `nothing` if the app didn't sync yet.
+   */
+  joinedBy?: JoiningRules | 'nothing';
+  /** More made-up values for the tests to try in a field, such as `{ currency: ['JPY'] }` for a step that treats yen apart. */
+  alsoTry?: Readonly<Record<string, readonly unknown[]>>;
+}
+
+/** How a kind is joined when two devices changed it. A field keeps its rule, and what it belongs with, for good. */
+export interface JoiningRules {
+  /** How each field is joined when two devices changed it. Needed only when `sync` is on. */
+  joining?: Record<string, JoiningRule>;
+  /** Fields that only make sense as a set, such as a price and its currency. A change to one counts as a change to all. */
+  together?: readonly (readonly string[])[];
 }
 
 /** One kind of data that the app keeps, such as Items. */
-export interface RecordKind {
+export interface RecordKind extends JoiningRules {
   one: string;
   many: string;
   /** What the user calls one record, such as an item's title. Restore uses it to say what would change. */
@@ -39,10 +56,6 @@ export interface RecordKind {
   samples: readonly SavedRecord[];
   /** The records a new copy of the app starts with. */
   first?(): Record<string, SavedRecord>;
-  /** How each field is joined when two devices changed it. Needed only when `sync` is on. */
-  joining?: Record<string, JoiningRule>;
-  /** Fields that only make sense as a set, such as a price and its currency. A change to one counts as a change to all. */
-  together?: readonly (readonly string[])[];
 }
 /**
  * When two devices changed a field without seeing each other's change: `ask` keeps both and asks the user, and `later`
