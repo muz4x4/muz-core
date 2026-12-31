@@ -1,5 +1,5 @@
 import { newFileKey, openPieceLock, isWorthZipping } from '../backup';
-import { piecesIn, PIECE, type Bytes, type FileStore, type KeptFile } from '../storage';
+import { piecesIn, PIECE, StuckSaveError, type Bytes, type FileStore, type KeptFile } from '../storage';
 import type { FileRef } from '../domain';
 
 /** A cautious guess at what an iPhone can hand to its share sheet, not a measured limit. */
@@ -23,7 +23,7 @@ export const createAttachedFiles = (store: FileStore): AttachedFiles => ({
     try {
       return await store.add(file, file.name);
     } catch (error) {
-      throw new AttachError(error instanceof Error && error.name === 'QuotaExceededError' ? NO_ROOM : 'That file couldn’t be attached. Try again.');
+      throw new AttachError(error instanceof StuckSaveError ? error.message : error instanceof Error && error.name === 'QuotaExceededError' ? NO_ROOM : 'That file couldn’t be attached. Try again.');
     }
   },
   read: ({ file, type }) => store.read(file, type).catch(() => null),

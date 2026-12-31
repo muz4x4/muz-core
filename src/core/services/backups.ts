@@ -64,7 +64,8 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
   async function drop(): Promise<void> {
     unfinished.set(null);
     wasInterrupted.set(false);
-    await settings.remove('unfinishedBackup');
+    // If it stays, the app only asks about it once more.
+    await settings.remove('unfinishedBackup').catch(() => undefined);
   }
 
   function lockToUse(): BackupLock | null {

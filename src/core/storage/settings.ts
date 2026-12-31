@@ -1,4 +1,5 @@
 import type { Timestamp } from '../domain';
+import { createSaveLimit, StuckSaveError } from './saveLimit';
 import type { Database } from './database';
 
 export interface BackupLock {
@@ -95,15 +96,52 @@ interface Settings {
 }
 
 export interface SettingsStore {
+  /** For while the app opens. It waits for as long as it takes, because the app says so itself. */
   get<K extends keyof Settings>(key: K): Promise<Settings[K] | undefined>;
+  /** For later: it gives up on storage that doesn't answer, so that nothing waits for it for ever. */
+  read<K extends keyof Settings>(key: K): Promise<Settings[K] | undefined>;
   set<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void>;
   remove(key: keyof Settings): Promise<void>;
 }
 
 export function createSettings(database: Database): SettingsStore {
+  const limit = createSaveLimit();
+  /** Apart, so that a stuck look doesn't refuse a save. */
+  const limitReads = createSaveLimit();
+  /** The last wish for each setting that came while a save was stuck. */
+  const owed = new Map<keyof Settings, () => Promise<unknown>>();
+  let late: Promise<unknown> | null = null;
+
+  /**
+   * One that is stuck can still go in later, and would then leave something old, such as a draft of what has been saved
+   * since. So what was wanted last goes in straight after it. Not the lock for backups: the user was told that a new
+   * passphrase wasn't set.
+   */
+  async function save(key: keyof Settings, work: () => Promise<unknown>): Promise<void> {
+    if (late) {
+      if (key !== 'backupLock') owed.set(key, work);
+      throw new StuckSaveError();
+    }
+    let under: Promise<unknown> = Promise.resolve();
+    try {
+      await limit(() => (under = work()));
+    } catch (error) {
+      if (error instanceof StuckSaveError) {
+        late ??= under.catch(() => undefined).then(async () => {
+          const wishes = [...owed.values()];
+          owed.clear();
+          late = null;
+          await Promise.all(wishes.map((wish) => wish().catch(() => undefined)));
+        });
+      }
+      throw error;
+    }
+  }
+
   return {
     get: async (key) => (await database.get('settings', key)) as never,
-    set: async (key, value) => void (await database.put('settings', value, key)),
-    remove: (key) => database.delete('settings', key),
+    read: async (key) => (await limitReads(() => database.get('settings', key))) as never,
+    set: (key, value) => save(key, () => database.put('settings', value, key)),
+    remove: (key) => save(key, () => database.delete('settings', key)),
   };
 }

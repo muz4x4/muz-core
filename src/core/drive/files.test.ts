@@ -23,6 +23,7 @@ let google: PretendGoogle;
 let left: string[] = [];
 let ahead = 0;
 const now = () => Date.now() + ahead;
+const realInterval = globalThis.setInterval;
 
 beforeEach(() => {
   app = `files-${(count += 1)}`;
@@ -36,7 +37,11 @@ beforeEach(() => {
   sessionStorage.clear();
   location.hash = '';
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const plugin: DrivePlugin = {
   takeAnswer,
@@ -584,6 +589,37 @@ describe('in one short moment', () => {
       expect((await store.sizes()).get(file)).toBe(8);
     }
   });
+});
+
+describe('storage that stops answering', () => {
+  it('ends the backup with what to do, and holds up nothing', async () => {
+    const core = await connected();
+    await core.real.edit(write('First'));
+    ahead += MINUTE;
+    vi.stubGlobal('setInterval', realInterval);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const put = IDBObjectStore.prototype.put;
+    let isStuck = true;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...value) {
+      // A request that never ends.
+      if (isStuck && this.name === 'settings') return Object.assign(Object.create(IDBRequest.prototype) as IDBRequest<IDBValidKey>, { addEventListener() {}, removeEventListener() {} });
+      return put.apply(this, value);
+    });
+    const looking = core.drive.look();
+    await vi.waitFor(() => expect(core.drive.isBusy()).toBe(true));
+    for (let second = 0; second < 40; second += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    await looking;
+    vi.useRealTimers();
+    expect(core.drive.isBusy()).toBe(false);
+    // Only undo, which ends by itself.
+    expect(core.hold()).toBe('undo');
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: false, problem: expect.stringContaining('has stopped saving') });
+    isStuck = false;
+    spy.mockRestore();
+  }, 30_000);
 });
 
 describe('small print', () => {

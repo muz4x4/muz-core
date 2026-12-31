@@ -12,6 +12,7 @@ The number is the version of the app and of the core. An app takes a new core ve
 - A backup over 5 MB now goes to Google Drive.
 - **Test version** has a row that adds 80 MB of made-up files, to try all this on a real device.
 - The items' data format changes, so the first start makes a rollback copy.
+- **A save that never finishes no longer holds up updates and backups for ever.** After 15 seconds the app stops waiting, and says to close it fully, open it again and check the last change. A save that finishes late can't replace anything newer.
 
 - For apps:
   - `files` in `config.ts` is `'locked'`, `'open'` or left out. `open` keeps attached files as ordinary PDFs and photos in Google Drive. It can be changed later.

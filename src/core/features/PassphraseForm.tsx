@@ -64,7 +64,8 @@ export function PassphraseForm({ onDone }: { onDone(): void }) {
       await backups.setPassphrase(chosen);
       onDone();
     } catch {
-      setProblem('It could not be saved. Close and reopen the app, then try again.');
+      // One that was only slow can still go in later, so neither passphrase is safe to forget yet.
+      setProblem(`It could not be saved. Close the app fully and open it again, then set it once more.${backups.hasPassphrase.get() ? ' Until that works, keep the old passphrase as well as this one.' : ''}`);
       setIsSaving(false);
     }
   }

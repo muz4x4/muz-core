@@ -61,3 +61,4 @@ No secrets, email addresses, real people's names or real data in files, commits,
 11. **Muz Core shares its Google project with Portfolio and Spend Analyser, which hold real data.** Reach Drive only through `src/core/drive/googleDrive.ts`, which refuses files that aren't this app's own.
 12. **Never clear an attached file out of Drive any other way than `clearOut` in `fileSender.ts`.** It first makes sure that no backup needs the file. `PIECE` in `fileStore.ts` never changes, because released backups are cut in those places.
 13. Browser tests that pretend to be Google need `serviceWorkers: 'block'`, or the requests never reach the test.
+14. **Storage on an iPad may never answer.** Every save goes through `createSaveLimit` in `saveLimit.ts`, which gives up after 15 seconds. Once the app is open, read a setting with `settings.read`, not `get`, which waits for ever. A save given up on can still go in later, so nothing newer may be lost to it.

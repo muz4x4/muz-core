@@ -1,6 +1,6 @@
 import { countRecords, countsIn, deviceKindHere, filesIn, localDate, totalSize, type FileRef, type Timestamp } from '../domain';
 import { AttachError, bringFiles, createStore, type KeptFiles, type Drive, type DriveCopy, type DriveParts, type DriveState } from '../services';
-import { MissingPieceError, type DriveRecord, type RollbackCopy } from '../storage';
+import { MissingPieceError, StuckSaveError, type DriveRecord, type RollbackCopy } from '../storage';
 import { createFileSender } from './fileSender';
 import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
 import { openGoogleSignIn, type SignInAnswer } from './googleSignIn';
@@ -65,6 +65,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   /** It changes only while the app is opening. */
   const rollback = await parts.rollbackCopy().catch(() => null);
   let isBusy = false;
+  let isNewerHere = false;
   /** Set while attached files are being sent. Anything else may cut in, because they carry on from the same place. */
   let sending: AbortController | null = null;
   let running: Promise<unknown> = Promise.resolve();
@@ -84,8 +85,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   /** Another window may have changed the record, so each change is made to what is saved, one at a time. */
   function change(make: (saved: DriveRecord) => DriveRecord): Promise<void> {
     const keeping = lastKeep.then(async () => {
-      record = make((await settings.get('drive')) ?? record);
-      await settings.set('drive', record);
+      // After a save that got stuck, what is saved is older than what is known here.
+      record = make((isNewerHere ? null : await settings.read('drive')) ?? record);
+      try {
+        await settings.set('drive', record);
+        isNewerHere = false;
+      } catch (error) {
+        isNewerHere ||= error instanceof StuckSaveError;
+        throw error;
+      }
     });
     lastKeep = keeping.catch(() => undefined);
     return keeping;
@@ -193,7 +201,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       }
       const reason = error instanceof DriveError ? error.reason : null;
       if (reason === 'full') isFull = true;
-      if (reason === 'signed-out') await signIn.dropToken();
+      if (reason === 'signed-out') await signIn.dropToken().catch(() => undefined);
       tryAfter = now() + (reason === 'signed-out' ? 0 : reason === 'unreachable' ? Math.min(RETRY_FIRST * 2 ** failures, RETRY_LONGEST) : RETRY_LATER);
       failures += 1;
       problem = wordsFor(error);
@@ -422,6 +430,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         if (result.status === 'fulfilled') continue;
         const error: unknown = result.reason;
         if (error instanceof DriveError && ['signed-out', 'unreachable', 'full', 'busy'].includes(error.reason)) throw error;
+        if (error instanceof StuckSaveError) throw error;
         // Whatever is wrong with this one mustn't stop the others.
         refused.add(batch[i]?.file ?? '');
         refusal = error instanceof MissingPieceError ? new StuckError(`“${batch[i]?.name}” can’t be read on this device, so it isn’t in Google Drive. Attach it again to its item.`) : new StuckError(`“${batch[i]?.name}” didn’t go to Google Drive. ${wordsFor(error)}`);
@@ -586,17 +595,22 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     isBusy: () => isBusy && !sending,
     signIn: goToGoogle,
     async disconnect() {
-      await signIn.forget();
+      const refusal = await signIn.forget().then(() => null, textOf);
       checkedToken = null;
-      problem = null;
+      problem = refusal;
       wasInterrupted = false;
-      await change(({ deviceId }) => newRecord(deviceId));
+      await change(({ deviceId }) => newRecord(deviceId)).catch(() => undefined);
       refresh();
     },
     async backUpNow() {
       if (!signIn.token()) {
         // Made as soon as the user is back.
-        await keep({ unfinished: 'asked' });
+        const stopped = await keep({ unfinished: 'asked' }).then(() => null, textOf);
+        if (stopped) {
+          problem = stopped;
+          refresh();
+          return stopped;
+        }
         const refusal = await goToGoogle();
         if (refusal) await keep({ unfinished: null });
         refresh();
@@ -641,15 +655,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       }).catch(textOf);
     },
     async snooze() {
-      await keep({ remindAfter: now() + DAY });
+      await keep({ remindAfter: now() + DAY }).catch(() => undefined);
       refresh();
     },
     async hideSpaceWarning() {
-      await keep({ spaceRemindAfter: now() + HIDE_SPACE_FOR });
+      await keep({ spaceRemindAfter: now() + HIDE_SPACE_FOR }).catch(() => undefined);
       refresh();
     },
     async look() {
-      await doWhatIsDue();
+      await doWhatIsDue().catch((error: unknown) => { problem = wordsFor(error); });
       refresh();
     },
   };
@@ -688,5 +702,5 @@ const readCounts = (note: unknown): Record<string, number> | null =>
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : 'Something went wrong with Google Drive.');
 function wordsFor(error: unknown): string {
   if (error instanceof DriveError) return DRIVE_WORDS[error.reason];
-  return error instanceof JobError || error instanceof AttachError || (error instanceof Error && error.name.endsWith('DataError')) ? error.message : 'Something went wrong with Google Drive. The app will try again by itself.';
+  return error instanceof JobError || error instanceof AttachError || error instanceof StuckSaveError || (error instanceof Error && error.name.endsWith('DataError')) ? error.message : 'Something went wrong with Google Drive. The app will try again by itself.';
 }

@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { createSaveLimit, limited } from './saveLimit';
 import { addGently, createChecksum, type FileRef, type Timestamp } from '../domain';
 
 export type Bytes = Uint8Array<ArrayBuffer>;
@@ -127,7 +128,8 @@ export function openFileStore(repoName: string, now: () => Timestamp = Date.now)
     },
     terminated: forget,
   });
-  const reach = () => (opening ??= open().catch((error: unknown) => {
+  const limit = createSaveLimit();
+  const reach = () => (opening ??= limit(open).then((database) => limited(database, limit)).catch((error: unknown) => {
     forget();
     throw error;
   }));
@@ -149,19 +151,25 @@ export function openFileStore(repoName: string, now: () => Timestamp = Date.now)
   }
   const piecesOf = (file: string) => IDBKeyRange.bound([file, 0], [file, Infinity]);
   async function drop(file: string): Promise<void> {
-    const transaction = (await reach()).transaction(['files', 'pieces'], 'readwrite');
-    await transaction.objectStore('files').delete(file);
-    await transaction.objectStore('pieces').delete(piecesOf(file));
-    await transaction.done;
+    const database = await reach();
+    await limit(async () => {
+      const transaction = database.transaction(['files', 'pieces'], 'readwrite');
+      await transaction.objectStore('files').delete(file);
+      await transaction.objectStore('pieces').delete(piecesOf(file));
+      await transaction.done;
+    });
   }
   /** False if it isn't here whole. In one step, so that it can't be dropped between the look and the note. */
   async function renew(file: string): Promise<boolean> {
-    const transaction = (await reach()).transaction(['files', 'pieces'], 'readwrite');
-    const [found, count] = await Promise.all([transaction.objectStore('files').get(file), transaction.objectStore('pieces').count(piecesOf(file))]);
-    const isHere = found?.isWhole === true && count >= piecesIn(found.size);
-    if (isHere) await transaction.objectStore('files').put({ size: found.size, isWhole: true, addedAt: found.addedAt }, file);
-    await transaction.done;
-    return isHere;
+    const database = await reach();
+    return limit(async () => {
+      const transaction = database.transaction(['files', 'pieces'], 'readwrite');
+      const [found, count] = await Promise.all([transaction.objectStore('files').get(file), transaction.objectStore('pieces').count(piecesOf(file))]);
+      const isHere = found?.isWhole === true && count >= piecesIn(found.size);
+      if (isHere) await transaction.objectStore('files').put({ size: found.size, isWhole: true, addedAt: found.addedAt }, file);
+      await transaction.done;
+      return isHere;
+    });
   }
   const note = async (file: string, size: number, isWhole: boolean) => (await reach()).put('files', { size, isWhole, addedAt: now() }, file);
 
@@ -231,15 +239,17 @@ export function openFileStore(repoName: string, now: () => Timestamp = Date.now)
       const database = await reach();
       for (const file of await database.getAllKeys('files')) {
         // One step each, so one that is attached again at this moment is either kept or stored anew.
-        const transaction = database.transaction(['files', 'pieces'], 'readwrite');
-        const files = transaction.objectStore('files');
-        const found = await files.get(file);
-        if (found && used.has(file) && found.unusedSince !== undefined) await files.put({ size: found.size, isWhole: found.isWhole, addedAt: found.addedAt }, file);
-        else if (found && !used.has(file) && found.unusedSince === undefined) await files.put({ ...found, unusedSince: at }, file);
-        else if (found?.unusedSince !== undefined && !used.has(file) && at - found.unusedSince >= KEPT_UNUSED_FOR) {
-          await Promise.all([files.delete(file), transaction.objectStore('pieces').delete(piecesOf(file))]);
-        }
-        await transaction.done;
+        await limit(async () => {
+          const transaction = database.transaction(['files', 'pieces'], 'readwrite');
+          const files = transaction.objectStore('files');
+          const found = await files.get(file);
+          if (found && used.has(file) && found.unusedSince !== undefined) await files.put({ size: found.size, isWhole: found.isWhole, addedAt: found.addedAt }, file);
+          else if (found && !used.has(file) && found.unusedSince === undefined) await files.put({ ...found, unusedSince: at }, file);
+          else if (found?.unusedSince !== undefined && !used.has(file) && at - found.unusedSince >= KEPT_UNUSED_FOR) {
+            await Promise.all([files.delete(file), transaction.objectStore('pieces').delete(piecesOf(file))]);
+          }
+          await transaction.done;
+        });
       }
     },
     sent: {
