@@ -9,7 +9,7 @@ import { openApp } from './start';
 import { notes, savedNotes, TEST_CONFIG } from './testing';
 
 const state = createStore<UpdateState>({ stage: 'current' });
-const updates = { version: '1.0.0', state, check: vi.fn(async () => 'found' as const), switchNow: vi.fn(), reopen: vi.fn() } satisfies Updates;
+const updates = { version: '1.0.0', state, check: vi.fn(async () => 'found' as const), switchNow: vi.fn(), reopen: vi.fn(), history: () => [] } satisfies Updates;
 let mayReopen = () => false;
 vi.mock('./services/updates', () => ({
   switchBeforeStart: async () => false,
@@ -38,7 +38,7 @@ it('still gets a fixed version when the data can’t be opened', async () => {
   expect(updates.check).toHaveBeenCalledTimes(2);
   act(() => state.set({ stage: 'downloading', isSlow: false, hasReopened: false }));
   expect(screen.getByText(/Getting the new version/)).toBeTruthy();
-  act(() => state.set({ stage: 'ready', version: '1.0.1', isOverdue: false }));
+  act(() => state.set({ stage: 'ready', version: '1.0.1', isOverdue: false, hasTried: false }));
   await act(async () => screen.getByRole('button', { name: 'Update now' }).click());
   expect(updates.switchNow).toHaveBeenCalled();
 });

@@ -164,7 +164,7 @@ describe('an update that is ready', () => {
     const switchNow = vi.fn();
     return { switchNow, core: { ...core, updates: { ...core.updates, state: { get: () => READY, subscribe: () => () => undefined }, switchNow } } };
   };
-  const READY = { stage: 'ready', version: '9.0.0', isOverdue: false } as const;
+  const READY = { stage: 'ready', version: '9.0.0', isOverdue: false, hasTried: false } as const;
   beforeEach(() => void vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] }));
   afterEach(() => void vi.useRealTimers());
   /** A second at a time, as it passes for the user. */
@@ -184,6 +184,19 @@ describe('an update that is ready', () => {
     await user.click(within(question).getByRole('button', { name: 'Save and update' }));
     expect(await savedItem('bike')).toMatchObject({ title: 'Bike service!' });
     await vi.waitFor(() => expect(switchNow).toHaveBeenCalled());
+  });
+
+  it('says that touching the screen is what holds it, and only then', async () => {
+    const core = await start();
+    core.setSetup('done');
+    const overdue = { ...READY, isOverdue: true };
+    location.hash = '#/help';
+    await show({ ...core, updates: { ...core.updates, state: { get: () => overdue, subscribe: () => () => undefined } } });
+    await act(async () => void window.dispatchEvent(new Event('pointerdown')));
+    await wait(1_000);
+    expect(screen.getByText(/once you haven’t touched the screen for 10 seconds/)).toBeTruthy();
+    await wait(25_000);
+    expect(screen.getByText(/the cause isn’t known/)).toBeTruthy();
   });
 
   it('leaves only the small message after Later', async () => {

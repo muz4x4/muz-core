@@ -2,6 +2,13 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.3.5
+- **A new copy of the app gets its first update by itself.** Until it had been closed and opened again, it could reopen before a new version had finished arriving, land back on the old one, and then wait 10 minutes to try again.
+- When opening afresh is what brings a new version, the app switches to it without that wait.
+- The message about an update that is taking a while says when touching the screen is what holds it. Time the app spent asleep no longer counts.
+- The Test version screen has a short update history, kept on the device. It holds nothing the user typed.
+- For apps: `Updates` has `history`, and `UpdateState` has `hasTried`.
+
 ## 0.3.4
 - Help has one button at the bottom right, **↑ Top**. The Menu button went to almost the same place.
 
