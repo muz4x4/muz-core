@@ -249,6 +249,8 @@ test('a backup locked with another passphrase asks for it where it can be seen, 
 
 test('the Backup screen offers two backups, opens one to look at, and comes back to it', async ({ page }) => {
   const google = createPretendGoogle();
+  // Its clock starts long ago, and this is about how old each one is.
+  google.skip(Date.now() - 30 * 60_000 - Date.parse('2026-01-02T00:00:00Z'));
   await pretend(page, google);
   await connect(page);
   await page.getByRole('button', { name: 'Back up now' }).click();
@@ -297,7 +299,7 @@ test('the Backup screen reconnects by itself, and has a button when Google wants
     expect(page.url()).toMatch(/#\/backup$/);
     if (visit === 2) await expect(backedUp(page)).toBeVisible();
   }
-  await expect(page.getByText('Backups to Google Drive have stopped.')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Backups to Google Drive have stopped. Google wants you to sign in again. Your data is safe on this device.');
   await goThroughGoogle(page, page.getByRole('button', { name: 'Reconnect Google Drive' }));
   await expect(page.getByRole('button', { name: 'Back up now' })).toBeVisible();
 });

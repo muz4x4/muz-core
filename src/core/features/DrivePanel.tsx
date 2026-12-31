@@ -72,7 +72,7 @@ export function DrivePassNeeded({ drive, pass, why }: { drive: Drive; pass: Driv
 }
 
 /** On every screen that needs Google, so the user never has to look for it. Google sends them back to the same screen. */
-export function DriveSignIn({ drive, label = 'Reconnect Google Drive', look = 'raised' }: { drive: Drive; label?: string; look?: 'primary' | 'raised' }) {
+export function DriveSignIn({ drive, label = 'Reconnect Google Drive', look = 'raised', saysWhy = true }: { drive: Drive; label?: string; look?: 'primary' | 'raised'; /** False where the screen already says what went wrong. */ saysWhy?: boolean }) {
   const { problem } = useStore(drive.state);
   const [isLeaving, setIsLeaving] = useState(false);
   async function signIn(): Promise<void> {
@@ -81,7 +81,7 @@ export function DriveSignIn({ drive, label = 'Reconnect Google Drive', look = 'r
   }
   return (
     <>
-      {problem && <Message tone="problem">{problem}</Message>}
+      {saysWhy && problem && <Message tone="problem">{problem}</Message>}
       <Button look={look} disabled={isLeaving} onClick={() => whenFree(() => void signIn())}>{isLeaving ? 'Opening Google…' : label}</Button>
     </>
   );
@@ -122,7 +122,7 @@ export function DriveNow({ drive, pass }: { drive: Drive; pass: DrivePass }) {
   const act = () => {
     if (step) return <DriveProgress drive={drive} />;
     if (!canLock) return <><Message tone="problem"><strong>Backups haven’t started.</strong> They need a passphrase first, so that nobody else can read them.</Message><Button onClick={() => go('passphrase')}>Choose a passphrase</Button></>;
-    if (pass === 'ask') return <><Message tone="problem"><strong>Backups to Google Drive have stopped.</strong> Your Google sign-in has run out. Your data is safe on this device.</Message><DriveSignIn look="primary" drive={drive} /></>;
+    if (pass === 'ask') return <><Message tone="problem"><strong>Backups to Google Drive have stopped.</strong> {problem ?? 'Your Google sign-in has run out.'} Your data is safe on this device.</Message><DriveSignIn look="primary" saysWhy={false} drive={drive} /></>;
     if (pass !== 'ready') return <DrivePassNeeded drive={drive} pass={pass} why="" />;
     return (
       <>

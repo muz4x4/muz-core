@@ -2,6 +2,16 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.6.0
+- **A simpler Backup screen.** It says whether everything is backed up, has one button, and offers the two backups you're most likely to want: the newest that differs from what's here, and one from a few days ago. Everything else is under **More options** on the same screen. Warnings always show.
+- **Restore says the main things first.** What would change always shows. The rest is under **More about this backup**. If a backup needs another passphrase, it says whose.
+- **Someone who saves backups to files** gets the same simple screen, and it doesn't press them to use Google Drive.
+- **Help starts with "Something's wrong",** with a short answer to each problem. Each topic has a few points, and the rest is under **More about this**.
+- For apps:
+  - `Help` holds the words about backups, updates and problems. An app gives it only its own topics, as `HelpTopic`, on a screen called `help`.
+  - `More` hides what is seldom wanted. Never put a warning in it.
+  - `#/restore/all`, `/file` and `/rollbacks` open one part of Restore.
+
 ## 0.5.1
 - **Google Drive reconnects by itself** on every screen that needs it once the sign-in has run out. A short message says why the screen changes, and then the app is back at the same screen and the same backup. If Google wants you, or something is half done, there is a **Reconnect Google Drive** button right there.
 - Without a connection it says so, stays where it is and tries again.
