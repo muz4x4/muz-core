@@ -1,5 +1,5 @@
 import { isNewer } from '../domain';
-import { createQuietMoment } from './quietMoment';
+import { createQuietMoment, TOUCHES } from './quietMoment';
 import { createStore, type Store } from './store';
 
 const CHECK_EVERY = 30 * 60_000;
@@ -230,8 +230,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
       void check();
       quietMoment.cameBack();
     });
-    // A finger resting on a chart still moves a little.
-    for (const event of ['pointerdown', 'pointermove', 'touchmove', 'keydown', 'wheel']) window.addEventListener(event, quietMoment.touched, { passive: true });
+    for (const event of TOUCHES) window.addEventListener(event, quietMoment.touched, { passive: true });
     quietMoment.start();
     await connect();
     // It opened itself afresh to get a new version, so see whether that worked.

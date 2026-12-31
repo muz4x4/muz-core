@@ -1,6 +1,8 @@
 const LOOK_EVERY = 1_000;
 /** How long since the last touch before the user counts as only looking. */
 export const QUIET_FOR = 10_000;
+/** A finger resting on a chart still moves a little. */
+export const TOUCHES = ['pointerdown', 'pointermove', 'touchmove', 'keydown', 'wheel'];
 
 interface Parts {
   isWanted(): boolean;

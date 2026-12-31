@@ -2,6 +2,9 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.3.1
+- Undo holds up an update only until five minutes after the last touch. Before, nearly every edit left it waiting for a tap.
+
 ## 0.3.0
 From the first trial on a real iPhone.
 - A record has a **Save** button. What is typed is a draft until then, kept on the device in case the app closes. A draft doesn't count for undo or the backup light. Leaving asks Save or Discard, also for the phone's own back gesture. Settings still save by themselves.

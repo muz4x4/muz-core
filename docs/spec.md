@@ -80,7 +80,7 @@ These hold back an update while they are open. A test asks about every new scree
 1. Undo and redo sit beside the content, on screens that change saved data.
 2. The version is always visible, because tapping it is the way out of a stuck update.
 3. The light and the sync sign use a shape or word as well as a colour, for people who can't tell red from green.
-4. Messages, such as an update being held up, go in one strip under the bar. If there are several, the most serious shows first. If the user is what an update waits for, a pop-up says so once they have paused for 10 seconds, names what to do, and offers to do it. After **Later** only the strip stays, for an hour.
+4. Messages, such as an update being held up, go in one strip under the bar. If there are several, the most serious shows first. If the user is what an update waits for, a pop-up says so once they have paused for 10 seconds, names what to do, and offers to do it. After **Later** only the strip stays, for an hour. Undo holds an update only until five minutes after the last touch (Muz, 31 December 2026).
 5. In the demo, the coloured demo bar sits under the top bar, and the sync sign and backup light are hidden, because the demo is never backed up.
 
 ## 5. Changing the data format
