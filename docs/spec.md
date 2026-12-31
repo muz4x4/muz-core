@@ -231,6 +231,7 @@ By Muz on 31 December 2026, from the Home Screen, with versions 0.3.0 to 0.3.6-t
 2. The two messages for an app that can't start or is slow to arrive, which only test browsers have shown.
 3. On the iPad, the top edge of the bar looks blurred under the clock. It isn't this app's own fault: Spend Analyser, with the other kind of status bar, has it too. It is most likely a WebKit fault (301994), so it is left alone until Apple fixes it.
 4. On the iPhone, the window for choosing a backup file opened in another app's folder, and showed more places only after Recently Deleted was tapped. iOS decides that, not the app.
+5. **An open fault, not solved: an update that sometimes doesn't switch.** The test "every kind of test version" failed twice on 31 December 2026 in Safari's engine, once on GitHub and once in a cloud session, both on 0.4.0 before its release. The app stayed on the old version for 25 seconds. 0.4.0 fixes a gap that would look the same (a page that opens just as a new version takes over), but nobody has shown that it was the cause. The test then passed 60 of 60 times on 0.3.6 and on 0.4.0. If it fails again, the output shows what the app did. Find the cause before an app with real data takes this code.
 
 ## 14. Google Drive backups
 
