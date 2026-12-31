@@ -1,4 +1,4 @@
-import { compare, fieldOf, fieldsWith, plainText, putTogether, takeApart } from './syncParts';
+import { compare, fieldOf, fieldsWith, nameIn, plainText, putTogether, takeApart } from './syncParts';
 import type { RecordKind, RecordKinds, Records, SavedRecord, Timestamp } from './types';
 
 /**
@@ -59,6 +59,7 @@ export interface Question {
 
 /** The name of what was there before any device changed it. Every device counts as having seen that. */
 const NOBODY = '';
+export const isFromStart = ([by]: Version): boolean => by === NOBODY;
 const makeVersion = (by: string, count: number, at: Timestamp, value: unknown): Version => (value === undefined ? [by, count, at] : [by, count, at, value]);
 /** For what every device begins with. Any real change beats it. */
 export const beginningWith = (value: unknown): Version => makeVersion(NOBODY, 0, 0, value);
@@ -69,6 +70,12 @@ export const versionsOf = (record: SyncedRecord | undefined, part: string): Vers
 /** The same order on every device, latest first. */
 export function inOrder(versions: readonly Version[]): Version[] {
   return [...versions].sort((a, b) => b[2] - a[2] || b[1] - a[1] || compare(b[0], a[0]) || compare(plainText(b[3]), plainText(a[3])));
+}
+
+/** As `inOrder`, but a name that somebody put in a list comes before word that somebody else, who hadn't seen that, took it out. */
+export function inPartOrder(part: string, versions: readonly Version[]): Version[] {
+  const ordered = inOrder(versions);
+  return nameIn(part) === null ? ordered : [...ordered.filter(([, , , value]) => value === true), ...ordered.filter(([, , , value]) => value !== true)];
 }
 
 /** The value in use: the latest. Every device has the same versions, so every device picks the same one. */
@@ -210,7 +217,8 @@ function choicesFor(record: SyncedRecord, fields: readonly string[], devices: Re
     values: Object.fromEntries(fields.flatMap((field) => {
       const versions = versionsOf(record, field) ?? [];
       const readings = versions.filter((version) => isSameChange(version, change));
-      const value = (readings[Math.min(reading, readings.length - 1)] ?? versions[0])?.[3];
+      // Never from another change, or the choice would be one that nobody made.
+      const value = (readings[Math.min(reading, readings.length - 1)] ?? versions.find(isFromStart))?.[3];
       return value === undefined ? [] : [[field, value]];
     })),
     device: devices[change[0]] ?? '', at: change[2],
@@ -255,9 +263,9 @@ export const isBehindItself = ({ me }: SyncState, theirs: SharedCopy, sent: numb
 export function renameDevice(state: SyncState, me: string, sent: number): SyncState {
   const old = state.me;
   const count = state.seen[old] ?? 0;
-  const rename = (versions: Version[]): Version[] => inOrder(versions.map(([by, change, ...rest]) => (by === old && change > sent ? [me, change, ...rest] : [by, change, ...rest])));
+  const rename = (versions: Version[]): Version[] => versions.map(([by, change, ...rest]) => (by === old && change > sent ? [me, change, ...rest] : [by, change, ...rest]));
   const records = Object.fromEntries(Object.entries(state.records).map(([kind, saved]) => [kind, Object.fromEntries(Object.entries(saved).map(([id, { here, parts }]) => [id, {
-    here: rename(here), parts: Object.fromEntries(Object.entries(parts).map(([part, versions]) => [part, rename(versions)])),
+    here: inOrder(rename(here)), parts: Object.fromEntries(Object.entries(parts).map(([part, versions]) => [part, inPartOrder(part, rename(versions))])),
   }]))]));
   return { ...state, me, seen: { ...state.seen, [old]: Math.min(count, sent), [me]: count }, devices: { ...state.devices, [me]: state.devices[old] ?? '' }, records };
 }

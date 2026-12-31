@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeFormat, formatOf, joiningProblem, newestFormats, renamingProblem, type RecordKinds } from '../core/domain';
+import { changeFormat, formatOf, joiningProblem, newestFormats, stepProblem, type RecordKinds } from '../core/domain';
 import { config } from './config';
 import { demo } from './demo';
 import { deleteItems, formatAmount, inOrder, itemsIn, readAmount, readForm, saveItem } from './items';
@@ -9,7 +9,8 @@ import { records } from './records';
 function checkKinds(kinds: RecordKinds, isSynced: boolean): string[] {
   return Object.entries(kinds).flatMap(([name, kind]) => {
     const problems = kind.samples.length === kind.changes.length ? [] : [`${name} needs one sample for each older format`];
-    const fields = Object.keys(Object.values(demo()[name] ?? {})[0] ?? {});
+    // Every one, because the first may lack a field that is optional.
+    const fields = [...new Set(Object.values(demo()[name] ?? {}).flatMap((record) => Object.keys(record)))];
     const joining = isSynced ? joiningProblem(kind, fields) : null;
     return joining === null ? problems : [...problems, joining];
   });
@@ -22,8 +23,8 @@ describe('records.ts', () => {
     expect(checkKinds({ items: { ...records['items'], one: 'Item', many: 'Items', problem: () => null, changes: [{ what: 'x', change: (record) => record }], samples: [], joining: {} } }, true)).toHaveLength(2);
   });
 
-  it('says which fields a format change gives a new name', async () => {
-    const problems = await Promise.all(Object.values(records).flatMap(({ changes, samples }) => changes.map((step, place) => renamingProblem(step, samples[place] ?? {}))));
+  it('changes a format only in ways that syncing can follow', async () => {
+    const problems = await Promise.all(Object.values(records).flatMap((kind) => kind.changes.map((_, place) => stepProblem(kind, place))));
     expect(problems.filter((problem) => problem !== null)).toEqual([]);
   });
 

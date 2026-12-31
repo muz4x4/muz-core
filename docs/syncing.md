@@ -30,7 +30,7 @@ Read on 1 January 2027, from each app's code.
 | --- | --- | --- |
 | `later` | The later one wins, with a note of what was replaced | Names, dates, notes |
 | `ask` | Both are kept, and the user is asked | Amounts, and anything serious |
-| `each` | The list is joined name by name | Labels, and other lists in no order |
+| `each` | The list is joined name by name. If one device put a name in while another took it out, it stays | Labels, and other lists in no order |
 
 3. **`together`** names fields that only make sense as a set, such as a price and its currency, or a start and an end. A change to one counts as a change to all. Without it, joining by field could make a record that nobody entered.
 4. **An edit beats a deletion** that hadn't seen it, with a note. A deletion made after seeing the edit stands.
@@ -41,9 +41,25 @@ Read on 1 January 2027, from each app's code.
 1. Give every field a rule. Fields whose check depends on each other go in `together`.
 2. Give an imported record an ID made from its own reference, such as the broker's number, never a random one. Then a file loaded on two devices comes in once.
 3. Work out totals, and checks across several records, after joining. Never save them.
-4. Add a format step for every new field, and for every change to a joining rule, even if it changes no data.
-5. A step that gives a field a new name must say so in `renamed`, or changes made to it on other devices are lost. The app's tests check that.
-6. A step may work a field out only from itself and the fields in its `together` set. Otherwise two devices can work out different values from one change. For an `ask` field the user is then asked. For the others one is picked.
+4. Add a format step for every new field, even if it changes no data.
+5. Keep to the steps that syncing can follow (below). The app's tests refuse any other.
+
+**What a format step may do.** Two devices can each make the same step by themselves, while both hold changes the other hasn't seen. Separate reviews kept finding lost changes there, in steps that regroup fields. So those aren't allowed. Random allowed steps, up to three in a row with devices skipping versions, then passed 12,000 runs with nothing lost or mixed.
+
+| Allowed | Not allowed |
+| --- | --- |
+| Add a field that starts the same for every item | Make a new field from one it isn't joined with |
+| Rename a field, or drop one | Change a field's joining rule |
+| Change a value, using its own field and its `together` set | Put fields in a set that weren't in one before |
+| Split a field, make one field of a set, or take a set apart | Put two lists together, or a field into a list |
+| Change the names in a list, each by itself | |
+
+- **So choose the rules and sets with care before the first release.** If an app must regroup fields later, the core needs a safe way built for it first.
+- A step says what became of every field it takes away: `renamed`, or `dropped`. A field that is split and keeps its name is in `renamed` under both, as in `{ start: 'start', time: 'start' }`.
+- It also carries `joinedBy`, the joining rules as they were before it, or `nothing` if the app didn't sync yet.
+- **A field dropped or renamed, and a new one of the same name, need two steps.**
+- The check (`stepProblem`) tries the step on the sample with each field changed in turn, and the others missing or empty. So the sample must have every field, optional ones too, and two names in each list. `alsoTry` gives it more values, for a step that treats some apart, such as yen. **Always use it then, because the check can't know of a special value that it isn't told about.**
+- A step never uses the clock, a random number or the device's settings. The check finds most of those, but not a date without a time.
 
 ## 3. What is in Drive
 
@@ -71,6 +87,15 @@ Read on 1 January 2027, from each app's code.
 
 **If the syncing details on this device can't be read,** it joins again under a new name, as a device that already has data (section 5).
 
+### How often it checks
+
+1. **A choice: every 3, 10 or 30 seconds, 5 minutes or 1 hour,** and 30 seconds unless changed (Muz, 31 December 2026). It also checks when the app opens or comes back, and has **Sync now**. The user's own changes go about a second after they are made, whatever the choice.
+2. **Under 30 seconds the setting says:** "Checking this often uses more battery and data while the app is open."
+3. **A check asks one small question:** which sync files changed since the last one. Only those are fetched.
+4. Checks stop while the app is out of sight. One never starts before the last has ended. If Google says it is busy, or doesn't answer, the wait grows up to a minute.
+5. **What it costs.** One question and its answer were about 1.7 KB when measured on 31 December 2026, with a made-up sign-in that Google refused. An hour of nothing new is then about 2 MB at 3 seconds, and 0.2 MB at 30. To be measured again with a real sign-in once it is built.
+6. **The real cost is when another device is being used,** because each change there means fetching its whole file. With 20,000 items that is about 470 KB each time. An hour of steady typing elsewhere could reach about 500 MB at 3 seconds, and 55 MB at 30. A small app's file is far smaller. If a big app needs fast checks, sending only the latest changes in a small second file has to be built first.
+
 ## 5. A device that already has data
 
 1. **Drive is empty:** it sends what it has.
@@ -78,7 +103,24 @@ Read on 1 January 2027, from each app's code.
 3. **Both have different data:** the app shows how many records each has, and asks:
    - **Use Drive's copy.** Makes a backup of this device first, then replaces what is here.
    - **Put both together.** Records with the same ID are joined, and different amounts are asked about.
-4. **The catch with putting both together:** a record typed in by hand on both devices shows twice, because nothing says that it is one. One deleted on the other device before can come back. The screen says so before the user chooses.
+4. **The catch with putting both together:** a record typed in by hand on both devices shows twice, because nothing says that it is one. One deleted on the other device before can come back, and so can a label taken out there. This device's older names and dates can also win, with a note, because it doesn't know when each was changed. The screen says so before the user chooses.
+5. **To take in Drive's copy, a device starts from that copy alone.** If it began with its own data, even the same data, that would count as new changes.
+
+### Using Drive is the user's choice
+
+An app with `sync` on only offers it. Nothing is sent until the user connects Drive and turns syncing on, and every device keeps all of its data on the device, whatever they choose.
+
+| The user | What happens |
+| --- | --- |
+| Never connects Drive | The whole app works, with backup files. No syncing details are kept, and there is no sync sign or reminder about Drive |
+| Turns syncing off on a device, and keeps Drive backups | It syncs once more if it can, then stops sending and fetching. Backups go on. It keeps its syncing details and goes on noting its own changes, on the device only |
+| Disconnects Drive | The same, and Drive backups stop too, so the backup light goes by backup files again. The app says that its files stay in Drive, and offers to bin this device's sync file. It asks first, and warns if this device has changes that were never sent |
+| Comes back, same Google account | Both sides' changes since are joined as if it had been offline. Different amounts are asked about |
+| Comes back after a year | The same. **A deletion is never forgotten,** so an item deleted elsewhere stays deleted, unless this device changed it meanwhile. Then it comes back, with a note. The app updates itself first |
+| Signs in with a different Google account | It stops before reading or sending anything, and says so. The choices are to sign in with the first account, or to use the new one. With the new one this device starts afresh, as a device that already has data (above), under a new name. Other devices still on the first account no longer share with it |
+| Later goes back to the first account | Again as a device that already has data. Details are kept for one account at a time |
+
+A device that joins as one that already has data has no memory of what was deleted, so that is the one way deleted items can come back. It happens after installing again, a change of account, or syncing details that can't be read, and never just from being away. The app always asks first.
 
 ## 6. Moving an app from its own syncing
 
@@ -108,8 +150,9 @@ Each app stays in its own Google project while it moves. With the permission the
 
 1. Every file says the core's syncing format, the format of each kind of data, and the joining rules it was made by.
 2. **The newer device** brings the older one's file up to date and joins it.
+   Waiting until both have the same format was considered. It wouldn't help: a device still has to change its own unsent changes when it updates, and that is the hard part either way.
 3. **The older device** stops taking changes in, and asks to be updated. It still sends its own, so nothing made on it is lost.
-4. **Same data format, different joining rules:** both stop and ask for an update, because an amount could otherwise be dropped without a question. The rule about format steps (section 2) avoids this.
+4. **Same data format, different joining rules:** both stop and ask for an update, because an amount could otherwise be dropped without a question. A released field keeps its rule for good (section 2), so this shouldn't happen.
 5. After an update, a device reads every file again.
 6. An update that fails leaves the data view-only, and it doesn't sync until that is fixed.
 
@@ -119,7 +162,8 @@ They are stored as in the design for big backups. A record holds only a checksum
 
 1. Each device's sync file lists the files it sent itself, with where they are in Drive and the key.
 2. **A record can arrive before its file.** It then says that the file is still on its way, and tapping it fetches that one first.
-3. **Clearing out** isn't built, so nothing is cleared yet ([why](big-backups.md)). When it is: a device bins only files it sent, and only when no backup of its own and no device's sync file uses them. A record deleted in the last 30 days still counts, because an edit elsewhere can bring it back. If any of those can't be read, nothing is cleared.
+3. **A device that has been away** keeps its own copy of every file its records use, and sends again any that Drive no longer has.
+4. **Clearing out** isn't built, so nothing is cleared yet ([why](big-backups.md)). When it is: a device bins only files it sent, and only when no backup of its own and no device's sync file uses them. A record deleted in the last 30 days still counts, because an edit elsewhere can bring it back. If any of those can't be read, nothing is cleared.
 
 ## 9. Still to build
 
@@ -129,16 +173,25 @@ They are stored as in the design for big backups. A record holds only a checksum
 4. Restore in an app that syncs. It must sync first, and then count as new changes.
 5. Attached files, once big backups are in.
 6. Moving an app, and the gaps in section 6, before the app that needs them.
-7. A separate review before release, then real devices with made-up items.
+7. Turning syncing off, disconnecting, coming back and a different account (section 5), each with a test.
+8. A separate review before release, then real devices with made-up items.
 
 **Known limits**
 1. A web app on an iPhone or iPad can't sync while it is closed.
 2. A deleted record's contents stay in the file, so that an edit elsewhere can bring it back whole. They could be cleared once every device has seen the deletion.
 3. A device whose clock is far ahead wins every unseen clash on a `later` field. The note says what was replaced.
-4. While an update that turns a `later` list into an `each` list is going out, a name that two devices added can go if a third empties the list. Every device still ends the same.
+4. If a format step fails for a deleted item, only the deletion is kept. Should an edit elsewhere bring it back, an amount changed just before the deletion may not be asked about.
+5. When a device's data goes back in time, a change it hadn't sent when that copy was made, but sent later, counts twice. An item since deleted can come back, or a settled amount be asked again. Both are shown, and nothing is lost.
+6. A note from before a format change shows the value as it was then, such as dollars where the item now has cents.
+7. If a step makes one name of two, such as `Home` and `home`, and two devices each took out a different one, the name stays or goes depending on which came first, the update or the sync. Every device still ends the same.
+
+### If something ever replaces Drive
+
+The joining rules know nothing of Drive or files: they take in another device's copy, and lint stops them using anything else. So a cloud database could take Drive's place by replacing only the part that sends and fetches. Nothing is built for that now.
 
 ## 10. The tests
 
 1. `syncRandom.test.ts` makes random changes on three devices with wrong clocks, reading files late and out of order. A slow stand-in remembers every change, and exactly who had seen it. After every step, what each device shows, asks and notes must match it. The same changes must also end the same whether the devices change their data format before joining or after.
 2. `sync.test.ts` has each rule by itself: sets, lists, moving, format changes, stale answers, and a device whose data went back in time.
-3. A new kind of joining rule goes into both.
+3. `syncSteps.test.ts` has what a format step may and may not do.
+4. A new kind of joining rule goes into all three.
