@@ -92,7 +92,7 @@ export function PassphraseForm({ onDone }: { onDone(): void }) {
       <PassphraseField
         label={isTyping ? 'Type it again' : 'Now type or paste the four words here'} value={repeated}
         problem={repeated !== '' && !isRepeated && repeated.length >= chosen.length ? 'That doesn’t match. Check it against the words above.' : undefined}
-        hint={`Your device may then offer to save it as “${config.appName}”. Say yes, and Face ID can fill it in next time.`}
+        hint={`Your device may then offer to save it as “${config.appName}”. Say yes, and Face ID can fill it in next time. If it doesn’t offer, add it to your passwords yourself: website ${location.hostname}, user name ${config.appName}.`}
         onChange={(event) => setRepeated(event.target.value)}
       />
       <Message tone="warning"><strong>Nobody can recover it.</strong> Without it, your backups can’t be opened. Save it in a password manager, or write it down.</Message>
