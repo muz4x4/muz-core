@@ -16,7 +16,7 @@ jobs:
     # GitHub Pages is free only for a public repo, so there is nowhere to publish to before that.
     if: github.ref == 'refs/heads/main' && !github.event.repository.private
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     # One at a time, because each build carries on from what the last one published.
     concurrency:
       group: publish

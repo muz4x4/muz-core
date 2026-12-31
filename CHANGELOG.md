@@ -6,6 +6,7 @@ The number is the version of the app and of the core. An app takes a new core ve
 - **An update can no longer leave the app blank.** Just after a release, GitHub can hand out the page of the version before with the new files. The app stored both, and then opened blank from then on. It now refuses any file that isn't the new version's own, and tries again.
 - **A copy that is already blank is repaired** by the next version, which takes over by itself. Saved data stays.
 - If the app can't start for any other reason, it gets a fresh copy of itself, or says so and offers to open again.
+- Publishing now waits until every file of the new version is out, not only its number.
 - For apps: `public/start-help.js` is new, `index.html` loads it, and `vite.config.ts` adds the checksums.
 
 ## 0.3.5
