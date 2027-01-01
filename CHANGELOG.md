@@ -4,6 +4,7 @@ The number is the version of the app and of the core. An app takes a new core ve
 
 ## 0.6.2
 - **Updates look again sooner.** If there's no connection when the app looks for a new version, it tries again after 10 seconds, 1 minute and 5 minutes. Before, it waited half an hour, or until you came back to the app.
+- After a download that failed, it also keeps trying if the next try gets no answer.
 
 ## 0.6.1
 - **The Backup screen always shows this device's newest backup.** One that holds just what's here now was left out, so a backup seemed to be missing just after it was made. It now says "Same as this device now".
