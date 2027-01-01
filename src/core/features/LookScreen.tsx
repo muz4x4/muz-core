@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import type { Drive, DriveLooking } from '../services';
+import { Button, Card, Dialog, Field, formatMoment, Message, Note, Page, ScreenHeader } from '../ui';
+import { DriveProblem, DriveSignIn, useDrivePass } from './DrivePanel';
+import { useCore, useStore } from './hooks';
+import { go, goBack, goInstead, nameInstead, useRoute } from './router';
+
+export function LookScreen() {
+  return <><ScreenHeader title="Look at someone’s data" onBack={goBack} /><Page><LookSteps /></Page></>;
+}
+
+/** Paste the link, sign in, choose the file once, and look. What was pasted is in the address, so that Google sends the user back to it. */
+export function LookSteps() {
+  const { drive } = useCore();
+  return drive?.looking ? <Steps drive={drive} looking={drive.looking} /> : <Note>This app can’t show other people’s data.</Note>;
+}
+
+function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
+  const { enterLooking, config } = useCore();
+  const { id } = useRoute();
+  const shown = useStore(looking.state);
+  const [code, setCode] = useState(() => (id === null ? null : looking.codeIn(id)));
+  const [pasted, setPasted] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const open = useCallback(() => {
+    enterLooking();
+    goInstead('');
+  }, [enterLooking]);
+
+  function read(event: FormEvent): void {
+    event.preventDefault();
+    const found = looking.codeIn(pasted);
+    if (!found) return setProblem('There’s no link in that. Copy the whole message they sent you, then paste it here.');
+    setProblem(null);
+    setPasted('');
+    nameInstead('look', found);
+    setCode(found);
+  }
+  if (code && !(shown.id !== null && code.startsWith(`${shown.id}.`) && shown.data)) {
+    return <Open key={code} drive={drive} looking={looking} code={code} onOpen={open} onCancel={() => { nameInstead('look'); setCode(null); }} />;
+  }
+  if (shown.owner !== null) return <Looking looking={looking} onOpen={open} />;
+  return (
+    <form onSubmit={read} style={{ display: 'grid', gap: 14 }}>
+      <Note>Somebody who uses {config.appName} can let you see theirs. They send you a link. You can look, but not change anything.</Note>
+      <Field label="Paste their link or message" autoComplete="off" autoCapitalize="none" value={pasted} problem={problem ?? undefined} onChange={(event) => { setPasted(event.target.value); setProblem(null); }} />
+      <Button type="submit" disabled={pasted.trim() === ''}>Next</Button>
+    </form>
+  );
+}
+
+/** One thing at a time: sign in, then choose the file if Google asks for that. */
+function Open({ drive, looking, code, onOpen, onCancel }: { drive: Drive; looking: DriveLooking; code: string; onOpen(): void; onCancel(): void }) {
+  const { config, setup } = useCore();
+  const { isOn, email } = useStore(drive.state);
+  const onlyLooks = useStore(setup) === 'new';
+  const pass = useDrivePass(drive, true);
+  const isReady = isOn && pass === 'ready';
+  const [answer, setAnswer] = useState<'pick' | { problem: string } | null>(null);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const attempt = useCallback(() => looking.add(code).then((next) => {
+    if ('isDone' in next) onOpen();
+    else setAnswer('needs' in next ? 'pick' : next);
+  }), [looking, code, onOpen]);
+  useEffect(() => { if (isReady) void attempt(); }, [isReady, attempt]);
+
+  async function pick(isOtherWay: boolean): Promise<void> {
+    setIsLeaving(true);
+    const refusal = await looking.pick(code, isOtherWay);
+    if (refusal === null) return;
+    setIsLeaving(false);
+    setAnswer({ problem: refusal });
+  }
+  const cancel = <Button look="link" onClick={onCancel}>Use another link</Button>;
+  if (!isOn || pass === 'ask') {
+    return (
+      <>
+        <Card>
+          <h2 style={{ fontSize: 19 }}>Sign in to Google</h2>
+          <p style={{ marginTop: 8, color: 'var(--muted)' }}>Use the Google account that they let in. {config.appName} sees only the files that Muz’s apps made, and the one you choose.</p>
+        </Card>
+        <DriveSignIn look="primary" drive={drive} label="Sign in with Google" />
+        {cancel}
+      </>
+    );
+  }
+  if (pass !== 'ready') return <><Note>{pass === 'offline' ? 'There’s no connection to Google Drive. This tries again by itself.' : 'Reconnecting to Google Drive…'}</Note>{cancel}</>;
+  if (answer === null) return <Message tone="plain">Looking for it…</Message>;
+  const whose = (
+    <Note>
+      You’re signed in{email ? ` as ${email}` : ''}. {onlyLooks ? 'If that isn’t the account they let in, sign in with the other one.' : `If that isn’t the account they let in, ask them to let this one in. ${config.appName} uses one Google account here, also for your own backups.`}
+    </Note>
+  );
+  return (
+    <>
+      <DriveProblem drive={drive} />
+      {answer === 'pick' ? (
+        <>
+          <Card>
+            <h2 style={{ fontSize: 19 }}>Choose the file, once</h2>
+            <p style={{ marginTop: 8, color: 'var(--muted)' }}>Google asks you which file the app may open. Tap the one called “{config.appName} for others to look at”, then tap Select.</p>
+          </Card>
+          <Button disabled={isLeaving} onClick={() => void pick(false)}>{isLeaving ? 'Opening Google…' : 'Choose the file'}</Button>
+          <Button look="link" disabled={isLeaving} onClick={() => void pick(true)}>It’s not there, or that didn’t work</Button>
+        </>
+      ) : <><Message tone="problem">{answer.problem}</Message><Button onClick={() => { setAnswer(null); void attempt(); }}>Try again</Button></>}
+      {whose}
+      {onlyLooks && <Button look="raised" disabled={isLeaving} onClick={() => void drive.disconnect()}>Use another Google account</Button>}
+      {cancel}
+    </>
+  );
+}
+
+function Looking({ looking, onOpen }: { looking: DriveLooking; onOpen(): void }) {
+  const { leaveLooking } = useCore();
+  const { owner, data, problem, changedAt, checkedAt } = useStore(looking.state);
+  const [isAsking, setIsAsking] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  return (
+    <>
+      <Card>
+        <h2 style={{ fontSize: 19 }}>{owner} shows you theirs</h2>
+        <p style={{ marginTop: 8, color: 'var(--muted)' }}>{sayWhen(changedAt, checkedAt)}</p>
+      </Card>
+      {(problem ?? refusal) && <Message tone="problem">{problem ?? refusal}</Message>}
+      {data ? <Button onClick={onOpen}>Look at it</Button> : <Button onClick={() => void looking.check()}>Look again</Button>}
+      <Button look="link" onClick={() => setIsAsking(true)}>Stop looking</Button>
+      {isAsking && (
+        <Dialog label={`Stop looking at what ${owner} shows?`}>
+          <p>It goes from this device. To see it again, you need their link.</p>
+          <Button look="danger" onClick={() => void looking.end().then((said) => { setIsAsking(false); setRefusal(said); if (said === null) { leaveLooking(); go('look'); } })}>Stop looking</Button>
+          <Button look="link" onClick={() => setIsAsking(false)}>Cancel</Button>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/** Both, so that an owner who changes nothing doesn't look like a fault. */
+export const sayWhen = (changedAt: number | null, checkedAt: number | null): string =>
+  `${changedAt === null ? 'Nothing in it yet' : `Last changed ${formatMoment(changedAt)}`}. ${checkedAt === null ? '' : `Checked ${formatMoment(checkedAt)}.`}`.trim();

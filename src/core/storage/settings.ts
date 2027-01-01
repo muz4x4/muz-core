@@ -1,4 +1,4 @@
-import type { Timestamp } from '../domain';
+import type { SavedData, Timestamp } from '../domain';
 import { createSaveLimit, StuckSaveError } from './saveLimit';
 import type { Database } from './database';
 
@@ -97,6 +97,31 @@ export interface DriveRecord {
   isBehind?: boolean;
 }
 
+/** The copy in Drive that other people look at. */
+export interface ShownCopy {
+  id: string;
+  /** Opens that copy and nothing else. */
+  key: string;
+  /** The Google account whose Drive it is in. */
+  account: string;
+}
+/** Another person's data, to look at. It never mixes with the user's own, and is in no backup. */
+export interface LookedAt {
+  id: string;
+  key: string;
+  /** Who shows it, as Google names them. */
+  owner: string;
+  account: string;
+  /** What the file added up to when it was fetched. */
+  sum: string | null;
+  /** As it was sent, in the sender's formats. */
+  data: SavedData;
+  /** When its owner last changed something. */
+  changedAt: Timestamp | null;
+  /** When this device last made sure that it has the newest. */
+  checkedAt: Timestamp;
+}
+
 interface Settings {
   backupLock: BackupLock;
   unfinishedBackup: UnfinishedBackup;
@@ -107,6 +132,8 @@ interface Settings {
   draft: Draft;
   googleSession: GoogleSession;
   drive: DriveRecord;
+  shownCopy: ShownCopy;
+  lookedAt: LookedAt;
   /** How often to look for other devices' changes, in milliseconds. */
   syncEvery: number;
   /** When this device last had everything the others had sent, to the minute. */

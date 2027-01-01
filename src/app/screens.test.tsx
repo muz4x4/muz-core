@@ -23,7 +23,18 @@ beforeEach(() => {
   sessionStorage.clear();
   location.hash = '';
 });
-afterEach(cleanup);
+/** The app looks for work every second or so. Left running, that outlives the pretend page on a slow machine, and fails the run. */
+const clocks: ReturnType<typeof setInterval>[] = [];
+const setAnInterval = globalThis.setInterval;
+globalThis.setInterval = ((...given: Parameters<typeof setInterval>) => {
+  const clock = setAnInterval(...given);
+  clocks.push(clock);
+  return clock;
+}) as typeof setInterval;
+afterEach(() => {
+  cleanup();
+  for (const clock of clocks.splice(0)) clearInterval(clock);
+});
 
 const start = (kinds: RecordKinds = records, version = '1.0.0') => startCore({
   drivePlugin, config: { ...config, repoName }, kinds: Object.assign({}, kinds, ...extras.map((extra) => extra.kinds)), version, updates: createUpdates(repoName, version, () => false), demo, isUnsavedScreen: () => holdsWork(currentRoute().screen),

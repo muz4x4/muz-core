@@ -15,15 +15,15 @@ const open = (screen: string) => {
 /** On every screen, always in the same order. The gear is always far right. */
 export function TopBar({ about, settings }: { /** The names of the app's screens. */ about: string; settings: string }) {
   const { config, drive } = useCore();
-  const isDemo = useWorkspace().mode === 'demo';
+  const isReal = useWorkspace().mode === 'real';
   return (
     <div className={styles.bar}>
       <button type="button" className={styles.logo} aria-label={`About ${config.appName}, and Help`} onClick={() => open(about)}>
         <img src={`${import.meta.env.BASE_URL}${config.logo}`} alt="" /><span>{config.appName}</span>
       </button>
       <VersionButton />
-      {!isDemo && <BackupLight />}
-      {!isDemo && drive?.sync && <SyncSign drive={drive} />}
+      {isReal && <BackupLight />}
+      {isReal && drive?.sync && <SyncSign drive={drive} />}
       <span className={styles.gear}><IconButton icon="settings" label="Settings" onClick={() => open(settings)} /></span>
     </div>
   );
@@ -58,7 +58,7 @@ function VersionButton() {
   const isReady = useStore(updates.state).stage === 'ready';
   return (
     <>
-      <button type="button" className={styles.pill} data-ready={isReady} aria-label={`Version ${version}${isReady ? '. A new version is ready' : ''}`} onClick={() => setIsOpen(true)}>v{version}</button>
+      <button type="button" className={`${styles.pill} ${styles.version}`} data-ready={isReady} aria-label={`Version ${version}${isReady ? '. A new version is ready' : ''}`} onClick={() => setIsOpen(true)}>v{version}</button>
       {isOpen && <UpdateDialog onClose={() => setIsOpen(false)} />}
     </>
   );

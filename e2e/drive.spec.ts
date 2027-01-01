@@ -173,6 +173,12 @@ test('says what went wrong, and the screens fit at 320 points', async ({ page })
     await expect(page.getByRole('heading', { name: screen === 'backup' ? 'Backup' : 'Restore', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), screen).toBeLessThanOrEqual(0);
   }
+  // The bar is at its fullest here, and a test version has the longest number.
+  await page.getByRole('button', { name: /^Version / }).evaluate((version) => { version.textContent = 'v0.10.0-t12'; });
+  for (const width of [320, 360, 375, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `a test version at ${width}`).toBeLessThanOrEqual(0);
+  }
 });
 
 test('a backup locked with another passphrase asks for it where it can be seen, below a long list', async ({ page, browser }, { project }) => {

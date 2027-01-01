@@ -5,7 +5,9 @@ import { createClearing } from './clearing';
 import { createFileSender } from './fileSender';
 import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
 import { openGoogleSignIn, type Renewal, type SignInAnswer } from './googleSignIn';
+import { createLooking } from './looking';
 import { backupsToKeep } from './retention';
+import { createShowing } from './showing';
 import { createSyncing } from './syncing';
 import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
 
@@ -125,6 +127,38 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       await change((saved) => protect(saved, saved.newest, true));
     }),
   }) : null;
+  const account = () => (signIn.email() ?? '').toLowerCase();
+  let lastShown: Promise<unknown> = Promise.resolve();
+  /** What is shown to others, or by them, in a line of its own. It takes moments, and mustn't wait for attached files. */
+  function shownJob<T>(work: () => Promise<T>): Promise<T> {
+    const under = lastShown.then(async () => {
+      await signIn.reload();
+      if (!signIn.isOn()) throw new JobError('Google Drive isn’t connected on this device.');
+      await checkAccount();
+      const made = await work();
+      refresh();
+      return made;
+    }).catch(async (error: unknown) => {
+      if (error instanceof DriveError && error.reason === 'signed-out') await signIn.dropToken().catch(() => undefined);
+      refresh();
+      throw error instanceof DriveError ? new JobError(wordsFor(error), { cause: error }) : error instanceof Error && (error instanceof JobError || error.name.endsWith('DataError') || error.name === 'BackupError' || error instanceof StuckSaveError) ? error : new JobError(wordsFor(error));
+    });
+    lastShown = under.catch(() => undefined);
+    return under;
+  }
+  const shown = config.showing ? await createShowing({
+    google, real, backups, settings, version: parts.version, repoName: config.repoName, appName: config.appName, device, deviceId: () => record.deviceId, account,
+    folder: async () => google.folder(await google.list()),
+    syncing: () => (!isSyncOn() ? 'off' : syncStatus()?.stage === 'synced' ? 'synced' : 'waiting'),
+    mayShow: () => parts.mayBackUp() && !real.isViewOnly && canLock(),
+    run: shownJob, now,
+  }) : null;
+  const looked = config.showing ? await createLooking({
+    google, settings, kinds, repoName: config.repoName, account, run: shownJob, now,
+    pick: (code, fileId, isOtherWay) => pickFile(code, fileId, isOtherWay),
+  }) : null;
+  let isShowing = false;
+  let shownAfter = 0;
   let syncedAt: Timestamp | null = (await settings.get('syncedAt')) ?? null;
   let notedAt = syncedAt ?? 0;
   let lookedAt = 0;
@@ -895,8 +929,42 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   // For a device that was connected before the app kept this. It is kept now, because going to Google to sign in opens the app afresh, by then with newer changes.
   if (signIn.isOn() && record.newerSeen === undefined) void keep({ newerSeen: changedBefore }).catch(() => undefined);
 
+  /** Google's own list of files is the only way to another person's file. It runs a script of Google's, so it has a page of its own. */
+  async function pickFile(code: string, fileId: string, isOtherWay: boolean): Promise<string | null> {
+    const token = signIn.token();
+    const key = config.googlePickerKey;
+    if (key && token && !isOtherWay) {
+      sessionStorage.setItem(`${config.repoName}:pick`, JSON.stringify({ token, key, project: config.googleClientId?.split('-')[0], file: fileId, code }));
+      leaveFor('pick-file.html');
+      return null;
+    }
+    return (await signIn.beginPicking(fileId)) ? null : DRIVE_WORDS.unreachable;
+  }
+
+  /** Every second or so, but it asks Google only when something is due. */
+  async function lookShown(): Promise<void> {
+    if (isShowing || signIn.isLeaving() || document.hidden || !signIn.isOn() || now() < shownAfter) return;
+    const isLookingDue = looked?.isDue(every.get()) ?? false;
+    const isShowingDue = shown?.isDue() ?? false;
+    if (!isLookingDue && !(isShowingDue && signIn.token())) return;
+    isShowing = true;
+    try {
+      // Backups renew it too, but somebody who only looks has none.
+      if (!signIn.token()) {
+        if (['offline', 'failed'].includes(await renew(parts.mayLeave))) shownAfter = now() + RETRY_LONGEST;
+        return;
+      }
+      if (isLookingDue) await looked?.looking.check();
+      if (isShowingDue && shown) await shownJob(shown.look).catch(() => { shownAfter = now() + RETRY_LONGEST; });
+    } finally {
+      isShowing = false;
+    }
+  }
+
   const drive: Drive = {
     state,
+    showing: shown?.showing ?? null,
+    looking: looked?.looking ?? null,
     isBusy: () => (isBusy && !sending) || (isSyncing && (syncing?.isWaiting() ?? false)),
     sync: syncing && {
       every,
@@ -1029,7 +1097,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       refresh();
     },
     async look() {
-      await Promise.all([syncIfDue(), doWhatIsDue().catch((error: unknown) => { problem = wordsFor(error); })]);
+      await Promise.all([syncIfDue(), lookShown(), doWhatIsDue().catch((error: unknown) => { problem = wordsFor(error); })]);
       refresh();
     },
   };
@@ -1044,6 +1112,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     lookedAt = 0;
     askedAt = null;
     isLookWanted = true;
+    shownAfter = 0;
+    shown?.lookAgain();
+    looked?.lookAgain();
     void drive.look();
   };
   document.addEventListener('visibilitychange', cameBack);
@@ -1054,6 +1125,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   real.replacements.subscribe(() => void change((saved) => protect(protect(saved, saved.newest), saved.attempt?.role === 'backup' ? saved.attempt.id : null)).catch(() => undefined));
   setInterval(() => void drive.look(), LOOK_EVERY);
   if (syncing) setInterval(() => void syncIfDue(), 500);
+  if (shown) setInterval(() => void lookShown(), 1_000);
   return drive;
 }
 

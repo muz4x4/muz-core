@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { coreAnswers, coreTopics, type HelpFor } from './helpTopics';
 
-const FULL: HelpFor = { appName: 'Some App', encrypt: true, drive: true, files: 'locked', sync: true, isDriveOn: true, whyInstall: 'Because.' };
-const PLAIN: HelpFor = { ...FULL, encrypt: false, drive: false, files: undefined, sync: false, isDriveOn: false } as unknown as HelpFor;
+const FULL: HelpFor = { appName: 'Some App', encrypt: true, drive: true, files: 'locked', sync: true, showing: true, isDriveOn: true, whyInstall: 'Because.' };
+const PLAIN: HelpFor = { ...FULL, encrypt: false, drive: false, files: undefined, sync: false, showing: false, isDriveOn: false } as unknown as HelpFor;
 const simple = (about: HelpFor) => coreTopics(about).flatMap((topic) => topic.simple).join(' ');
 const all = (about: HelpFor) => JSON.stringify([coreTopics(about), coreAnswers(about)]);
 
@@ -15,8 +15,8 @@ it('keeps every warning about losing data in the simple part', () => {
 });
 
 it('says nothing about what an app hasn’t got', () => {
-  expect(all(PLAIN)).not.toMatch(/Google|passphrase|attached/i);
-  expect(all(FULL)).toMatch(/MUZ-APPS/);
+  expect(all(PLAIN)).not.toMatch(/Google|passphrase|attached|others look/i);
+  expect(all(FULL)).toMatch(/MUZ-APPS.*Letting others look/);
 });
 
 it('says that it backs up by itself only once Google Drive is connected', () => {

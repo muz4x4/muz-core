@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { AskToSave, AskWhich, AttachedFileBox, Button, capitalise, changedMeanwhile, Dialog, Field, formatDate, formatMoment, goBack, goInstead, localDate, Message, Note, Page, ScreenHeader, Switch, useData, useIsSyncOn, useStore, useWorkspace } from '../core';
+import { AskToSave, AskWhich, AttachedFileBox, Button, capitalise, changedMeanwhile, Dialog, Field, formatDate, formatMoment, goBack, goInstead, localDate, Message, Note, Page, Row, Rows, ScreenHeader, Switch, useData, useIsSyncOn, useMayEdit, useStore, useWorkspace } from '../core';
 import styles from './items.module.css';
 import { amountProblem, dateProblem, deleteItems, fileOf, formatAmount, formOf, itemsIn, readAmount, readForm, saveItem, titleOf, type Item, type ItemForm } from './items';
 
@@ -9,8 +9,28 @@ const NEW: Omit<ItemForm, 'date'> = { title: '', amount: formatAmount(0), isDone
 const sayBox = (field: string, form: ItemForm): string =>
   field === 'file' ? fileOf(form)?.name ?? '' : field === 'date' ? formatDate(form.date) : field === 'isDone' ? (form.isDone ? 'done' : 'not done') : String(form[field as keyof ItemForm]);
 
+/** One item that can only be looked at. */
+function ItemView({ item, isAlone }: { item: Item; isAlone: boolean }) {
+  const form = formOf(item);
+  return (
+    <>
+      <ScreenHeader title={titleOf(item)} onBack={isAlone ? goBack : undefined} />
+      <Page>
+        <Rows>{(['amount', 'date', 'isDone'] as const).map((field) => <Row key={field} title={field === 'isDone' ? 'Done' : capitalise(field)} end={<span>{field === 'isDone' ? (item.isDone ? 'Yes' : 'No') : sayBox(field, form)}</span>} />)}</Rows>
+        {item.file && <Note>It has an attached file, “{item.file.name}”, which isn’t shown to you.</Note>}
+      </Page>
+    </>
+  );
+}
+
+export function ItemEditor(props: { id: string; item: Item | null; isAlone: boolean }) {
+  const mayEdit = useMayEdit();
+  if (mayEdit) return <Editor {...props} />;
+  return props.item && <ItemView item={props.item} isAlone={props.isAlone} />;
+}
+
 /** What is typed is a draft until it is saved. `item` is null for a new one. `isAlone` is on a phone, where it covers the list. */
-export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | null; isAlone: boolean }) {
+function Editor({ id, item, isAlone }: { id: string; item: Item | null; isAlone: boolean }) {
   const { store } = useData();
   const { draft: drafts } = useWorkspace();
   const draft = useStore(drafts);

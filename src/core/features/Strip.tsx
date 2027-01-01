@@ -1,18 +1,24 @@
 import { useState, type ReactNode } from 'react';
-import type { Drive } from '../services';
+import type { Drive, DriveLooking } from '../services';
 import { Button, formatMoment } from '../ui';
 import styles from './bar.module.css';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { HeldUpdate, useReadyUpdate } from './HeldUpdate';
+import { DriveSignIn } from './DrivePanel';
+import { sayWhen } from './LookScreen';
 import { go, useRoute, whenFree } from './router';
 import { useSyncing } from './SyncParts';
 import { UpdateDialog } from './TopBar';
 
 /** Messages go in one place, under the bar. If there are several, the most serious shows. */
 export function Strip() {
+  const { mode } = useWorkspace();
+  const { drive } = useCore();
   return (
     <>
-      {useWorkspace().mode === 'demo' && <DemoBar />}
+      {mode === 'demo' && <DemoBar />}
+      {mode === 'looking' && drive?.looking && <LookingBar drive={drive} looking={drive.looking} />}
+      {mode !== 'looking' && drive?.looking && <NoLonger looking={drive.looking} />}
       <Messages />
       <HeldUpdate />
       <Reconnecting />
@@ -86,7 +92,7 @@ function Messages() {
 function DriveMessages({ drive }: { drive: Drive }) {
   const { wasInterrupted, needsUser, problem, isFull, isNearlyFull, step, newer } = useStore(drive.state);
   const { backup } = useStore(useCore().real);
-  const isDemo = useWorkspace().mode === 'demo';
+  const isReal = useWorkspace().mode === 'real';
   const { screen } = useRoute();
   const syncing = useSyncing(drive);
   // The Backup screen says so itself.
@@ -109,7 +115,7 @@ function DriveMessages({ drive }: { drive: Drive }) {
     if (questions.length > 0) return <Bar tone="warning" title="Two devices don’t agree" buttons={see}>{questions.length === 1 ? 'Something was changed on both. Choose which is right.' : `${questions.length} things were changed on both. Choose which is right.`}</Bar>;
   }
   if (wasInterrupted && !needsUser && !problem) return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
-  if (newer && !isDemo && !['restore', 'sync', 'setup', 'passphrase'].includes(screen)) {
+  if (newer && isReal && !['restore', 'sync', 'setup', 'passphrase'].includes(screen)) {
     const isChangedSince = (backup.lastChangeAt ?? 0) > newer.madeAt;
     const whose = newer.device ? `Your ${newer.device}` : 'Another device';
     return (
@@ -118,7 +124,7 @@ function DriveMessages({ drive }: { drive: Drive }) {
       </Bar>
     );
   }
-  if (!isDemo && syncing?.status.isOffered && !['sync', 'backup', 'setup', 'passphrase'].includes(screen)) {
+  if (isReal && syncing?.status.isOffered && !['sync', 'backup', 'setup', 'passphrase'].includes(screen)) {
     return (
       <Bar tone="plain" title="Syncing is off on this device" buttons={<><Button look="dark" onClick={() => go('sync')}>Turn on</Button><Button look="dark" onClick={() => void drive.hideSyncOffer()}>Not now</Button></>}>
         What you change here stays here. To share it with your other devices, turn syncing on here and on each of them.
@@ -126,6 +132,24 @@ function DriveMessages({ drive }: { drive: Drive }) {
     );
   }
   return null;
+}
+
+/** On every screen while the user looks at another person's data, so nobody takes it for their own. */
+function LookingBar({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
+  const { leaveLooking } = useCore();
+  const { needsUser } = useStore(drive.state);
+  const { owner, changedAt, checkedAt, isOffline, problem } = useStore(looking.state);
+  return (
+    <Bar tone="demo" title={`${owner}: view only`} buttons={<>{needsUser && <DriveSignIn drive={drive} label="Reconnect" look="dark" saysWhy={false} />}<Button look="dark" onClick={() => whenFree(() => { leaveLooking(); go(''); })}>Your own</Button></>}>
+      {problem ?? `${isOffline || needsUser ? 'Not connected. ' : ''}${sayWhen(changedAt, checkedAt)}`}
+    </Bar>
+  );
+}
+
+/** Why what the user was looking at has gone. Also on the app's first screen, for somebody with nothing of their own. */
+export function NoLonger({ looking }: { looking: DriveLooking }) {
+  const { owner, problem } = useStore(looking.state);
+  return owner === null && problem !== null && <Bar tone="plain" title="You can’t look any more" buttons={<Button look="dark" onClick={() => void looking.end()}>OK</Button>}>{problem}</Bar>;
 }
 
 function DemoBar() {

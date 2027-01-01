@@ -35,6 +35,13 @@ describe('findPersonalData', () => {
     expect(kinds(`ghp${'_'}${'Ab1'.repeat(12)}`)).toEqual(['1 possible key']);
   });
 
+  it('allows the public key for Google’s file list, and only in its own line', () => {
+    const key = `AIza${'Ab1_-'.repeat(7)}`;
+    expect(kinds(`  googlePickerKey: '${key}',`)).toEqual([]);
+    expect(kinds(`  otherKey: '${key}',`)).toEqual(['1 possible key']);
+    expect(kinds(`  googlePickerKey: '', // ${key}`)).toEqual(['1 possible key']);
+  });
+
   it('finds private words in any case, but only as whole words', () => {
     expect(kinds('Owned by the EXAMPLE FAMILY fund', ['example family'])).toEqual(['1 private word']);
     expect(kinds('A henhouse', ['hen'])).toEqual([]);

@@ -18,12 +18,12 @@ export interface HelpAnswer {
 }
 
 /** What this app has, and whether the user has connected Google Drive. */
-export type HelpFor = Pick<CoreConfig, 'appName' | 'encrypt' | 'drive' | 'files' | 'sync'> & { isDriveOn: boolean; /** Why the app wants an icon of its own. */ whyInstall: string };
+export type HelpFor = Pick<CoreConfig, 'appName' | 'encrypt' | 'drive' | 'files' | 'sync' | 'showing'> & { isDriveOn: boolean; /** Why the app wants an icon of its own. */ whyInstall: string };
 
 const some = (...points: (string | false | undefined)[]): string[] => points.filter((point): point is string => Boolean(point));
 
 /** The words every app shares. Say only what the core really does. */
-export function coreTopics({ encrypt, drive, files, sync, isDriveOn, whyInstall }: HelpFor): HelpTopic[] {
+export function coreTopics({ encrypt, drive, files, sync, showing, isDriveOn, whyInstall }: HelpFor): HelpTopic[] {
   return [
     {
       title: 'Backups',
@@ -47,6 +47,7 @@ export function coreTopics({ encrypt, drive, files, sync, isDriveOn, whyInstall 
       ],
     },
     ...(drive && sync ? [syncHelp(encrypt, files)] : []),
+    ...(drive && showing ? [showingHelp(files)] : []),
     {
       title: 'Updates',
       simple: [
@@ -87,6 +88,29 @@ const driveHelp = (files: CoreConfig['files'], isLocked: boolean, isSynced: bool
     isSynced ? 'Backups and syncing are separate. Syncing keeps your devices the same, mistakes too. Only a backup lets you go back.' : 'This is backup, not syncing. Each device still has its own data.',
   ) },
 ];
+
+const showingHelp = (files: CoreConfig['files']): HelpTopic => ({
+  title: 'Letting others look',
+  simple: [
+    'You can let other people see everything you have here. They can’t change any of it.',
+    'Open Settings, then People who can look. Type the email of their Google account, then send them the link.',
+    'They open this app, tap Look at someone’s data, and paste the link.',
+  ],
+  more: [
+    { title: 'If you show yours', points: some(
+      'You can let in as many people as you like, up to Google’s limit of 600 email addresses. They all see the same.',
+      'Your changes go a few seconds after you make them, while the app is open and online.',
+      'It’s locked with a key of its own, which is in the link. Your passphrase stays yours. Google lets in only the accounts you chose, so the link alone opens nothing.',
+      'If you remove someone, the app takes your data off their device when it’s next online. It can’t undo what they’ve already seen or saved.',
+      files && 'They see the names of attached files, but can’t open them.',
+    ) },
+    { title: 'If you look at someone else’s', points: [
+      'The first time, Google asks you to choose the file, so that the app may open it.',
+      'The app checks for changes every 30 seconds while it’s open, and downloads only when something has changed. Offline, you see the last copy.',
+      'The bar at the top says whose it is, when it last changed and when it was last checked. Your own data stays apart: tap Your own to go to it.',
+    ] },
+  ],
+});
 
 const syncHelp = (isLocked: boolean, files: CoreConfig['files']): HelpTopic => ({
   title: 'Syncing',

@@ -22,6 +22,9 @@ export function useData(): DataState & { store: DataStore } {
   return { ...useStore(data), store: data };
 }
 
+/** False while an app shows what can only be looked at. Its screens then leave out every way to change something. */
+export const useMayEdit = (): boolean => !useWorkspace().data.isViewOnly;
+
 /** The time now, updated every `gap` milliseconds. */
 export function useNow(gap: number): number {
   const subscribe = useCallback((listener: () => void) => {

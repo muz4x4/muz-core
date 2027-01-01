@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { countsIn, sayCounts } from '../domain';
 import type { Drive, DriveSync, StartAnswer, StartAnswers } from '../services';
 import { Button, Card, Dialog, formatMoment, Icon, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
-import { InDemo } from './BackupScreen';
+import { NotYours } from './BackupScreen';
 import { DriveConnect, DrivePassNeeded, useDrivePass } from './DrivePanel';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { PassphraseField } from './PassphraseField';
@@ -13,12 +13,12 @@ import { UpdateDialog } from './TopBar';
 /** Keeps this device the same as the user's others. Nothing is sent until they turn it on here. */
 export function SyncScreen() {
   const { drive, failure } = useCore();
-  const isDemo = useWorkspace().mode === 'demo';
+  const isReal = useWorkspace().mode === 'real';
   return (
     <>
       <ScreenHeader title="Syncing" onBack={goBack} />
       <Page>
-        {isDemo ? <InDemo what="Syncing" />
+        {!isReal ? <NotYours what="Syncing" />
           : failure ? <Note>Syncing waits until a fixed version arrives.</Note>
             : drive?.sync ? <WithDrive drive={drive} /> : <Note>This app doesn’t sync.</Note>}
       </Page>

@@ -6,6 +6,8 @@ export * from './Frame';
 export * from './Help';
 export type { HelpTopic } from './helpTopics';
 export * from './hooks';
+export { LookSteps } from './LookScreen';
+export { NoLonger } from './Strip';
 export * from './OwnRiskLine';
 export * from './Problems';
 export * from './RestoreScreen';

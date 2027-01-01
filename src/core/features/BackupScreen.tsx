@@ -16,26 +16,34 @@ import { useFileBackup } from './useFileBackup';
  */
 export function BackupScreen() {
   const { drive } = useCore();
-  const isDemo = useWorkspace().mode === 'demo';
+  const isReal = useWorkspace().mode === 'real';
   return (
     <>
       <ScreenHeader title="Backup" onBack={goBack} />
       <Page>
-        {isDemo ? <InDemo what="Backup" />
+        {!isReal ? <NotYours what="Backup" />
           : drive ? <WithOrWithoutDrive drive={drive} /> : <ToFiles drive={null} />}
       </Page>
     </>
   );
 }
 
-/** In place of Backup and Restore in the demo. The screen then shows the user's own. */
-export function InDemo({ what }: { what: 'Backup' | 'Restore' | 'Syncing' }) {
-  const { drive, leaveDemo } = useCore();
+/** In place of whatever works only with the user's own data, in the demo and while they look at another person's. */
+export function NotYours({ what }: { what: 'Backup' | 'Restore' | 'Syncing' | 'Showing it to others' }) {
+  const { drive, leaveDemo, leaveLooking } = useCore();
   const isOn = drive?.state.get().isOn;
+  if (useWorkspace().mode === 'looking') {
+    return (
+      <>
+        <Message tone="plain"><strong>You’re looking at someone else’s data.</strong> {what} works only with your own.</Message>
+        <Button onClick={() => whenFree(leaveLooking)}>Go to your own</Button>
+      </>
+    );
+  }
   return (
     <>
       <Message tone="plain">
-        <strong>You’re in the demo.</strong> {what} works only with your own data, so {what === 'Syncing' ? 'nothing here goes to your other devices' : 'your backups don’t show here'}.{isOn && ' Your own data still backs up to Google Drive by itself.'}
+        <strong>You’re in the demo.</strong> {what} works only with your own data, so {what === 'Syncing' ? 'nothing here goes to your other devices' : what === 'Showing it to others' ? 'nobody sees what is here' : 'your backups don’t show here'}.{isOn && ' Your own data still backs up to Google Drive by itself.'}
       </Message>
       <Button onClick={() => whenFree(leaveDemo)}>Leave the demo</Button>
     </>

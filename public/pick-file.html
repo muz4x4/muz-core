@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Google's list of files is the only script from another site. It runs on this page alone, never in the app's own. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.google.com https://*.gstatic.com; style-src 'unsafe-inline' https://*.google.com https://*.gstatic.com https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://*.google.com https://*.gstatic.com https://*.googleusercontent.com; frame-src https://*.google.com; connect-src https://*.google.com https://*.googleapis.com; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#15161c" />
+    <!-- Google checks that its key is used from this site. Only the site's name is told. -->
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="robots" content="noindex" />
+    <title>Choose the file</title>
+    <style>
+      body { margin: 0; background: #15161c; color: #fff; font: 400 17px/1.45 system-ui, sans-serif; }
+      main { max-width: 480px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 20px 24px; }
+      h1 { font-size: 24px; margin: 0 0 12px; }
+      button { width: 100%; min-height: 52px; margin-top: 18px; border: 0; border-radius: 26px; background: #2a3ce8; color: #fff; font: 700 17px system-ui, sans-serif; }
+    </style>
+    <script src="pick-file.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Choose the file</h1>
+      <p id="says" role="status">Opening Google’s list…</p>
+      <button type="button" id="back">Back to the app</button>
+    </main>
+  </body>
+</html>

@@ -1,10 +1,13 @@
-import { BareScreen, DriveProblem, go, goBack, goInstead, nameInstead, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore, useRoute } from '../core';
+import { BareScreen, DriveProblem, go, goBack, goInstead, LookSteps, nameInstead, NoLonger, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, useCore, useRoute } from '../core';
 
 /** The first thing anyone sees. The line about risk shows only here and in Help. */
 export function Welcome() {
   const { config, drive, enterDemo, setSetup } = useCore();
   // In the address, so that Google sends the user back to it after signing in.
   const { screen, id } = useRoute();
+  if (screen === 'look') {
+    return <BareScreen><ScreenHeader title="Look at someone’s data" onBack={goBack} /><Page><LookSteps /></Page></BareScreen>;
+  }
   if (screen === 'restore') {
     return (
       <BareScreen>
@@ -24,9 +27,11 @@ export function Welcome() {
           <p style={{ color: 'var(--muted)', fontSize: 16, lineHeight: 1.45 }}>A simple list that stays on your device, works offline and backs up when you say so.</p>
           <TestNotice />
           {drive && <DriveProblem drive={drive} />}
+          {drive?.looking && <NoLonger looking={drive.looking} />}
           <Rows><Row title="Try the demo" detail="Look around with made-up data" onClick={enterDemo} end={<span />} /></Rows>
           <div style={{ borderRadius: 20, overflow: 'hidden', background: 'var(--brand)' }}><Row title="Set up" detail={<span style={{ color: '#dfe3ff' }}>Start your own list</span>} onClick={() => { setSetup('started'); go('setup'); }} end={<span />} /></div>
           <Rows><Row title="Restore" detail={drive ? 'From Google Drive or a file' : 'From a backup'} onClick={() => go('restore')} end={<span />} /></Rows>
+          {drive?.looking && <Rows><Row title="Look at someone’s data" detail="With the link they sent you" onClick={() => go('look')} end={<span />} /></Rows>}
           <p style={{ color: 'var(--muted)', fontSize: 14 }}><OwnRiskLine /></p>
         </Page>
       </div>

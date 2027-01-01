@@ -3,7 +3,7 @@ import { appFormat, countRecords, describeCounts, differencesIn, filesIn, totalS
 import { AttachError, bringFiles, makeRoom, splitBackup, type Drive, type DriveCopy, type OpenedBackup } from '../services';
 import type { RollbackCopy } from '../storage';
 import { Button, Card, capitalise, formatMoment, formatSize, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
-import { InDemo } from './BackupScreen';
+import { NotYours } from './BackupScreen';
 import { DriveProgress, DriveSignIn } from './DrivePanel';
 import { DriveCopies, sayHowLong, saySize, sayWhatIsIn } from './DriveCopies';
 import { useCore, useRollbackCopy, useStore, useWorkspace } from './hooks';
@@ -13,7 +13,7 @@ import { useIsSyncOn } from './SyncParts';
 
 export function RestoreScreen() {
   const { failure } = useCore();
-  const isDemo = useWorkspace().mode === 'demo';
+  const isReal = useWorkspace().mode === 'real';
   const { id } = useRoute();
   // Kept, because the address changes to the backup that is tapped.
   const [part] = useState<Part>(() => (id !== null && Object.hasOwn(PARTS, id) ? id as Part : 'everything'));
@@ -22,7 +22,7 @@ export function RestoreScreen() {
     <>
       <ScreenHeader title={PARTS[part]} onBack={goBack} />
       <Page>
-        {isDemo ? <InDemo what="Restore" />
+        {!isReal ? <NotYours what="Restore" />
           : failure ? <Note>Your data can’t be replaced until a fixed version arrives.</Note>
             : <RestoreSteps part={part} wanted={id === base ? null : id} onTapped={(next) => nameInstead('restore', next ?? base)} onRestored={() => goInstead('')} />}
       </Page>

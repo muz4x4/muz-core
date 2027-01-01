@@ -1,4 +1,4 @@
-import type { CoreConfig, FileRef, RecordKinds, Timestamp } from '../domain';
+import type { CoreConfig, FileRef, RecordKinds, SavedData, Timestamp } from '../domain';
 import type { FileStore, RollbackCopy, SettingsStore } from '../storage';
 import type { Backups, KeptFiles } from './backups';
 import type { DataStore } from './dataStore';
@@ -95,6 +95,55 @@ export interface DriveSync {
   setEvery(every: number): Promise<string | null>;
 }
 
+/** Somebody who may look at this user's data. */
+export interface Viewer {
+  id: string;
+  email: string;
+}
+export interface ShownTo {
+  viewers: Viewer[];
+  /** What a viewer needs besides their Google account. Null while nobody may look. */
+  link: string | null;
+  /** False if another device keeps the copy up to date, and this one's changes don't reach it. */
+  isFromHere: boolean;
+}
+/** Lets other people look at this user's data. Each job throws an error with words for the user. */
+export interface DriveShowing {
+  shownTo(): Promise<ShownTo>;
+  invite(email: string): Promise<ShownTo>;
+  /** With the last one, the copy goes to the Drive bin. */
+  remove(viewer: Viewer): Promise<ShownTo>;
+}
+
+export interface LookingState {
+  /** Null while this device looks at nobody's. */
+  owner: string | null;
+  id: string | null;
+  /** In this app's own formats. Null if it can't be shown, and then `problem` says why. */
+  data: SavedData | null;
+  changedAt: Timestamp | null;
+  checkedAt: Timestamp | null;
+  /** The last check didn't get through. */
+  isOffline: boolean;
+  problem: string | null;
+}
+/** `pick`: Google has to be told by the user that this app may open the file. */
+export type LookAnswer = { isDone: true } | { needs: 'pick' } | { problem: string };
+/** Looks at what another person shows. */
+export interface DriveLooking {
+  state: Store<LookingState>;
+  /** Takes the code out of what was pasted. Null if there is none. */
+  codeIn(text: string): string | null;
+  add(code: string): Promise<LookAnswer>;
+  /** Leaves for Google's list of files, and comes back to the screen that is open now. `isOtherWay`: on Google's sign-in pages. */
+  pick(code: string, isOtherWay?: boolean): Promise<string | null>;
+  check(): Promise<string | null>;
+  /** Checks run only while it is open in front of the user. */
+  setOpen(isOpen: boolean): void;
+  /** Takes it off this device. */
+  end(): Promise<string | null>;
+}
+
 export interface DriveSpace {
   /** What this app's files take up, from every device. */
   own: number;
@@ -135,6 +184,9 @@ export interface Drive {
   state: Store<DriveState>;
   /** Null in an app that doesn't sync. */
   sync: DriveSync | null;
+  /** Both null in an app with `showing` off. */
+  showing: DriveShowing | null;
+  looking: DriveLooking | null;
   /** Whether something is under way that closing the app would spoil. Sending attached files only goes on later. */
   isBusy(): boolean;
   /** Leaves for Google's page, and comes back to the screen that is open now. */
