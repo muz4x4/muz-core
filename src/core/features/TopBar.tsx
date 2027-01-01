@@ -84,6 +84,8 @@ export function UpdateDialog({ isStarted = false, onClose }: { isStarted?: boole
   }
 
   const isReady = update.stage === 'ready';
+  /** The app is about to reopen, so until then nothing new can be begun. */
+  const isBusy = step === 'switching' && !isStuck;
   return (
     <Dialog label={isReady ? `Version ${update.version ?? ''} is ready`.replace('  ', ' ') : `Version ${version}`} mayClose>
       {isReady && status !== 'backed-up' && <p>Some changes aren’t backed up. Updating keeps your data, but a backup first is safer.</p>}
@@ -91,11 +93,11 @@ export function UpdateDialog({ isStarted = false, onClose }: { isStarted?: boole
       {isStuck && <p role="status">This is taking too long. Close the app fully, by swiping it away in the app switcher, then open it again. Your data stays.</p>}
       {update.stage === 'downloading' && <p role="status">Getting the new version…{update.isSlow && ' It’s taking a while. If it doesn’t arrive, close the app fully, by swiping it away in the app switcher, then open it again. Your data stays.'}</p>}
       {update.stage === 'current' && <p role="status">{{ asking: 'New versions arrive by themselves.', checking: 'Checking…', newest: 'This is the newest version.', failed: 'The app couldn’t check. Try again when you’re online.', switching: 'Updating…' }[step]}</p>}
-      {isReady && status !== 'backed-up' && <Button onClick={backUp}>{backups.unfinished.get() ? 'Finish the backup' : 'Back up first'}</Button>}
+      {isReady && status !== 'backed-up' && !isBusy && <Button onClick={backUp}>{backups.unfinished.get() ? 'Finish the backup' : 'Back up first'}</Button>}
       {isReady && <Button look={status === 'backed-up' ? 'primary' : 'raised'} disabled={step === 'switching'} onClick={() => { setStep('switching'); updates.switchNow(); }}>{step === 'switching' ? 'Updating…' : 'Update now'}</Button>}
       {update.stage === 'current' && <Button disabled={step === 'checking'} onClick={() => void check()}>{step === 'checking' ? 'Checking…' : 'Check for a new version'}</Button>}
       {update.stage === 'downloading' && update.isSlow && <Button onClick={updates.reopen}>Try again now</Button>}
-      <Button look="link" onClick={onClose}>Close</Button>
+      {!isBusy && <Button look="link" onClick={onClose}>Close</Button>}
     </Dialog>
   );
 }
