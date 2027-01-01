@@ -23,10 +23,14 @@ const openHat = async (page: Page) => {
   await page.evaluate(() => { location.hash = '#/'; });
   await page.getByRole('button', { name: /^Hat/ }).first().click();
 };
+/** The app goes back by itself, a moment after the item has closed. Whatever a test opened before that would close again. */
+const hasLeftItem = (page: Page) => expect.poll(() => page.evaluate(() => location.hash)).not.toContain('item');
 const save = async (page: Page) => {
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   // Beside the list the item stays open, and leaving it before it has saved brings up a question.
   await expect(page.getByText('Not saved yet.')).toHaveCount(0);
+  const isBeside = await page.evaluate(() => matchMedia('(min-width: 744px) and (min-height: 500px)').matches);
+  if (!isBeside) await hasLeftItem(page);
 };
 
 /** Two that sync, of which the second looks every 3 seconds. */
@@ -169,6 +173,7 @@ test('loses nothing typed while another device changes or deletes the same item'
   await expect(page.getByRole('alertdialog')).toContainText('from all your devices');
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByLabel('Amount')).toHaveCount(0);
+  await hasLeftItem(page);
   await syncNow(page);
   await expect(other.getByText('This item was deleted on another device.')).toBeVisible({ timeout: 15_000 });
   await expect(other.getByLabel('Amount')).toHaveValue('25.00');
