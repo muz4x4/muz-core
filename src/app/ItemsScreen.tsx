@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
-import { Button, currentRoute, Dialog, formatDate, go, goInstead, Icon, IconButton, Note, Page, plural, Rows, ScreenHeader, useCore, useData, useIsSyncOn, useMediaQuery, useStore, useWorkspace, whenFree, type DataStore } from '../core';
+import { Button, currentRoute, Dialog, formatDate, go, goInstead, Icon, IconButton, Note, Page, plural, Rows, ScreenHeader, useCore, useData, useIsSyncOn, useMayEdit, useMediaQuery, useStore, useWorkspace, whenFree, type DataStore } from '../core';
 import { deleteItems, formatAmount, inOrder, itemsIn, saveItem, titleOf, type Item } from './items';
 import styles from './items.module.css';
 import { ItemEditor } from './ItemEditor';
@@ -14,6 +14,7 @@ export function ItemsScreen({ openId, isAdding }: { openId: string | null; isAdd
   const [isAsking, setIsAsking] = useState(false);
   const { draft } = useWorkspace();
   const isSynced = useIsSyncOn();
+  const mayEdit = useMayEdit();
   // Only which item it is for, so typing never draws the whole list again.
   const draftId = useSyncExternalStore(draft.subscribe, () => draft.get()?.id ?? null);
   const items = inOrder(itemsIn(data.records));
@@ -46,23 +47,23 @@ export function ItemsScreen({ openId, isAdding }: { openId: string | null; isAdd
       <section className={styles.list} aria-label="Items">
         {selected
           ? <ScreenHeader title={`${chosen.length} selected`}><button type="button" className={styles.cancel} onClick={() => setSelected(null)}>Cancel</button></ScreenHeader>
-          : <ScreenHeader title="Items"><UndoButtons store={store} /><button type="button" className={styles.select} onClick={() => whenFree(() => setSelected(new Set()))}>Select</button></ScreenHeader>}
+          : !mayEdit ? <ScreenHeader title="Items" /> : <ScreenHeader title="Items"><UndoButtons store={store} /><button type="button" className={styles.select} onClick={() => whenFree(() => setSelected(new Set()))}>Select</button></ScreenHeader>}
         <div className={styles.scroll}>
           <Rows>
             {items.map(([id, item]) => (
               <ItemRow
-                key={id} item={item} isOpen={!selected && isWide && id === open?.[0]} isSelected={selected ? selected.has(id) : null}
+                key={id} item={item} isOpen={!selected && isWide && id === open?.[0]} isSelected={selected ? selected.has(id) : null} mayEdit={mayEdit}
                 onTick={() => (selected ? toggle(id) : void store.edit((records) => saveItem(records, id, { isDone: !item.isDone }, Date.now())))}
                 onOpen={() => (selected ? toggle(id) : show('item', id))}
               />
             ))}
           </Rows>
         </div>
-        <div className={styles.action}>
+        {mayEdit && <div className={styles.action}>
           {selected
             ? <Button look="danger" disabled={chosen.length === 0} onClick={() => (isWide ? void remove() : setIsAsking(true))}>Delete {plural(chosen.length, 'item')}</Button>
             : <><FinishSetup /><Button icon="add" onClick={add}>Add item</Button></>}
-        </div>
+        </div>}
       </section>
       {isWide && (
         <section className={styles.detail} aria-label={selected ? 'What will be deleted' : 'The chosen item'}>
@@ -100,20 +101,21 @@ function UndoButtons({ store }: { store: DataStore }) {
 /** Stays until setup is done. The demo has nothing to set up. */
 function FinishSetup() {
   const isSetUp = useStore(useCore().setup) === 'done';
-  if (useWorkspace().mode === 'demo' || isSetUp) return null;
+  if (useWorkspace().mode !== 'real' || isSetUp) return null;
   return <Button look="raised" onClick={() => go('setup')}>Finish setup</Button>;
 }
 
 function Empty({ onAdd }: { onAdd(): void }) {
   const { store } = useData();
   const { past, undone } = useStore(store.steps);
+  const mayEdit = useMayEdit();
   return (
     <div className={styles.list}>
       <ScreenHeader title="Items">{past.length + undone.length > 0 && <UndoButtons store={store} />}</ScreenHeader>
       <div className={styles.empty}>
         <h2>Nothing here yet</h2>
-        <p style={{ color: 'var(--muted)' }}>Add your first item.</p>
-        <div><Button icon="add" onClick={onAdd}>Add item</Button><FinishSetup /></div>
+        {mayEdit && <p style={{ color: 'var(--muted)' }}>Add your first item.</p>}
+        {mayEdit && <div><Button icon="add" onClick={onAdd}>Add item</Button><FinishSetup /></div>}
       </div>
     </div>
   );
@@ -124,16 +126,17 @@ interface RowProps {
   isOpen: boolean;
   /** Null unless items are being selected. */
   isSelected: boolean | null;
+  mayEdit: boolean;
   onTick(): void;
   onOpen(): void;
 }
 
-function ItemRow({ item, isOpen, isSelected, onTick, onOpen }: RowProps) {
+function ItemRow({ item, isOpen, isSelected, mayEdit, onTick, onOpen }: RowProps) {
   const title = titleOf(item);
   const isTicked = isSelected ?? item.isDone;
   return (
     <div className={styles.item} data-open={isOpen} data-done={item.isDone}>
-      <button type="button" role="checkbox" aria-checked={isTicked} aria-label={isSelected === null ? `${title} is done` : `Select ${title}`} className={styles.tick} data-square={isSelected !== null} onClick={onTick}>
+      <button type="button" role="checkbox" aria-checked={isTicked} aria-label={isSelected === null ? `${title} is done` : `Select ${title}`} className={styles.tick} disabled={!mayEdit} data-square={isSelected !== null} onClick={onTick}>
         <span>{isTicked && <Icon name="tick" size={16} weight={3.5} />}</span>
       </button>
       <button type="button" className={styles.text} onClick={onOpen}>

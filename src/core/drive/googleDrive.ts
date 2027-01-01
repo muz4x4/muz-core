@@ -1,4 +1,5 @@
 import { addGently, createChecksum, type Timestamp } from '../domain';
+import type { Viewer } from '../services';
 import { PIECE, type Bytes } from '../storage';
 
 const FILES = 'https://www.googleapis.com/drive/v3/files';
@@ -23,8 +24,8 @@ const GOES_ON = 308;
 /** The one folder that all of Muz's apps share. Each has its own folder inside. */
 export const SHARED_FOLDER = 'MUZ-APPS';
 
-/** `files` is a folder with one device's attached files, and `file` is one of them. `sync` is what a device tells the others. */
-export type DriveRole = 'folder' | 'backup' | 'rollback' | 'files' | 'file' | 'sync';
+/** `files` is a folder with one device's attached files, and `file` is one of them. `sync` is what a device tells the others, and `view` the copy that other people look at. */
+export type DriveRole = 'folder' | 'backup' | 'rollback' | 'files' | 'file' | 'sync' | 'view';
 export interface DriveFile {
   id: string;
   name: string;
@@ -50,6 +51,8 @@ export interface DriveFile {
   was: string | null;
   /** For a `sync` file, which of a device's two it is, and the name of the whole copy it goes with. */
   part: SyncPart | null;
+  /** For a `view` file: whether it was last sent by a device that syncs. */
+  isSynced: boolean;
   goesWith: string | null;
   /** Goes up with every change to the file. Only for `sync` files, and null if Google doesn't say. */
   version: string | null;
@@ -68,7 +71,7 @@ export interface NewFile {
   /** From `newId`. Known before it is sent, so a file whose answer was lost can be found again. */
   id: string;
   name: string;
-  role: 'backup' | 'rollback' | 'file' | 'sync';
+  role: 'backup' | 'rollback' | 'file' | 'sync' | 'view';
   deviceId: string;
   device: string;
   /** Such as `application/pdf`, so that Google Drive can show it. Left out for what only the app can open. */
@@ -81,6 +84,7 @@ export interface NewFile {
   was?: string;
   part?: SyncPart;
   goesWith?: string;
+  isSynced?: boolean;
 }
 /** How far a file sent in parts has got: all there, how much of it is, or no longer known to Google. */
 export type Upload = 'done' | 'over' | { at: number };
@@ -120,6 +124,16 @@ export interface GoogleDrive {
   bin(fileId: string): Promise<void>;
   /** Out of the bin again, if it is an attached file. Gives back the file, or null if it is gone. */
   unbin(fileId: string): Promise<DriveFile | null>;
+  /** The copies that other people look at. There should be one at most. */
+  listViews(): Promise<DriveFile[]>;
+  /** Who may look at it, without the owner. */
+  viewers(fileId: string): Promise<Viewer[]>;
+  /** Only ever to look. Google then refuses them any change. */
+  addViewer(fileId: string, email: string): Promise<void>;
+  removeViewer(fileId: string, viewerId: string): Promise<void>;
+  /** A file that another person shows, which is never changed from here. Null if Google doesn't let this user see it. */
+  lookAtOther(fileId: string): Promise<{ sum: string | null; isMine: boolean; owner: string } | null>;
+  readOther(fileId: string): Promise<string>;
   email(): Promise<string>;
   /** For the whole Google account, in bytes. `limit` is null when there is none. */
   space(): Promise<{ limit: number | null; left: number | null }>;
@@ -241,6 +255,13 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     return sum.end();
   }
 
+  /** So that nothing but the copy made for it can ever be shown to anyone. */
+  async function checkView(fileId: string): Promise<void> {
+    const file = await lookUp(fileId);
+    if (!file) throw new DriveError('gone');
+    if (file.role !== 'view') throw new DriveError('not-ours');
+  }
+
   async function bin(fileId: string): Promise<void> {
     const file = await lookUp(fileId);
     if (!file) return;
@@ -258,12 +279,12 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
 
   const makeFolder = async (name: string, owner: string, parent?: string, more: Record<string, string> = {}) =>
     toFile(await ask(`${FILES}?fields=${FIELDS}`, sendJson('POST', { name, mimeType: FOLDER_TYPE, ...(parent ? { parents: [parent] } : {}), appProperties: { app: owner, role: 'folder', ...more } })));
-  const describe = ({ id, name, role, deviceId, device, type, note, same, uses, waiting, usesSize, was, part, goesWith }: NewFile, folderId: string | null) => ({
+  const describe = ({ id, name, role, deviceId, device, type, note, same, uses, waiting, usesSize, was, part, goesWith, isSynced }: NewFile, folderId: string | null) => ({
     // Neither can be changed later.
     ...(folderId === null ? {} : { id, parents: [folderId] }), name, mimeType: type ?? 'application/octet-stream',
     appProperties: {
       app, role, device: deviceId, kind: device, ...(note && `note${note}`.length <= LONGEST_PROPERTY ? { note } : {}), ...(same ? { same } : {}),
-      ...(uses ? { uses: String(uses) } : {}), ...(usesSize ? { usesSize: String(usesSize) } : {}), ...(waiting ? { waiting: String(waiting) } : {}), ...(was ? { was } : {}), ...(part ? { part } : {}), ...(goesWith ? { goesWith } : {}),
+      ...(uses ? { uses: String(uses) } : {}), ...(usesSize ? { usesSize: String(usesSize) } : {}), ...(waiting ? { waiting: String(waiting) } : {}), ...(was ? { was } : {}), ...(part ? { part } : {}), ...(goesWith ? { goesWith } : {}), ...(role === 'view' ? { synced: isSynced ? 'yes' : 'no' } : {}),
     },
   });
 
@@ -400,6 +421,42 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
         throw error;
       }
     },
+    listViews: async () => (await search(app, 'view')).map(toFile),
+    async viewers(fileId) {
+      await checkView(fileId);
+      const found: { id: string; emailAddress?: string; role: string }[] = [];
+      let page = '';
+      do {
+        // Google gives 100 at a time.
+        const { permissions, nextPageToken } = await ask(`${FILES}/${encodeURIComponent(fileId)}/permissions?pageSize=100&fields=nextPageToken,permissions(id,emailAddress,role)${page && `&pageToken=${encodeURIComponent(page)}`}`);
+        if (!Array.isArray(permissions)) throw new DriveError('refused');
+        found.push(...permissions as typeof found);
+        page = typeof nextPageToken === 'string' ? nextPageToken : '';
+      } while (page !== '');
+      return found.filter(({ role }) => role !== 'owner').map(({ id, emailAddress }) => ({ id, email: emailAddress ?? 'Someone' }));
+    },
+    async addViewer(fileId, email) {
+      await checkView(fileId);
+      await ask(`${FILES}/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=false&fields=id`, sendJson('POST', { type: 'user', role: 'reader', emailAddress: email }));
+    },
+    async removeViewer(fileId, viewerId) {
+      await checkView(fileId);
+      await send(`${FILES}/${encodeURIComponent(fileId)}/permissions/${encodeURIComponent(viewerId)}`, { method: 'DELETE' }).catch((error: unknown) => {
+        if (!(error instanceof DriveError) || error.reason !== 'gone') throw error;
+      });
+    },
+    async lookAtOther(fileId) {
+      try {
+        const file = await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=sha256Checksum,trashed,ownedByMe,owners(displayName,emailAddress)`);
+        if (file['trashed'] === true) return null;
+        const [owner] = (file['owners'] ?? []) as { displayName?: string; emailAddress?: string }[];
+        return { sum: typeof file['sha256Checksum'] === 'string' ? file['sha256Checksum'] : null, isMine: file['ownedByMe'] === true, owner: owner?.displayName || owner?.emailAddress || 'Someone' };
+      } catch (error) {
+        if (error instanceof DriveError && error.reason === 'gone') return null;
+        throw error;
+      }
+    },
+    readOther: (fileId) => fetchText(fileId),
     async email() {
       const { user } = await ask(ABOUT);
       const address = (user as { emailAddress?: unknown } | undefined)?.emailAddress;
@@ -427,12 +484,12 @@ const ownerOf = (file: unknown): string | undefined => propertiesOf(file)['app']
 
 function toFile(file: unknown): DriveFile {
   const { id, name, size, createdTime, modifiedTime, sha256Checksum } = file as Record<string, unknown>;
-  const { role, device, kind, note, same, uses, waiting, usesSize, was, part, goesWith } = propertiesOf(file);
+  const { role, device, kind, note, same, uses, waiting, usesSize, was, part, goesWith, synced } = propertiesOf(file);
   return {
     id: String(id), name: String(name), role: role as DriveRole, deviceId: device ?? null, device: kind ?? '',
     size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0, note: note ?? null, same: same ?? null,
     sum: typeof sha256Checksum === 'string' ? sha256Checksum : null, uses: Number(uses) || 0, waiting: Number(waiting) || 0, usesSize: Number(usesSize) || null, was: was ?? null,
-    changedAt: Date.parse(String(modifiedTime)) || 0, part: part === 'whole' || part === 'changes' ? part : null, goesWith: goesWith ?? null, version: versionOf(file),
+    changedAt: Date.parse(String(modifiedTime)) || 0, part: part === 'whole' || part === 'changes' ? part : null, goesWith: goesWith ?? null, version: versionOf(file), isSynced: synced === 'yes',
   };
 }
 

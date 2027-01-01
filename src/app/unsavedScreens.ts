@@ -17,6 +17,9 @@ export const SCREENS = {
   passphrase: 'holds',
   // Its questions hold an update by themselves while they are open.
   sync: 'safe',
+  people: 'safe',
+  // What was pasted is in the address.
+  look: 'safe',
 } as const satisfies Record<string, 'safe' | 'holds'>;
 
 export type ScreenName = keyof typeof SCREENS;

@@ -65,6 +65,8 @@ export interface GoogleSignIn {
   needsUser(): boolean;
   /** Goes to Google because the user asked to. Without a question, if Google still knows them. False if it can't be reached. */
   begin(): Promise<boolean>;
+  /** The same, and Google also asks which file the app may open. */
+  beginPicking(fileId: string): Promise<boolean>;
   /** Goes to Google and straight back, if `mayLeave` still says so at the last moment. `warn` tells the user first. */
   renewQuietly(mayLeave: () => boolean, warn: () => Promise<void>): Promise<Renewal>;
   /** Forgets a pass that Google no longer takes. For the wrong account only the user can get the next, or renewing would bring it straight back. */
@@ -104,13 +106,13 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
     await change({ ...(answer.problem === 'lost' ? {} : { token: '' }), mustAsk: true }).catch(() => undefined);
   }
 
-  function leave(isSilent: boolean): void {
+  function leave(isSilent: boolean, more: Record<string, string> = {}): void {
     isLeaving = true;
     const state = crypto.randomUUID();
     sessionStorage.setItem(pendingKey(repoName), JSON.stringify({ state, hash: location.hash }));
     const query = new URLSearchParams({
       client_id: clientId, redirect_uri: returnAddress(), response_type: 'token', scope: PERMISSION, state, prompt: isSilent ? 'none' : 'select_account',
-      ...(session?.email ? { login_hint: session.email } : {}),
+      ...(session?.email ? { login_hint: session.email } : {}), ...more,
     });
     leaveFor(`${SIGN_IN_PAGE}?${query}`);
     // Still here after this long, so the page never opened.
@@ -132,6 +134,11 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
       // An app on the Home Screen has no back button, so it must never leave for a page that won't load.
       if (!(await canReachGoogle())) return false;
       leave(Boolean(session?.email) && session?.mustAsk === false);
+      return true;
+    },
+    async beginPicking(fileId) {
+      if (!(await canReachGoogle())) return false;
+      leave(false, { prompt: 'consent', trigger_onepick: 'true', file_ids: fileId });
       return true;
     },
     async renewQuietly(mayLeave, warn) {

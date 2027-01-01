@@ -17,6 +17,9 @@ const KEYS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
 
+/** The one Google key that is public by design: it only shows Google's file list, and only on this site. */
+const PUBLIC_KEY = /^(\s*googlePickerKey: ')AIza[\w-]{35}(',)$/;
+
 /** An author's address in a commit is as public as one in a file. */
 export function isPrivateAddress(address: string): boolean {
   return !PUBLIC_EMAIL.test(address);
@@ -28,7 +31,7 @@ export function findPersonalData(text: string, privateWords: readonly string[]):
     const line = index + 1;
     const found: Finding[] = [];
     if ((content.match(EMAIL) ?? []).some(isPrivateAddress)) found.push({ line, kind: 'email address' });
-    if (KEYS.some((key) => key.test(content))) found.push({ line, kind: 'possible key' });
+    if (KEYS.some((key) => key.test(content.replace(PUBLIC_KEY, '$1$2')))) found.push({ line, kind: 'possible key' });
     if (words.some((word) => word.test(content))) found.push({ line, kind: 'private word' });
     return found;
   });

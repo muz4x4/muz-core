@@ -4,7 +4,9 @@ import { BackupDialogs } from './BackupDialogs';
 import { BackupScreen } from './BackupScreen';
 import styles from './frame.module.css';
 import { useCore, useStore, useWorkspace } from './hooks';
+import { LookScreen } from './LookScreen';
 import { PassphraseScreen } from './PassphraseScreen';
+import { PeopleScreen } from './PeopleScreen';
 import { Recovery, SaveProblem } from './Problems';
 import { RestoreScreen } from './RestoreScreen';
 import { useRoute } from './router';
@@ -14,7 +16,7 @@ import { TopBar } from './TopBar';
 import { ViewOnly } from './ViewOnly';
 
 /** The core's own screens, by name. */
-const CORE_SCREENS: Record<string, () => ReactNode> = { backup: BackupScreen, restore: RestoreScreen, passphrase: PassphraseScreen, sync: SyncScreen };
+const CORE_SCREENS: Record<string, () => ReactNode> = { backup: BackupScreen, restore: RestoreScreen, passphrase: PassphraseScreen, sync: SyncScreen, people: PeopleScreen, look: LookScreen };
 
 interface Props {
   /** The names of the app's Help and Settings screens. They stay open to use while the data is view-only. */
@@ -45,7 +47,7 @@ export function Frame({ about, settings, withoutData, children }: Props) {
     <div className={styles.shell}>
       <TopBar about={about} settings={settings} />
       <Strip />
-      {/* A new key means every screen starts afresh when switching to or from the demo. */}
+      {/* A new key means every screen starts afresh when switching to or from the demo, or another person's data. */}
       <main key={mode} ref={box} className={styles.screen}>{CoreScreen ? <CoreScreen /> : isShowingOldData ? <ViewOnly /> : children}</main>
       <BackupDialogs />
       <SaveProblem />

@@ -74,7 +74,7 @@ export function DrivePassNeeded({ drive, pass, why }: { drive: Drive; pass: Driv
 }
 
 /** On every screen that needs Google, so the user never has to look for it. Google sends them back to the same screen. */
-export function DriveSignIn({ drive, label = 'Reconnect Google Drive', look = 'raised', saysWhy = true }: { drive: Drive; label?: string; look?: 'primary' | 'raised'; /** False where the screen already says what went wrong. */ saysWhy?: boolean }) {
+export function DriveSignIn({ drive, label = 'Reconnect Google Drive', look = 'raised', saysWhy = true }: { drive: Drive; label?: string; look?: 'primary' | 'raised' | 'dark'; /** False where the screen already says what went wrong. */ saysWhy?: boolean }) {
   const { problem } = useStore(drive.state);
   const [isLeaving, setIsLeaving] = useState(false);
   async function signIn(): Promise<void> {

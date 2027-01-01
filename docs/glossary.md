@@ -38,4 +38,7 @@ One word for one idea, in screens, code and tests.
 | **part** | What goes to Google in one request when a file is too big for one. |
 | **locked**, **open** | Whether attached files in Google Drive can be opened only by the app, or by anyone who can see that Drive. |
 | **waiting** | Said of a backup whose attached files aren't all in Drive yet. |
+| **showing** | Letting other people see the user's data, view only. |
+| **looking** | Seeing what another person shows. |
+| **shown copy** | The one file in the owner's Drive that the others read. |
 | **pretend Google** | The stand-in for Google Drive that the tests use. No proof of the real one. |

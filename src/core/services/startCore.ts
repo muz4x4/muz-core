@@ -30,7 +30,8 @@ export interface CoreParts {
 }
 
 export interface Workspace {
-  mode: 'real' | 'demo';
+  /** `looking` is at what another person shows, which can't be changed. */
+  mode: 'real' | 'demo' | 'looking';
   data: DataStore;
   draft: DraftStore;
 }
@@ -44,6 +45,9 @@ export interface Core {
   real: DataStore;
   enterDemo(): void;
   leaveDemo(): void;
+  /** Shows another person's data on every screen of the app. Nothing happens if there is none. */
+  enterLooking(): void;
+  leaveLooking(): void;
   /** Why the last update was undone, while the data is view-only. */
   failure: ChangeFailure | null;
   /** Tries a failed update again, by opening the app afresh. */
@@ -99,6 +103,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   const realWorkspace: Workspace = { mode: 'real', data: real, draft: createDrafts(canEdit ? (await settings.get('draft')) ?? null : null, (draft) => (draft ? settings.set('draft', draft) : settings.remove('draft'))) };
   const workspace = createStore(realWorkspace);
   const enterDemo = () => {
+    session.take('looking');
     session.put('demo');
     const data = { ...emptyData(kinds), records: { ...emptyData(kinds).records, ...parts.demo() } };
     workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { kinds, check: (next) => checkAll(next, kinds) }), draft: createDrafts() });
@@ -126,6 +131,30 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     mayLeaveNow: (isScreenFree) => mayLeave(holdNow(isScreenFree)),
     mayLeave: () => mayLeave() && Date.now() >= lastTouch() + QUIET_FOR,
   }, answer)) ?? null;
+  const looking = drive?.looking ?? null;
+  const showLooking = (data: SavedData) => workspace.set({ mode: 'looking', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { isViewOnly: true, kinds, check: (next) => checkAll(next, kinds) }), draft: createDrafts() });
+  const enterLooking = () => {
+    const data = looking?.state.get().data;
+    if (!data) return;
+    session.take('demo');
+    session.put('looking');
+    looking.setOpen(true);
+    showLooking(data);
+  };
+  const leaveLooking = () => {
+    session.take('looking');
+    looking?.setOpen(false);
+    if (workspace.get().mode === 'looking') workspace.set(realWorkspace);
+  };
+  looking?.state.subscribe(() => {
+    const now = workspace.get();
+    const { data } = looking.state.get();
+    if (now.mode !== 'looking' || now.data.get().data === data) return;
+    if (data) showLooking(data);
+    else leaveLooking();
+  });
+  // Somebody with no data of their own here came only to look.
+  if (damage.get() === null && workspace.get().mode === 'real' && (session.has('looking') || setup.get() === 'new')) enterLooking();
   const hold = () => inTheWay() ?? (drive?.isBusy() ? 'moment' : null);
 
   return {
@@ -135,6 +164,8 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     workspace,
     real,
     enterDemo,
+    enterLooking,
+    leaveLooking,
     leaveDemo() {
       session.take('demo');
       workspace.set(realWorkspace);

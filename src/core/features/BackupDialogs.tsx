@@ -13,7 +13,7 @@ export function BackupDialogs() {
   const unfinished = useStore(backups.unfinished);
   const wasInterrupted = useStore(backups.wasInterrupted);
   const isDamaged = useStore(damage) !== null;
-  if (useWorkspace().mode === 'demo' || isDamaged) return null;
+  if (useWorkspace().mode !== 'real' || isDamaged) return null;
   if (unfinished) return wasInterrupted ? <Interrupted /> : <DidItSave fileName={unfinished.fileName} missing={unfinished.missing ?? 0} />;
   return drive ? <SignInAgain drive={drive} /> : <Overdue />;
 }
