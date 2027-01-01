@@ -385,6 +385,21 @@ it('tries again after a failed download even if the next try can’t be fetched,
   expect(updates.state.get().stage).toBe('downloading');
 });
 
+it('keeps the waits between downloads when one fails before the look that started it has ended', async () => {
+  const startedAt = Date.now();
+  const begun: number[] = [];
+  registration.update.mockImplementation(async () => {
+    begun.push(Math.round((Date.now() - startedAt) / 1_000));
+    const worker = registration.begin();
+    worker.state = 'redundant';
+    registration.installing = null;
+    worker.dispatchEvent(new Event('statechange'));
+  });
+  await start();
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(begun).toEqual([0, 10, 70]);
+});
+
 it('finds a download whose events were all missed', async () => {
   const updates = await start();
   finish(new PretendWorker());

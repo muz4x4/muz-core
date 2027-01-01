@@ -105,6 +105,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   let takingOver: ReturnType<typeof setTimeout> | undefined;
   let waitingLong: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
+  let retrying: ReturnType<typeof setTimeout> | undefined;
   let looks = 0;
   let lookingAgain: ReturnType<typeof setTimeout> | undefined;
   /** Looks in a row that failed. */
@@ -239,7 +240,12 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     state.set({ stage: 'current' });
     const wait = RETRY_AFTER[failures];
     failures += 1;
-    if (wait !== undefined) setTimeout(() => void look(), wait);
+    if (wait === undefined) return;
+    clearTimeout(retrying);
+    retrying = setTimeout(() => {
+      retrying = undefined;
+      void look();
+    }, wait);
   }
 
   /** Asks for the browser's record of this app's versions. It may never answer, so nothing else waits for it. */
@@ -308,9 +314,10 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
       startTriesAfresh();
       return 'newest';
     }
-    // A failed download has its own tries first. This look can be one of them, and then nothing else comes after it.
+    // A failed download has its own tries first. This look can be the one that was waited for, and then nothing else comes after
+    // it. While one is still waited for, another look could start a download early and use up its tries.
     if (failures > 0 && failures <= RETRY_AFTER.length) {
-      tryAgainSoon(isPatient);
+      if (!retrying) tryAgainSoon(isPatient);
       return 'failed';
     }
     startTriesAfresh();
