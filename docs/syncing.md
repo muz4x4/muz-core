@@ -99,7 +99,7 @@ Read on 1 January 2027, from each app's code.
 The Drive code has to keep these. Each was found by a review that broke syncing without it.
 
 1. **Both files carry a note** (`noteFor`): which whole copy, the number, the fingerprint and the data formats. If a device needs both files and their notes name different whole copies (`wholeWith`), it fetches both again. If they still don't, it joins the whole copy alone, as number 0. That is complete by itself.
-2. **Every new whole copy comes with a new, empty small file,** number 0: the whole copy first, then the small one. Cut off between the two, the device sends the small one next time.
+2. **Every new whole copy comes with a new, empty small file,** number 0: the whole copy first, then the small one. Cut off between the two, the device sends the small one next time. If the small one arrives damaged, the others still read the whole copy.
 3. **A second try sends the very same bytes,** or takes a new number (`markChanges`), or a new name for a whole copy. The first may have arrived though the answer didn't.
 4. **The marks of what was sent and read are saved in the same step as the records.** The read marks are cleared whenever this device's records are replaced or all files are read again: after an update, **Use Drive's copy**, another account, or details that can't be read.
 5. **A change counts as sent only once Drive has confirmed the file** (`markConfirmed`). Each file also says which ones its writer had sent before it. So if Drive's file under this device's name isn't its own, the last one that both know is where they parted, and everything after that is sent again under the new name (`sharedWith`). If both know none, whatever isn't in that file to the letter is.
@@ -108,7 +108,8 @@ The Drive code has to keep these. Each was found by a review that broke syncing 
 7. **Each file says in Google's list which whole copy it goes with.** So a whole copy whose small file never came is noticed without fetching it. It is then read alone, after a minute.
 8. **What another device sent isn't passed on at once,** because that device's own file has it. A device that has been quiet for 10 minutes sends its small file once more, to say how far it has read. Devices that don't match are noticed then at the latest, if they are open.
 9. **A file that can't be used is fetched again only once it or the passphrase has changed,** or after 10 minutes if it is damaged. Until then the sign doesn't say Synced, because that device's changes aren't here.
-10. **A device's own damaged files from under an old name are binned.** For a device that is gone for good, the user can choose to forget it, which bins its two files. If it is ever opened again, it sends them again.
+10. **A device bins the files under its own old name,** once everything in them that can be read is in its own files. Left there, a later passphrase would lock them for good. It does so once for each old name, because a device whose data was copied may still go by it. That one sends its files again.
+    For a device that is gone for good, the user can choose to forget it, which bins its two files. If it is ever opened again, it sends them again.
 11. **Syncing runs beside backups,** under a lock of its own, because sending attached files can take an hour.
 
 ### If syncing goes wrong, it starts again by itself

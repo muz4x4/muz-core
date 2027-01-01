@@ -91,15 +91,15 @@ export const newDeviceName = (): string => crypto.randomUUID().replaceAll('-', '
 
 const nothingYet = (me: string, device: string): SyncState => ({ me, seen: { [me]: 0 }, devices: { [me]: device }, records: {}, replaced: [] });
 
-/** Begins syncing with what is on this device. `at` is when it was last changed. */
-export function beginSync(records: Records, kinds: RecordKinds, me: string, device: string, at: Timestamp): SyncState {
-  return noteChanges(atStart(me, device, kinds), {}, records, kinds, at);
-}
-
-/** With what a new copy of the app starts with, so that one of those which is gone counts as deleted. */
-function atStart(me: string, device: string, kinds: RecordKinds): SyncState {
-  const records = Object.fromEntries(Object.entries(kinds).map(([name, kind]) => [name, Object.fromEntries(Object.entries(kind.first?.() ?? {}).map(([id, record]) => [id, begin(record, kind)]))]));
-  return { ...nothingYet(me, device), records };
+/**
+ * Begins syncing with what is on this device. `at` is when it was last changed. `others` is what the other devices have
+ * already. Something that every copy of the app starts with isn't this device's change, unless the others haven't got it.
+ */
+export function beginSync(records: Records, kinds: RecordKinds, me: string, device: string, at: Timestamp, others?: SyncedRecords): SyncState {
+  const start = Object.fromEntries(Object.entries(records).map(([name, saved]) => [name, Object.fromEntries(Object.entries(kinds[name]?.first?.() ?? {})
+    .filter(([id]) => Object.hasOwn(saved, id) && (!others || Object.hasOwn(others[name] ?? {}, id)))
+    .map(([id, record]) => [id, begin(record, kinds[name])]))]));
+  return noteChanges({ ...nothingYet(me, device), records: start }, {}, records, kinds, at);
 }
 
 /**
@@ -109,9 +109,7 @@ function atStart(me: string, device: string, kinds: RecordKinds): SyncState {
  */
 export function moveToSync(shared: Records, records: Records, kinds: RecordKinds, me: string, device: string, at: Timestamp): SyncState {
   const begun = Object.fromEntries(Object.entries(shared).map(([kind, saved]) => [kind, Object.fromEntries(Object.entries(saved).map(([id, record]) => [id, begin(record, kinds[kind])]))]));
-  const start = atStart(me, device, kinds);
-  const all = Object.fromEntries(Object.keys({ ...start.records, ...begun }).map((kind) => [kind, { ...start.records[kind], ...begun[kind] }]));
-  return noteChanges({ ...start, records: all }, {}, records, kinds, at);
+  return noteChanges({ ...nothingYet(me, device), records: begun }, {}, records, kinds, at);
 }
 
 const begin = (record: SavedRecord, kind: RecordKind | undefined): SyncedRecord => ({
@@ -131,7 +129,8 @@ export function noteChanges(state: SyncState, before: Records, after: Records, k
   for (const kind of new Set([...Object.keys(state.records), ...Object.keys(after)])) {
     const [known, was, current] = [state.records[kind] ?? {}, before[kind], after[kind] ?? {}];
     if (was !== undefined && was === current) continue;
-    const first = kinds[kind]?.first?.() ?? {};
+    // An update brought this kind, and brings every other device the same.
+    const first = Object.hasOwn(state.records, kind) ? {} : kinds[kind]?.first?.() ?? {};
     const next = { ...known };
     for (const id of new Set([...Object.keys(known), ...Object.keys(current)])) {
       const record = Object.hasOwn(current, id) ? current[id] : undefined;

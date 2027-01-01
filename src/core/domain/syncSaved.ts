@@ -12,6 +12,8 @@ export interface OwnFile {
   sum: string;
   /** Drive has said that it holds just that. */
   isThere: boolean;
+  /** The name of the whole copy it is, or goes with. */
+  goesWith: string;
 }
 
 /** Everything syncing keeps on this device. Saved with the records in one step, so the two can't disagree. */
@@ -39,7 +41,7 @@ export interface SyncSaved {
   repairedAt: Timestamp | null;
   /** Putting right didn't last, so it waits for the user. */
   isStopped: boolean;
-  /** The names this device had before, whose files nobody writes any more. */
+  /** The names this device had before. Their files go to the bin once everything in them is here and in its own. */
   former: string[];
 }
 /** What is saved for a device that doesn't sync, or whose details couldn't be read and have to be made again. */

@@ -175,9 +175,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   };
   function isSyncDue(): boolean {
     if (!syncing || !isSyncOn() || !isRightAccount()) return false;
-    // What stops it won't be gone within a second.
-    if (syncing.stop()) return Math.abs(now() - lookedAt) >= Math.max(every.get(), SYNC_EVERY);
-    return (syncing.isWaiting() && Math.abs(now() - (lastChange() ?? 0)) >= SEND_AFTER) || Math.abs(now() - lookedAt) >= every.get();
+    const since = Math.abs(now() - lookedAt);
+    // What keeps it from sending won't be gone within a second.
+    if (!syncing.canSend()) return since >= (syncing.isWaiting() ? SYNC_EVERY : Math.max(every.get(), SYNC_EVERY));
+    return (syncing.isWaiting() && Math.abs(now() - (lastChange() ?? 0)) >= SEND_AFTER) || since >= every.get();
   }
   function syncStatus(): DriveState['sync'] {
     if (!syncing) return null;
@@ -335,8 +336,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   /** Another window doing it is as good. */
   async function runSync(): Promise<void> {
     lookedAt = now();
-    await syncing?.run();
-    if (syncing?.stop()) return;
+    if (!(await syncing?.run()) || syncing?.stop()) return;
     syncedAt = now();
     if (syncedAt - notedAt < NOTE_SYNCED_EVERY) return;
     notedAt = syncedAt;
@@ -818,7 +818,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         refresh();
         return refusal;
       },
-      now: () => syncJob(runSync).then(() => null, textOf),
+      now: () => syncJob(() => {
+        syncing.lookAgain();
+        return runSync();
+      }).then(() => null, textOf),
       unlock: (passphrase) => asked(() => syncing.unlock(passphrase)),
       forget: (deviceId) => asked(() => syncing.forget(deviceId)),
       startAgain: () => asked(() => syncing.startAgain()),

@@ -335,7 +335,8 @@ describe('sending only what changed', () => {
 
   it('sends the whole copy again if something changed that a small file wouldn’t show', () => {
     const device = new Device('a', 1);
-    device.become({ ...device.state, records: { things: {} } });
+    // As before an update brought this kind of data.
+    device.become({ ...device.state, records: {} });
     device.send();
     device.edit({ main: { name: 'Main', price: 0, currency: 'AUD', labels: [] } });
     expect(needsWhole(device.sent)).toBe(true);
