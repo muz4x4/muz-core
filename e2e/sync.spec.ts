@@ -15,6 +15,8 @@ const syncNow = async (page: Page) => {
   await expect(page.getByRole('button', { name: 'Sync now' })).toBeEnabled();
 };
 const isSynced = (page: Page) => expect(sign(page)).toHaveAccessibleName('Syncing: synced');
+const isAlone = (page: Page) => expect(sign(page)).toHaveAccessibleName('Syncing: no other device yet');
+const isOff = (page: Page) => expect(sign(page)).toHaveAccessibleName('Syncing: off');
 
 const GOOGLE = 'https://www.googleapis.com/**';
 /** `setOffline` leaves a pretend Google within reach. */
@@ -39,7 +41,7 @@ async function pair(page: Page, browser: Browser, use: object, google: PretendGo
   await connect(page);
   await openSync(page);
   await turnOn(page);
-  await isSynced(page);
+  await isAlone(page);
   const other = await another(browser, use, google);
   await turnOn(other);
   await other.getByLabel(/^The passphrase .* uses$/).fill(PASSPHRASE);
@@ -67,10 +69,15 @@ test('two devices stay the same, and ask when they don’t agree on an amount', 
   const google = createPretendGoogle();
   await pretend(page, google);
   await connect(page);
-  await expect(sign(page)).toHaveCount(0);
+  // Connecting Google Drive turns nothing on, and the app says so.
+  await isOff(page);
+  await page.evaluate(() => { location.hash = '#/'; });
+  await expect(page.getByText('Syncing is off on this device')).toBeVisible();
+  await page.getByRole('button', { name: 'Not now' }).click();
+  await expect(page.getByText('Syncing is off on this device')).toHaveCount(0);
   await openSync(page);
   await turnOn(page);
-  await isSynced(page);
+  await isAlone(page);
 
   const other = await another(browser, project.use, google);
   await turnOn(other);
@@ -116,7 +123,7 @@ test('asks before it joins two lists, and can be turned off and left', async ({ 
   await connect(page);
   await openSync(page);
   await turnOn(page);
-  await isSynced(page);
+  await isAlone(page);
   const other = await another(browser, project.use, google);
   await other.evaluate(() => { location.hash = '#/'; });
   await addItem(other, 'Scarf', '5');
@@ -137,7 +144,7 @@ test('asks before it joins two lists, and can be turned off and left', async ({ 
   await expect(other.getByText(/uses a lot of data and battery/)).toBeVisible();
   await other.getByRole('button', { name: /^Turn syncing off/ }).click();
   await other.getByRole('button', { name: 'Turn off', exact: true }).click();
-  await expect(sign(other)).toHaveCount(0);
+  await isOff(other);
   await other.getByRole('button', { name: 'Turn syncing on again' }).click();
   await isSynced(other);
 

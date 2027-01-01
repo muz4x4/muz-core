@@ -185,7 +185,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   function syncStatus(): DriveState['sync'] {
     if (!syncing) return null;
     const kept = syncPlace();
-    const status = { isWaiting: false, waiting: 0, syncedAt, device: null, deviceId: null, problem: null, repairedAt: syncing.repairedAt() };
+    const status = { isWaiting: false, waiting: 0, syncedAt, device: null, deviceId: null, problem: null, repairedAt: syncing.repairedAt(), isOffered: kept === null && signIn.isOn() && record.isSyncOfferHidden !== true };
     if (kept === null) return { ...status, stage: 'ready' };
     if (kept === 'lost') return { ...status, stage: 'lost' };
     if (!isSyncOn()) return { ...status, stage: 'off' };
@@ -931,6 +931,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     },
     async hideSpaceWarning() {
       await keep({ spaceRemindAfter: now() + HIDE_SPACE_FOR }).catch(() => undefined);
+      refresh();
+    },
+    async hideSyncOffer() {
+      await keep({ isSyncOfferHidden: true }).catch(() => undefined);
       refresh();
     },
     async look() {

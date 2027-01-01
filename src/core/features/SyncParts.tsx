@@ -11,6 +11,8 @@ export interface Syncing {
   isOn: boolean;
   /** Only the user can put it right. */
   needsUser: boolean;
+  /** No other device has shared anything with this one yet, so nothing can arrive. */
+  isAlone: boolean;
   questions: Question[];
   replaced: ReplacedValue[];
 }
@@ -20,12 +22,13 @@ export function useSyncing(drive: Drive): Syncing | null {
   const { real, kinds } = useCore();
   const { isOn: isConnected, sync: status } = useStore(drive.state);
   const place = useStore(real).sync ?? null;
-  const state = place && place !== 'lost' ? (place satisfies SyncSaved).state : null;
+  const kept: SyncSaved | null = place === 'lost' ? null : place;
+  const state = kept?.state ?? null;
   const questions = useMemo(() => (state ? questionsIn(state, kinds) : []), [state, kinds]);
   if (!drive.sync || !status || !isConnected) return null;
   const isOn = !['ready', 'off'].includes(status.stage);
   const needsUser = ['lost', 'sign-in', 'account', 'passphrase', 'update', 'problem'].includes(status.stage);
-  return { sync: drive.sync, status, isOn, needsUser, questions, replaced: state?.replaced ?? [] };
+  return { sync: drive.sync, status, isOn, needsUser, isAlone: kept !== null && Object.keys(kept.read).every((id) => kept.former.includes(id)), questions, replaced: state?.replaced ?? [] };
 }
 
 const NO_DRIVE = { get: () => null, subscribe: () => () => undefined };
@@ -36,12 +39,15 @@ export function useIsSyncOn(): boolean {
 }
 
 /** In a few words, for the sign at the top. */
-export function saySync({ status, isOn, needsUser, questions }: Syncing): { look: 'good' | 'busy' | 'problem'; words: string } | null {
-  if (!isOn) return null;
+export function saySync({ status, isOn, needsUser, isAlone, questions }: Syncing): { look: 'good' | 'busy' | 'problem' | 'off'; words: string } {
+  // Connecting Google Drive doesn't turn it on, so somebody could wait for changes that never come.
+  if (!isOn) return { look: 'off', words: 'Sync off' };
   if (needsUser) return { look: 'problem', words: 'Needs you' };
   if (questions.length > 0) return { look: 'problem', words: plural(questions.length, 'question') };
   const waiting = status.waiting > 0 ? `, ${plural(status.waiting, 'change')} waiting` : '';
   if (status.stage === 'offline') return { look: 'busy', words: `Offline${waiting}` };
+  // Or it would say that everything is synced while the other device was never turned on.
+  if (isAlone && status.stage === 'synced') return { look: 'busy', words: 'No other device yet' };
   return status.stage === 'synced' ? { look: 'good', words: 'Synced' } : { look: 'busy', words: `Syncing${waiting}` };
 }
 

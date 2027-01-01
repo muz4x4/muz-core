@@ -106,8 +106,15 @@ function DriveMessages({ drive }: { drive: Drive }) {
     if (why) return <Bar tone="warning" title="Syncing needs you" buttons={see}>{why}</Bar>;
     if (questions.length > 0) return <Bar tone="warning" title="Two devices don’t agree" buttons={see}>{questions.length === 1 ? 'Something was changed on both. Choose which is right.' : `${questions.length} things were changed on both. Choose which is right.`}</Bar>;
   }
-  if (!wasInterrupted || needsUser || problem) return null;
-  return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
+  if (wasInterrupted && !needsUser && !problem) return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
+  if (syncing?.status.isOffered && !['sync', 'backup', 'setup', 'passphrase'].includes(screen)) {
+    return (
+      <Bar tone="plain" title="Syncing is off on this device" buttons={<><Button look="dark" onClick={() => go('sync')}>Turn on</Button><Button look="dark" onClick={() => void drive.hideSyncOffer()}>Not now</Button></>}>
+        What you change here stays here. To share it with your other devices, turn syncing on here and on each of them.
+      </Bar>
+    );
+  }
+  return null;
 }
 
 function DemoBar() {

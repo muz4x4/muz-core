@@ -537,7 +537,11 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     if (damaged && found.size === 0 && !newest) throw damaged;
     if (!newest || (found.size > 0 && newest.madeAt < backups.lockMadeAt())) return { open: found, locked: null };
     if (passphrase === undefined) return { open: found, locked: newest };
-    await backups.adopt(newest.text, passphrase);
+    const { text, device: whose } = newest;
+    // What the lock says is about a backup, and nobody asked for one here.
+    await backups.adopt(text, passphrase).catch((error: unknown) => {
+      throw error instanceof UnreadableDataError ? new UnreadableDataError(`That isn’t the passphrase your ${whose || 'other device'} uses, so it doesn’t open what it shared. Nothing has changed here.`) : error;
+    });
     return openOthers();
   }
 

@@ -79,6 +79,8 @@ export interface DriveRecord {
   /** The room in Google Drive, and when that was. */
   space?: { own: number; left: number | null; limit: number | null; at: Timestamp };
   spaceRemindAfter?: Timestamp;
+  /** The user has been told that syncing is off, and wants to leave it so. */
+  isSyncOfferHidden?: boolean;
   /** How many attached files the newest backup is still waiting for. The data itself is in it. */
   waiting?: number;
   /** Attached files have been sent since the newest backup, which therefore can't say where they are or what opens them. */

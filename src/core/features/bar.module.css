@@ -7,7 +7,7 @@
 .sync { min-width: 44px; justify-content: center; }
 .sync span { display: none; }
 .sync[data-look='good'] svg { color: var(--up); }
-.sync[data-look='busy'] svg { color: var(--muted); }
+.sync[data-look='busy'] svg, .sync[data-look='off'] svg { color: var(--muted); }
 .sync[data-look='problem'] { background: var(--warn); color: var(--ink-dark); }
 .gear { margin-left: auto; }
 @media (min-width: 600px) { .logo span { display: inline; } .sync span { display: inline; } }
