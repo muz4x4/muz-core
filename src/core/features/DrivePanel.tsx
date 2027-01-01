@@ -62,8 +62,11 @@ export function useDrivePass(drive: Drive, isScreenFree = false): DrivePass {
 
 /** In place of what needs Google. `why` says what a tap brings back. */
 export function DrivePassNeeded({ drive, pass, why }: { drive: Drive; pass: DrivePass; why: string }) {
+  const { problem } = useStore(drive.state);
   if (pass === 'ready') return null;
   if (pass === 'trying') return <Message tone="plain">Reconnecting to Google Drive…</Message>;
+  // The button says what went wrong, such as the wrong account.
+  if (pass === 'ask' && problem) return <DriveSignIn drive={drive} />;
   return (
     <>
       <Note>{pass === 'offline' ? 'There’s no connection to Google Drive. This tries again by itself.' : `Your Google sign-in has run out. ${why}`}</Note>
@@ -169,11 +172,12 @@ export function DriveDisconnect({ drive }: { drive: Drive }) {
   const [isWorking, setIsWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   if (!isOn) return null;
+  const canBin = syncing?.isOn === true && !['lost', 'account'].includes(syncing.status.stage);
 
   async function disconnect(): Promise<void> {
     setIsWorking(true);
-    const refusal = mayBin && syncing ? await syncing.sync.leave() : null;
-    setProblem(refusal && `${refusal} Nothing was disconnected.`);
+    const refusal = mayBin && canBin ? await syncing.sync.leave() : null;
+    setProblem(refusal && `${refusal} Nothing was disconnected. Untick the box to disconnect anyway.`);
     if (refusal === null) {
       await drive.disconnect();
       setIsAsking(false);
@@ -182,12 +186,13 @@ export function DriveDisconnect({ drive }: { drive: Drive }) {
   }
   return (
     <>
-      <Row title="Disconnect Google Drive" detail="What is in your Drive stays there" onClick={() => { if (!step) setIsAsking(true); }} />
+      <Row title="Disconnect Google Drive" detail="What is in your Drive stays there" onClick={() => { if (step) return; setMayBin(false); setProblem(null); setIsAsking(true); }} />
       {isAsking && (
         <Dialog label="Disconnect Google Drive?">
           <p>This device stops backing up{syncing?.isOn && ' and syncing'} there. The backups already in your Drive stay.</p>
           {syncing?.isOn && syncing.status.waiting > 0 && <Message tone="warning"><strong>{plural(syncing.status.waiting, 'change')} here never reached your other devices.</strong> {syncing.status.waiting === 1 ? 'It stays' : 'They stay'} on this device.</Message>}
-          {syncing?.isOn && <TickBox isTicked={mayBin} onChange={setMayBin}>Also bin what this device shared for syncing. Your other devices keep their own data</TickBox>}
+          {canBin && <TickBox isTicked={mayBin} onChange={setMayBin}>Also bin what this device shared for syncing</TickBox>}
+          {canBin && mayBin && <Message tone="warning"><strong>Open the app on your other devices first.</strong> Changes from here that they haven’t got yet won’t reach them. They keep what they have.</Message>}
           {problem && <Message tone="problem">{problem}</Message>}
           <Button look="danger" disabled={isWorking} onClick={() => void disconnect()}>{isWorking ? 'Disconnecting…' : 'Disconnect'}</Button>
           <Button look="link" disabled={isWorking} onClick={() => setIsAsking(false)}>Cancel</Button>

@@ -32,7 +32,7 @@ const NO_DRIVE = { get: () => null, subscribe: () => () => undefined };
 /** For a screen that only has to say so. Also in an app without Google Drive. */
 export function useIsSyncOn(): boolean {
   const state = useStore<DriveState | null>(useCore().drive?.state ?? NO_DRIVE);
-  return Boolean(state?.isOn && state.sync && !['ready', 'off', 'lost'].includes(state.sync.stage));
+  return Boolean(state?.isOn && state.sync && !['ready', 'off', 'lost', 'account'].includes(state.sync.stage));
 }
 
 /** In a few words, for the sign at the top. */

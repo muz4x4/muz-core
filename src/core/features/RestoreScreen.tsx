@@ -170,6 +170,8 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
   const copy = chosen.from === 'file' ? chosen.copy : undefined;
   const isEmpty = countRecords(current, kinds) === 0;
   const isSynced = useIsSyncOn();
+  // So that what it shows is as new as it can be.
+  useEffect(() => { if (isSynced) void drive?.sync?.now(); }, [isSynced, drive]);
   const isNewerHere = backup.lastChangeAt !== null && backup.lastChangeAt > madeAt;
   const hasUnsaved = backup.firstUnsavedChangeAt !== null;
 
@@ -223,7 +225,13 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
       return;
     }
     // So that the restore knows of every change so far, and isn't mixed with them afterwards. Offline it is joined later.
+    const shown = real.get().data.records;
     if (isSynced) await drive?.sync?.now();
+    if (real.get().data.records !== shown) {
+      setProblem('Something new just came from another device, so nothing was replaced. Look at what would change, then choose again.');
+      setIsWorking(false);
+      return;
+    }
     const refusal = chosen.from === 'rollback' ? await restoreRollback(chosen.copy) : await backups.restore(real, chosen.opened, chosen.isRollback);
     if (refusal === null) return onRestored();
     real.dismissSaveProblem();

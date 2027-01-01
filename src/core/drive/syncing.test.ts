@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Blob as RealBlob } from 'node:buffer';
 import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +19,7 @@ const kinds = (changes: RecordKinds[string]['changes'] = []): RecordKinds => ({
   things: {
     one: 'Thing', many: 'Things', changes, samples: changes.map(() => ({ name: 'Old', price: 1 })),
     problem: ({ name }) => (typeof name === 'string' ? null : 'has no name'),
-    joining: { name: 'later', price: 'ask', ...(changes.length > 0 ? { colour: 'later' as const } : {}) },
+    joining: { name: 'later', price: 'ask', file: 'later', ...(changes.length > 0 ? { colour: 'later' as const } : {}) },
   },
 });
 
@@ -33,6 +34,8 @@ const plugin: DrivePlugin = {
 
 beforeEach(() => {
   google = createPretendGoogle();
+  // The test browser's own can't be read back.
+  vi.stubGlobal('Blob', RealBlob);
   left = [];
   ahead = 0;
   vi.stubGlobal('fetch', google.fetch);
@@ -53,7 +56,7 @@ class Device {
   async open(): Promise<this> {
     vi.stubGlobal('indexedDB', this.storage);
     const core = await startCore({
-      config: { ...TEST_CONFIG, repoName: APP, drive: true, googleClientId: 'made-up', sync: true }, kinds: this.kinds, version: this.version, drivePlugin: plugin,
+      config: { ...TEST_CONFIG, repoName: APP, drive: true, googleClientId: 'made-up', sync: true, files: 'locked' }, kinds: this.kinds, version: this.version, drivePlugin: plugin,
       demo: () => ({}), isUnsavedScreen: () => false, updates: createUpdates(APP, this.version, () => false),
     });
     this.core = core as Core & { drive: Drive };
@@ -971,5 +974,88 @@ describe('three devices, with whatever can go wrong on the way', () => {
       expect(prices).toContain(one.things['hat']?.['price']);
     }
     expect(new Set(all.flatMap(({ saved }) => Object.keys(saved.state.devices))).size).toBe(3);
+  });
+});
+
+describe('what the screens lean on', () => {
+  it('leaves only after a last sync, and changes nothing if Google can’t be reached', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    await settleDown([a, b]);
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+    expect(await a.sync.leave()).toMatch(/can’t be reached/);
+    expect(a.saved.isOn).toBe(true);
+    vi.stubGlobal('fetch', google.fetch);
+    ahead += MINUTE;
+    await b.put('cup', { name: 'Cup', price: 1 });
+    await b.look();
+    expect(await a.sync.leave()).toBeNull();
+    expect(a.things).toHaveProperty('cup');
+    expect(a.status?.stage).toBe('off');
+    expect(syncFiles()).toHaveLength(2);
+  });
+
+  it('can be left off when its details can’t be read', async () => {
+    const [a] = await devices(1) as [Device];
+    await a.core.real.sync(() => 'lost');
+    expect(a.status?.stage).toBe('lost');
+    expect(await a.sync.stop()).toBeNull();
+    expect(a.status?.stage).toBe('ready');
+    expect(a.things).toHaveProperty('hat');
+  });
+
+  it('turns on without a device whose passphrase is lost', async () => {
+    await devices(1);
+    const b = await device({ cup: { name: 'Cup', price: 2 } }, 'new words on the same iPad');
+    const answer = await b.start();
+    expect(answer).toMatchObject({ needs: 'passphrase' });
+    if (!('needs' in answer) || answer.needs !== 'passphrase') return;
+    expect(await b.start({ leaveOut: answer.deviceId })).toEqual({ isDone: true });
+    expect(Object.keys(b.things)).toEqual(['cup']);
+    await b.look();
+    expect(b.status?.stage).toBe('synced');
+    expect(syncFiles()).toHaveLength(2);
+  });
+
+  it('says which account was wrong, although syncing was the first to notice', async () => {
+    const [a] = await devices(1) as [Device];
+    google.email = 'someone-else';
+    await a.signIn();
+    await a.sync.now();
+    await a.core.drive.look();
+    expect(a.core.drive.state.get().problem).toMatch(/^You signed in as someone-else/);
+  });
+
+  it('tries again soon after a failure, however seldom it checks', async () => {
+    const [a] = await devices(1) as [Device];
+    await a.look();
+    await a.sync.setEvery(60 * MINUTE);
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+    await a.sync.now();
+    expect(a.status?.stage).toBe('offline');
+    vi.stubGlobal('fetch', google.fetch);
+    ahead += MINUTE;
+    await a.core.drive.look();
+    expect(a.status?.stage).toBe('synced');
+  });
+
+  it('names a file that another device sent, and never says to take it off', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    await settleDown([a, b]);
+    const file = await a.core.files.add(Object.assign(new RealBlob(['made up'], { type: 'application/pdf' }), { name: 'x.pdf' }) as unknown as File);
+    await a.put('hat', { file: file as never });
+    await a.look();
+    await b.look();
+    ahead += MINUTE;
+    await b.core.drive.look();
+    expect(b.core.drive.state.get().problem).toMatch(/hasn’t arrived in Google Drive yet/);
+    expect(await b.core.drive.bringBack(file)).toMatch(/isn’t in Google Drive yet/);
+    await a.core.drive.look();
+    expect(a.core.drive.state.get().isBackedUp).toBe(true);
+    ahead += 10 * MINUTE;
+    await b.core.drive.look();
+    expect(b.core.drive.state.get()).toMatchObject({ isBackedUp: true, waiting: 0, problem: null });
+    expect(google.in(APP, 'file')).toHaveLength(1);
+    expect(await b.core.drive.bringBack(file)).toBeNull();
+    expect(await b.core.files.read(file)).not.toBeNull();
   });
 });

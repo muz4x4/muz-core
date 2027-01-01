@@ -3,6 +3,19 @@ import { Button, Dialog } from '../ui';
 import { useStore, useWorkspace } from './hooks';
 import { guardLeaving } from './router';
 
+/** Asks which to keep when something that was typed over has changed meanwhile. Otherwise one of them would go without a word. */
+export function AskWhich({ fields, onChoose, onClose }: { fields: readonly { name: string; typed: string; saved: string }[]; onChoose(which: 'typed' | 'saved'): void; onClose(): void }) {
+  const list = (which: 'typed' | 'saved') => fields.map((field) => `${field.name}: ${field[which] || 'nothing'}`).join(', ');
+  return (
+    <Dialog label="This changed while you were typing">
+      <p style={{ overflowWrap: 'anywhere' }}>It was saved with something else meanwhile, such as on another device.</p>
+      <Button onClick={() => onChoose('typed')}>Keep what I typed<span style={{ display: 'block', fontSize: 14, fontWeight: 400, overflowWrap: 'anywhere' }}>{list('typed')}</span></Button>
+      <Button look="raised" onClick={() => onChoose('saved')}>Use the other<span style={{ display: 'block', fontSize: 14, fontWeight: 400, overflowWrap: 'anywhere' }}>{list('saved')}</span></Button>
+      <Button look="link" onClick={onClose}>Cancel</Button>
+    </Dialog>
+  );
+}
+
 /** Asks before the user leaves a record with something unsaved in it. `save` gives false if it couldn't, and the screen says why. */
 export function AskToSave({ save }: { save(): Promise<boolean> }) {
   const { draft } = useWorkspace();

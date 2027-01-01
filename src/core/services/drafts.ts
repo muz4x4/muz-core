@@ -12,6 +12,10 @@ export interface DraftStore extends Store<Draft | null> {
   isFromBefore(): boolean;
 }
 
+/** The boxes that the user typed in and that were saved with something else meanwhile, such as by a change on another device. */
+export const changedMeanwhile = ({ values, from }: Draft, saved: Readonly<Record<string, string | boolean>>): string[] =>
+  from ? Object.keys(values).filter((field) => saved[field] !== from[field] && saved[field] !== values[field]) : [];
+
 export function createDrafts(found: Draft | null = null, write: (draft: Draft | null) => Promise<void> = async () => undefined): DraftStore {
   const store = createStore(found);
   return {

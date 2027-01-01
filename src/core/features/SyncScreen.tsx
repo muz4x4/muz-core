@@ -30,8 +30,11 @@ function WithDrive({ drive }: { drive: Drive }) {
   const syncing = useSyncing(drive);
   const pass = useDrivePass(drive);
   if (!syncing) return <><WhatItDoes /><DriveConnect drive={drive} /></>;
-  if (pass !== 'ready') return <>{!syncing.isOn && <WhatItDoes />}{syncing.isOn && pass === 'ask' && <Message tone="problem"><strong>This device isn’t syncing.</strong> Your data is safe here.</Message>}<DrivePassNeeded drive={drive} pass={pass} why="Reconnect, and syncing goes on." /></>;
-  return !syncing.isOn || ['lost', 'account'].includes(syncing.status.stage) ? <TurnOn syncing={syncing} /> : <IsOn syncing={syncing} />;
+  const needed = <DrivePassNeeded drive={drive} pass={pass} why="Reconnect, and syncing goes on." />;
+  const isUsable = syncing.isOn && !['lost', 'account'].includes(syncing.status.stage);
+  if (!isUsable) return pass === 'ready' ? <TurnOn syncing={syncing} /> : <><WhatItDoes />{needed}</>;
+  // A question can be answered without Google, and syncing can be turned off.
+  return <>{pass === 'ask' && <Message tone="problem"><strong>This device isn’t syncing.</strong> Your data is safe here.</Message>}{needed}<IsOn syncing={syncing} hasPass={pass === 'ready'} /></>;
 }
 
 const WhatItDoes = () => (
@@ -69,14 +72,14 @@ function TurnOn({ syncing: { sync, status } }: { syncing: Syncing }) {
   if (!hasPassphrase) return <><WhatItDoes /><Note>{config.appName} locks everything it sends. If another device syncs already, use the same passphrase here.</Note><Button onClick={() => go('passphrase')}>Choose a passphrase</Button></>;
   if (asked?.needs === 'passphrase') {
     const whose = asked.device ? `your ${asked.device}` : 'your other device';
-    return <Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}>{cancel}</Unlock>;
+    return <Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} isWorking={isWorking} onLeaveOut={() => start({ leaveOut: asked.deviceId })} />{cancel}</Unlock>;
   }
   if (asked?.needs === 'choice') {
     return (
-      <div data-holds aria-busy={isWorking} style={{ display: 'grid', gap: 14 }}>
+      <div aria-busy={isWorking} style={{ display: 'grid', gap: 14 }}>
         <Card>
           <h2 style={{ fontSize: 19 }}>Both have data</h2>
-          <p style={{ marginTop: 8, color: 'var(--muted)' }}>This device has {sayCounts(countsIn(here, kinds), kinds)}. Your other devices have {sayCounts(asked.counts, kinds)}. A backup of this device is made first, whichever you choose.</p>
+          <p style={{ marginTop: 8, color: 'var(--muted)' }}>This device has {sayCounts(countsIn(here, kinds), kinds)}. Your other devices have {sayCounts(asked.counts, kinds)}. A backup of this device is made first, whichever you choose.{given.passphrase !== undefined && ' It uses your other device’s passphrase from now on.'}</p>
         </Card>
         {said}
         <Button disabled={isWorking} onClick={() => void start({ choice: 'together' })}>{isWorking ? 'Working…' : 'Put both together'}</Button>
@@ -89,7 +92,7 @@ function TurnOn({ syncing: { sync, status } }: { syncing: Syncing }) {
   }
   if (asked?.needs === 'account') {
     return (
-      <div data-holds aria-busy={isWorking} style={{ display: 'grid', gap: 14 }}>
+      <div aria-busy={isWorking} style={{ display: 'grid', gap: 14 }}>
         <Message tone="warning"><strong>This is another Google account.</strong> This device synced through {asked.was} before.</Message>
         {said}
         <Button look="raised" disabled={isWorking} onClick={() => void start({ isNewAccount: true })}>{isWorking ? 'Working…' : 'Sync through this account instead'}</Button>
@@ -105,6 +108,7 @@ function TurnOn({ syncing: { sync, status } }: { syncing: Syncing }) {
       {status.stage === 'account' && <Message tone="warning"><strong>You’re signed in to another Google account.</strong> Nothing syncs until you choose what to do.</Message>}
       {said}
       <Button disabled={isWorking} onClick={() => void start()}>{isWorking ? 'Looking at your other devices…' : status.stage === 'off' ? 'Turn syncing on again' : status.stage === 'account' ? 'See the choices' : 'Turn on syncing'}</Button>
+      {['lost', 'account'].includes(status.stage) && <Button look="link" disabled={isWorking} onClick={() => void sync.stop().then((refusal) => setProblem(refusal ?? undefined))}>Leave syncing off</Button>}
       <Note>Do this on each device, signed in to the same Google account{backups.isEncrypted && ' and with the same passphrase'}. Syncing isn’t a backup, because it copies mistakes too, so backups go on as before.</Note>
     </>
   );
@@ -113,7 +117,7 @@ function TurnOn({ syncing: { sync, status } }: { syncing: Syncing }) {
 function Unlock({ label, passphrase, problem, isWorking, onChange, onDone, children }: { label: string; passphrase: string; problem: string | undefined; isWorking: boolean; onChange(passphrase: string): void; onDone(): void; children?: ReactNode }) {
   return (
     <form aria-busy={isWorking} onSubmit={(event: FormEvent) => { event.preventDefault(); onDone(); }} style={{ display: 'grid', gap: 14 }}>
-      <PassphraseField label={label} value={passphrase} problem={problem} onChange={(event) => onChange(event.target.value)} />
+      <PassphraseField data-may-go label={label} value={passphrase} problem={problem} onChange={(event) => onChange(event.target.value)} />
       <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and sync'}</Button>
       <Note>This device then uses it too, also for new backups. Backups made before still need the old one.</Note>
       {children}
@@ -121,11 +125,32 @@ function Unlock({ label, passphrase, problem, isWorking, onChange, onDone, child
   );
 }
 
-function IsOn({ syncing }: { syncing: Syncing }) {
+/** For a passphrase that was lost, or a device that is gone. */
+function NoPassphrase({ whose, isWorking, onLeaveOut }: { whose: string; isWorking: boolean; onLeaveOut(): Promise<unknown> }) {
+  const [isAsking, setIsAsking] = useState(false);
+  return (
+    <>
+      <Button look="link" disabled={isWorking} onClick={() => setIsAsking(true)}>I don’t have that passphrase</Button>
+      {isAsking && (
+        <Dialog label="Without the passphrase">
+          <p><strong>If you still use {whose}:</strong> open the app there, choose a new passphrase under Backup, and type that one here.</p>
+          <p><strong>If you don’t:</strong> leave it out. Its two sync files go to the bin in your Google Drive. Its backups stay, and so does any data on it.</p>
+          <Button look="danger" disabled={isWorking} onClick={() => void onLeaveOut().finally(() => setIsAsking(false))}>{isWorking ? 'Working…' : 'Leave it out'}</Button>
+          <Button look="link" disabled={isWorking} onClick={() => setIsAsking(false)}>Cancel</Button>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function IsOn({ syncing, hasPass }: { syncing: Syncing; hasPass: boolean }) {
   const { sync, status, questions, replaced } = syncing;
   const { stage, device, deviceId, syncedAt, waiting, repairedAt } = status;
   const [isWorking, setIsWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** One about syncing itself is over once everything is synced. */
+  const [isOfSync, setIsOfSync] = useState(false);
+  const say = (words: string | null) => { setIsOfSync(false); setProblem(words); };
   const [passphrase, setPassphrase] = useState('');
   const [asking, setAsking] = useState<'off' | 'forget' | 'again' | 'update' | null>(null);
   const whose = device ? `your ${device}` : 'another device';
@@ -133,6 +158,7 @@ function IsOn({ syncing }: { syncing: Syncing }) {
   async function work(job: () => Promise<string | null>): Promise<string | null> {
     setIsWorking(true);
     setProblem(null);
+    setIsOfSync(true);
     const said = await job().finally(() => setIsWorking(false));
     setProblem(said);
     return said;
@@ -149,26 +175,28 @@ function IsOn({ syncing }: { syncing: Syncing }) {
       {stage === 'passphrase' && (
         <>
           <Message tone="warning"><strong>{device ? `Your ${device}` : 'Another device'} has a new passphrase.</strong> Type it here to go on syncing.</Message>
-          <Unlock label={`The new passphrase from ${whose}`} passphrase={passphrase} problem={problem ?? undefined} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(null); }} onDone={() => void work(() => sync.unlock(passphrase)).then((said) => { if (said === null) setPassphrase(''); })} />
+          <Unlock label={`The new passphrase from ${whose}`} passphrase={passphrase} problem={problem ?? undefined} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(null); }} onDone={() => void work(() => sync.unlock(passphrase)).then((said) => { if (said === null) setPassphrase(''); })}>
+            {deviceId && <NoPassphrase whose={whose} isWorking={isWorking} onLeaveOut={() => work(() => sync.forget(deviceId))} />}
+          </Unlock>
         </>
       )}
       {stage === 'update' && <><Message tone="warning"><strong>Another device has a newer version of the app.</strong> Update this one to keep syncing. Its own changes still go to the others.</Message><Button onClick={() => setAsking('update')}>Update</Button></>}
       {stage === 'problem' && status.problem && <Message tone="problem">{status.problem}</Message>}
       {stage === 'problem' && deviceId && <Button look="raised" onClick={() => setAsking('forget')}>I don’t use that device any more</Button>}
       {stage === 'problem' && !deviceId && <Button look="raised" disabled={isWorking} onClick={() => setAsking('again')}>Start syncing again</Button>}
-      {problem && stage !== 'passphrase' && <Message tone="problem">{problem}</Message>}
+      {problem && stage !== 'passphrase' && (stage !== 'synced' || !isOfSync) && <Message tone="problem">{problem}</Message>}
       {questions.length > 0 && (
         <>
           <SectionTitle>{questions.length === 1 ? 'One question' : `${questions.length} questions`}</SectionTitle>
           <Note>Two devices changed these before they had seen each other’s change. Your answer goes to all of them.</Note>
-          {questions.map((question) => <SyncQuestion key={`${question.kind} ${question.id} ${question.fields.join()}`} question={question} onProblem={setProblem} />)}
+          {questions.map((question) => <SyncQuestion key={`${question.kind} ${question.id} ${question.fields.join()}`} question={question} onProblem={say} />)}
         </>
       )}
-      {stage !== 'passphrase' && <Button look="raised" disabled={isWorking} onClick={() => void work(sync.now)}>{isWorking ? 'Syncing…' : 'Sync now'}</Button>}
+      {stage !== 'passphrase' && hasPass && <Button look="raised" disabled={isWorking} onClick={() => void work(sync.now)}>{isWorking ? 'Syncing…' : 'Sync now'}</Button>}
       {repairedAt !== null && <Message tone="plain"><strong>Your devices didn’t match, and the app put that right.</strong> That was {formatMoment(repairedAt)}. A backup from just before is under Backup.</Message>}
       <More isCentred name="options" label="More options" openLabel="Fewer options">
         <SectionTitle>How often to check</SectionTitle>
-        <HowOften sync={sync} onProblem={setProblem} />
+        <HowOften sync={sync} onProblem={say} />
         <SectionTitle>What was replaced</SectionTitle>
         <Note>When two devices change the same thing, the later change wins. Amounts are asked about instead.</Note>
         <ReplacedList replaced={replaced} />

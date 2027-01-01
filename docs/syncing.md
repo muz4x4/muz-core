@@ -234,14 +234,16 @@ They are stored as in the design for big backups. A record holds only a checksum
 
 1. **Built, and on in Muz Core only:** reading and sending the files (`src/core/drive/syncing.ts`), and the screens (`SyncScreen.tsx`, `SyncParts.tsx`). Tested with pretend devices and a pretend Google only.
 2. Real devices, with made-up items. Until Muz has tried it, a new app starts with `sync` off.
-3. Attached files. An item that arrives without its file offers to get it from Google Drive, which works once the other device has made its next backup. Sending where a file is along with the item isn't built.
+3. Attached files. An item that arrives without its file offers to get it from Google Drive, which works once the other device has made its next backup. Until then the other devices' backups aren't complete either, and they say which device to open. After that they name the same file in Drive and don't send another. Sending where a file is along with the item isn't built.
 4. Moving an app, and the gaps in section 6, before the app that needs them.
 
 **On the screens**
 - The question about two values uses `fields` in `records.ts` for what each field is called and how its value is written. A field left out there isn't shown.
 - An answer to a question that has changed since it was shown is refused, and the new one shows.
 - Restore syncs first, so that it knows of every change so far. Offline it goes ahead, and is joined with the others' changes later. It says that the other devices change too.
-- Disconnecting Google Drive offers to bin this device's two sync files. That also turns syncing off here, so it has to be turned on again after connecting.
+- Disconnecting Google Drive offers to bin this device's two sync files, after one last sync. Another device that hasn't been opened since never gets the changes in them, and the app says so first. That also turns syncing off here, so it has to be turned on again after connecting.
+- What is typed into a record and not saved yet remembers how the record was. If that changes meanwhile, Save asks which to keep. If it was deleted, Save brings it back whole. An app's own editor does this with `from` in the draft, `changedMeanwhile` and `AskWhich`.
+- A passphrase that was lost needn't stop syncing: the files under it can be left out, and go to the bin in Drive.
 
 **Known limits**
 1. If a second device is turned on within seconds of the first, Google's list may not show the first one's files yet. It then thinks that Drive is empty and doesn't ask. Both sets are put together a little later, as under **Put both together**.

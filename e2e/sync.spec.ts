@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from '@playwright/test';
 import { createPretendGoogle, type PretendGoogle } from '../src/core/drive/pretendGoogle';
 import { connect, goThroughGoogle, moreOptions, pretend } from './googleSteps';
 import { addItem, backToList, choosePassphrase, PASSPHRASE, skipSetup } from './steps';
@@ -15,6 +15,32 @@ const syncNow = async (page: Page) => {
   await expect(page.getByRole('button', { name: 'Sync now' })).toBeEnabled();
 };
 const isSynced = (page: Page) => expect(sign(page)).toHaveAccessibleName('Syncing: synced');
+
+const GOOGLE = 'https://www.googleapis.com/**';
+/** `setOffline` leaves a pretend Google within reach. */
+const cutOff = (route: Route) => route.abort();
+const openHat = async (page: Page) => {
+  await page.evaluate(() => { location.hash = '#/'; });
+  await page.getByRole('button', { name: /^Hat/ }).first().click();
+};
+const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
+
+/** Two that sync, of which the second looks every 3 seconds. */
+async function pair(page: Page, browser: Browser, use: object, google: PretendGoogle): Promise<Page> {
+  await pretend(page, google);
+  await connect(page);
+  await openSync(page);
+  await turnOn(page);
+  await isSynced(page);
+  const other = await another(browser, use, google);
+  await turnOn(other);
+  await other.getByLabel(/^The passphrase .* uses$/).fill(PASSPHRASE);
+  await other.getByRole('button', { name: 'Unlock and sync' }).click();
+  await isSynced(other);
+  await moreOptions(other);
+  await other.getByRole('button', { name: /^Every 3 seconds/ }).click();
+  return other;
+}
 
 /** A second device, signed in, with a passphrase of its own. */
 async function another(browser: Browser, use: object, google: PretendGoogle): Promise<Page> {
@@ -51,7 +77,7 @@ test('two devices stay the same, and ask when they don’t agree on an amount', 
   await expect(other.getByRole('button', { name: /^Hat/ })).toBeVisible();
 
   // Both change the same amount, and neither has seen the other's.
-  await other.context().setOffline(true);
+  await other.route(GOOGLE, cutOff);
   for (const [device, amount] of [[page, '25'], [other, '30']] as const) {
     await device.evaluate(() => { location.hash = '#/'; });
     await device.getByRole('button', { name: /^Hat/ }).click();
@@ -60,7 +86,7 @@ test('two devices stay the same, and ask when they don’t agree on an amount', 
   }
   await syncNow(page);
   await isSynced(page);
-  await other.context().setOffline(false);
+  await other.unroute(GOOGLE, cutOff);
   await syncNow(other);
   await expect(sign(other)).toHaveAccessibleName('Syncing: 1 question');
   await expect(other.getByText('Amount: which is right?')).toBeVisible();
@@ -114,5 +140,77 @@ test('asks before it joins two lists, and can be turned off and left', async ({ 
   await other.getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(sign(other)).toHaveCount(0);
   await expect.poll(() => google.in('muz-core', 'sync').length).toBe(2);
+  await other.context().close();
+});
+
+test('loses nothing typed while another device changes or deletes the same item', async ({ page, browser }, { project }) => {
+  const other = await pair(page, browser, project.use, createPretendGoogle());
+  await openHat(other);
+  await other.getByLabel('Amount').fill('30');
+  await openHat(page);
+  await page.getByLabel('Amount').fill('25');
+  await save(page);
+  await syncNow(page);
+  const question = other.getByRole('alertdialog', { name: 'This changed while you were typing' });
+  // It asks only once the other change is here.
+  await other.waitForTimeout(5000);
+  await save(other);
+  await expect(question).toContainText('Amount: 30');
+  await question.getByRole('button', { name: /^Use the other/ }).click();
+  await expect(other.getByLabel('Amount')).toHaveValue('25.00');
+
+  await other.getByLabel('Title', { exact: true }).fill('Hat, blue');
+  await openHat(page);
+  await page.getByRole('button', { name: 'Delete item' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('from all your devices');
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByLabel('Amount')).toHaveCount(0);
+  await syncNow(page);
+  await expect(other.getByText('This item was deleted on another device.')).toBeVisible({ timeout: 15_000 });
+  await expect(other.getByLabel('Amount')).toHaveValue('25.00');
+  await save(other);
+  await expect(other.getByRole('button', { name: /^Hat, blue.*25\.00/ })).toBeVisible();
+  await other.context().close();
+});
+
+test('keeps syncing when Disconnect fails, and a question needs no Google', async ({ page, browser }, { project }) => {
+  const other = await pair(page, browser, project.use, createPretendGoogle());
+  await other.route(GOOGLE, cutOff);
+  for (const [device, amount] of [[page, '25'], [other, '30']] as const) {
+    await openHat(device);
+    await device.getByLabel('Amount').fill(amount);
+    await save(device);
+  }
+  await syncNow(page);
+  await other.evaluate(() => { location.hash = '#/backup'; });
+  await moreOptions(other);
+  await other.getByRole('button', { name: /^Disconnect Google Drive/ }).click();
+  await other.getByRole('checkbox').check();
+  await expect(other.getByText('Open the app on your other devices first.')).toBeVisible();
+  await other.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(other.getByText(/Nothing was disconnected/)).toBeVisible();
+  await other.getByRole('button', { name: 'Cancel' }).click();
+  await expect(sign(other)).toHaveCount(1);
+
+  await other.unroute(GOOGLE, cutOff);
+  await expect(sign(other)).toHaveAccessibleName('Syncing: 1 question', { timeout: 20_000 });
+  await other.route(GOOGLE, cutOff);
+  // The pass has run out, and there is no connection to get another.
+  await other.evaluate(() => new Promise<void>((done) => {
+    const open = indexedDB.open('muz-core');
+    open.onsuccess = () => {
+      const change = open.result.transaction('settings', 'readwrite');
+      const settings = change.objectStore('settings');
+      const kept = settings.get('googleSession');
+      kept.onsuccess = () => settings.put({ ...kept.result, token: '' }, 'googleSession');
+      change.oncomplete = () => { open.result.close(); done(); };
+    };
+  }));
+  await openSync(other);
+  await other.reload();
+  await other.getByRole('button', { name: /^25\.00/ }).click();
+  await expect(other.getByText('Amount: which is right?')).toHaveCount(0);
+  await openHat(other);
+  await expect(other.getByLabel('Amount')).toHaveValue('25.00');
   await other.context().close();
 });

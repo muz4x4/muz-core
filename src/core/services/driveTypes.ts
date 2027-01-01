@@ -59,7 +59,7 @@ export interface SyncStatus {
 /** What turning syncing on came to. `needs` is something only the user can give. */
 export type StartAnswer =
   | { isDone: true }
-  | { needs: 'passphrase'; /** Such as `iPad`. */ device: string }
+  | { needs: 'passphrase'; /** Such as `iPad`. */ device: string; deviceId: string }
   | { needs: 'choice'; /** What the other devices have. */ counts: Record<string, number> }
   | { needs: 'account'; /** The one it synced through before. */ was: string }
   | { problem: string };
@@ -69,6 +69,8 @@ export interface StartAnswers {
   passphrase?: string;
   /** Leaves the old account's devices behind. */
   isNewAccount?: boolean;
+  /** Bins the sync files of this device, whose passphrase the user no longer has. */
+  leaveOut?: string;
 }
 /** Keeps this device the same as the user's others. */
 export interface DriveSync {
@@ -80,7 +82,7 @@ export interface DriveSync {
   unlock(passphrase: string): Promise<string | null>;
   /** For a device that is no longer used, so its files can't be written again. They go to the Drive bin. */
   forget(deviceId: string): Promise<string | null>;
-  /** For a user who is leaving Google Drive. Turns syncing off here, and bins this device's own files there. */
+  /** For a user who is leaving Google Drive. Syncs once more, turns syncing off here, and bins this device's own files there. */
   leave(): Promise<string | null>;
   /** Reads everything again and puts right whatever differs, after a safety copy. */
   startAgain(): Promise<string | null>;

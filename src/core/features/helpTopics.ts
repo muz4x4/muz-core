@@ -46,7 +46,7 @@ export function coreTopics({ encrypt, drive, files, sync, isDriveOn, whyInstall 
         { title: 'An icon of its own', points: [`${whyInstall} You still need backups.`] },
       ],
     },
-    ...(drive && sync ? [syncHelp(encrypt)] : []),
+    ...(drive && sync ? [syncHelp(encrypt, files)] : []),
     {
       title: 'Updates',
       simple: [
@@ -87,7 +87,7 @@ const driveHelp = (files: CoreConfig['files'], isLocked: boolean, isSynced: bool
   ) },
 ];
 
-const syncHelp = (isLocked: boolean): HelpTopic => ({
+const syncHelp = (isLocked: boolean, files: CoreConfig['files']): HelpTopic => ({
   title: 'Syncing',
   simple: some(
     'Syncing keeps the app the same on all your devices. It’s your choice: open Settings, then Syncing, on each one.',
@@ -105,8 +105,13 @@ const syncHelp = (isLocked: boolean): HelpTopic => ({
       'Different parts of it are joined. For the same part, the later change wins, except for amounts, which you’re asked about.',
       'Syncing, under More options, lists what was replaced.',
       'If one device deletes something that another has changed, it stays.',
+      'If something changes elsewhere while you’re typing in it, the app asks which to keep when you save.',
       'Undo stops at a change that came from another device.',
     ] },
+    ...(files ? [{ title: 'Attached files', points: [
+      'The item arrives first. Its file goes to Google Drive with the next backup on the device where you attached it, so leave the app open there until the backup light is green.',
+      'On your other devices, open the item and tap Get it from Google Drive.',
+    ] }] : []),
     { title: 'If something goes wrong', points: some(
       'The app compares your devices by itself. If they don’t match, it makes a backup, reads everything again and puts it right.',
       'If that doesn’t last, it stops and says so. Open Syncing, then tap Start syncing again.',

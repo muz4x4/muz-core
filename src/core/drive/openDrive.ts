@@ -175,6 +175,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   };
   function isSyncDue(): boolean {
     if (!syncing || !isSyncOn() || !isRightAccount()) return false;
+    // `syncAfter` spaces these out. However seldom the user wants it to check, it shouldn't say Offline until then.
+    if (isOffline && now() >= syncAfter) return true;
     const since = Math.abs(now() - lookedAt);
     // What keeps it from sending won't be gone within a second.
     if (!syncing.canSend()) return since >= (syncing.isWaiting() ? SYNC_EVERY : Math.max(every.get(), SYNC_EVERY));
@@ -228,7 +230,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const [email, expected] = [await google.email(), signIn.email()];
     if (expected && email.toLowerCase() !== expected.toLowerCase()) {
       await signIn.dropToken(true);
-      throw new JobError(`You signed in as ${email}, but this device uses ${expected}. Nothing was sent. Sign in as ${expected}, or disconnect first to change accounts.`);
+      // Whichever job noticed, every screen that asks for a sign-in has to say why.
+      problem = `You signed in as ${email}, but this device uses ${expected}. Nothing was sent. Sign in as ${expected}, or disconnect first to change accounts.`;
+      throw new JobError(problem);
     }
     if (!expected) {
       await signIn.setEmail(email);
@@ -452,6 +456,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return backupsToKeep(backups.filter((file) => !isDone(file)), restores, now());
   };
 
+  const searched = new Map<string, Set<string>>();
   /** Looks in the backups for files that this device has lost track of. `mayUse` says which of those in Drive will do. */
   async function searchFor(wanted: readonly FileRef[], there: readonly DriveFile[], mayUse: (file: DriveFile) => boolean) {
     /** False if a backup couldn't be had, so that something may still turn up. */
@@ -465,10 +470,14 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     for (const backup of there) {
       if (left.size === 0) break;
       if (backup.uses === 0 || (backup.role !== 'backup' && backup.role !== 'rollback')) continue;
+      const name = `${backup.id} ${backups.lockName()}`;
+      const without = searched.get(name) ?? new Set();
+      if ([...left].every((file) => without.has(file))) continue;
+      let isRead = true;
       const text = await google.read(backup).catch((error: unknown) => {
         if (!(error instanceof DriveError) || error.reason === 'signed-out' || error.reason === 'unreachable') throw error;
         // Whatever is wrong with this one mustn't stop everything else.
-        if (error.reason !== 'gone') isSure = false;
+        if (error.reason !== 'gone') isSure = isRead = false;
         return null;
       });
       const opened = text === null ? null : await backups.open(text).catch(() => null);
@@ -477,6 +486,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         const inDrive = id === undefined ? undefined : usable.get(id);
         if (id !== undefined && inDrive && (inDrive.sum ?? kept.sum) === kept.sum && left.delete(file)) found[file] = { ...kept, id };
       }
+      // A backup never changes, so it needn't be fetched again for the same ones.
+      if (isRead) searched.set(name, new Set([...without, ...left]));
     }
     return { found, isSure };
   }
@@ -485,18 +496,20 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   const notFound = new Map<string, Timestamp>();
   /** What was found while the place for files couldn't be opened. */
   const carried: Awaited<ReturnType<typeof searchFor>>['found'] = {};
-  const isOwn = ({ deviceId }: DriveFile) => deviceId === record.deviceId;
+  /** While the devices sync, a file attached on one of them is sent by that one, and the others only name it. */
+  const mayName = ({ deviceId }: DriveFile) => deviceId === record.deviceId || isSyncOn();
+  const searchAgain = (isSure: boolean): Timestamp => (isSyncOn() ? now() + RETRY_LATER : isSure ? Infinity : now() + SEARCH_AGAIN);
   /**
    * `sort`, but it first tries to find what is neither on this device nor known to be in Drive. The browser can lose one
-   * database and keep another. Only what this device sent counts, because another device clears out its own.
+   * database and keep another. Without syncing only what this device sent counts.
    */
   async function sortFiles(refs: readonly FileRef[], there: readonly DriveFile[]) {
     const sorted = await sender.sort(refs);
     const wanted = sorted.lost.filter(({ file }) => now() >= (notFound.get(file) ?? 0));
     if (wanted.length === 0) return sorted;
-    const { found, isSure } = await searchFor(wanted, there, isOwn);
+    const { found, isSure } = await searchFor(wanted, there, mayName);
     for (const [file, kept] of Object.entries(found)) await sender.adopt(file, kept);
-    for (const { file } of wanted) if (!found[file]) notFound.set(file, isSure ? Infinity : now() + SEARCH_AGAIN);
+    for (const { file } of wanted) if (!found[file]) notFound.set(file, searchAgain(isSure));
     return sender.sort(refs);
   }
 
@@ -514,9 +527,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       if (error instanceof DriveError) throw error;
       const wanted = refs.filter(({ file }) => !carried[file] && now() >= (notFound.get(file) ?? 0));
       if (wanted.length > 0) {
-        const { found, isSure } = await searchFor(wanted, there, isOwn);
+        const { found, isSure } = await searchFor(wanted, there, mayName);
         Object.assign(carried, found);
-        for (const { file } of wanted) if (!found[file]) notFound.set(file, isSure ? Infinity : now() + SEARCH_AGAIN);
+        for (const { file } of wanted) if (!found[file]) notFound.set(file, searchAgain(isSure));
       }
       const isThere = ({ file }: FileRef) => carried[file] !== undefined && there.some(({ id, sum }) => id === carried[file]?.id && (sum ?? carried[file]?.sum) === carried[file]?.sum);
       return { there: Object.fromEntries(refs.filter(isThere).map(({ file }) => [file, carried[file] as (typeof carried)[string]])), pending: [], lost: refs.filter((ref) => !isThere(ref)) };
@@ -597,7 +610,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       }
     }
     const [first] = lost;
-    if (first && !refusal) refusal = new StuckError(`“${first.name}”${lost.length > 1 ? ` and ${lost.length - 1} more` : ''} can’t be found on this device or in Google Drive. Attach it again, or take it off its item.`);
+    const which = first && `“${first.name}”${lost.length > 1 ? ` and ${lost.length - 1} more` : ''}`;
+    // Taking it off here would take it off on the device that has it.
+    if (which && !refusal) refusal = new StuckError(isSyncOn() ? `${which} ${lost.length > 1 ? 'haven’t' : 'hasn’t'} arrived in Google Drive yet. Open the app on the device where you attached ${lost.length > 1 ? 'them' : 'it'}, and leave it open until its backup light is green.` : `${which} can’t be found on this device or in Google Drive. Attach it again, or take it off its item.`);
     // From here on it is an ordinary backup, which has to finish.
     sending = null;
     if (!refusal || record.isBehind) await sendBackup();
@@ -905,7 +920,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       return job(async () => {
         const there = await google.list();
         const found = { ...(await searchFor([ref], there, () => true)).found, ...(await findFiles([ref], {}, there)) };
-        if (!found[ref.file]) return 'It isn’t in Google Drive either, as far as this device can tell.';
+        if (!found[ref.file]) return isSyncOn() ? 'It isn’t in Google Drive yet. Open the app on the device where you attached it, and leave it open until its backup light is green.' : 'It isn’t in Google Drive either, as far as this device can tell.';
         const broken = await bringFiles(parts.files, [ref], found, ({ id }, from, to) => google.readPart(id as string, from, to), (_, done) => say(`Getting ${ref.name}`, done / (ref.size || 1)));
         return broken.length > 0 ? 'The one in Google Drive is damaged.' : null;
       }).catch(textOf);
