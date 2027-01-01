@@ -1073,4 +1073,27 @@ describe('clearing out of Google Drive', () => {
     await days(core, 20);
     expect(filesThere()).toHaveLength(0);
   });
+
+  it('keeps the key of a file in the bin while Google’s list still has it', async () => {
+    const { core, ref, contents, document } = await unused();
+    dropOld();
+    await days(core, 13);
+    const late = filesThere()[0];
+    if (!late) throw new Error('The file should still be there');
+    // Google's list goes on showing it, but a question about the file itself knows better.
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      const isList = new URL(address).searchParams.has('q');
+      const was = late.trashed;
+      if (isList) late.trashed = false;
+      try { return await google.fetch(address, options); } finally { if (isList) late.trashed = was; }
+    });
+    await days(core, 8);
+    expect(late.trashed).toBe(true);
+    await core.fileStore.drop(ref.file);
+    await core.real.edit(() => document);
+    await wait(core);
+    expect(late.trashed).toBe(false);
+    expect(await core.drive.bringBack(ref)).toBeNull();
+    expect((await contentsOf(core, ref))?.equals(contents)).toBe(true);
+  });
 });

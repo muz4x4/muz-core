@@ -75,6 +75,8 @@ export function createClearing({ google, backups, store, deviceId, account, file
       for (const [file, sent] of await store.sent.all()) {
         giveWay();
         if (sent.binnedAt !== undefined && sent.account === account() && isOurs(there.get(sent.id), sent)) {
+          // The list can be behind. Taken at its word, the key of a file in the bin would be forgotten.
+          if (!isOurs(await google.look(sent.id), sent)) continue;
           // Google never binned it, or the user has taken it out again. So it starts from the beginning.
           const { binnedAt: _binnedAt, ...rest } = sent;
           await store.sent.set(file, { ...rest, isThere: true });
