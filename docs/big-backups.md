@@ -51,6 +51,8 @@ Written before building (1 January 2027), and brought up to date with 0.5.0 as b
 7. **Not counted:** a device that got an item by syncing, was closed before its next backup, and then stayed away for over six weeks. If it brings back an item that was deleted elsewhere meanwhile, the file may be gone.
 8. **The device keeps the key of what it has binned.** If an item uses the file again, such as after a deletion that another device's change undid, the app takes it back out of the bin. If it is gone from there too, it is sent again from the device, if it is still there.
 
+**One Google account only.** An app can't see the backups in another person's Drive. So before attached files are ever shared with somebody else, this must be changed to leave shared ones alone.
+
 **So it can take a year, or longer.** The last backup of each month is kept for a year, and one that has the file keeps it in Drive. The newest backup of a device that is gone stays for good, and so does what it needs. A big file deleted by mistake can be had back for as long.
 
 To save data, the device notes which backup still needs a file, and reads no backups again until that one is gone.
