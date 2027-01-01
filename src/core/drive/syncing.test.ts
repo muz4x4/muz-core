@@ -131,6 +131,8 @@ async function copyOf(a: Device): Promise<Device> {
 }
 const syncFiles = () => google.in(APP, 'sync');
 const reads = () => google.asked.filter((asked) => /^GET .*files\/\w/.test(asked)).length;
+/** Only the number of each file, and so the least that can be asked. */
+const SMALL = 'GET /drive/v3/files versions';
 const uploads = () => google.asked.filter((asked) => asked.includes('/upload/')).length;
 
 describe('turning it on', () => {
@@ -228,9 +230,16 @@ describe('everyday', () => {
   it('asks one small question when nothing is new, and fetches only the small file when something is', async () => {
     const [a, b] = await devices() as [Device, Device];
     await settleDown([a, b]);
+    await b.look();
     google.asked.length = 0;
     await b.look();
-    expect(google.asked).toEqual(['GET /drive/v3/files']);
+    expect(google.asked).toEqual([SMALL]);
+    // Now and then it asks for everything, because some things come due by time alone.
+    ahead += 6 * MINUTE;
+    await b.look();
+    expect(google.asked).toEqual([SMALL, 'GET /drive/v3/files']);
+    await b.look();
+    expect(google.asked.at(-1)).toBe(SMALL);
     await a.put('hat', { name: 'Red hat' });
     await a.look();
     expect(uploads()).toBe(1);

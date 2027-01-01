@@ -99,7 +99,7 @@ export function createPretendGoogle(email = 'made-up') {
       const body = bytes.toString();
       google.biggest = Math.max(google.biggest, bytes.length);
       const url = new URL(address);
-      google.asked.push(`${method} ${url.pathname}`);
+      google.asked.push(`${method} ${url.pathname}${url.searchParams.get('fields') === 'files(id,version)' ? ' versions' : ''}`);
       if (google.fault === 'drop') return null;
       if (url.pathname === '/generate_204') return { status: 204, body: '' };
       if (google.fault) return google.fault;
@@ -148,7 +148,7 @@ export function createPretendGoogle(email = 'made-up') {
       }
       if (method === 'POST') return reply(show(google.put(JSON.parse(body))));
       const [owner, role] = [...(url.searchParams.get('q') ?? '').matchAll(/value='([^']+)'/g)].map(([, value]) => value);
-      return reply({ files: [...files.values()].filter((file) => !file.trashed && file.appProperties['app'] === owner && (!role || file.appProperties['role'] === role) && (google.listsAfter === 0 || clock - Date.parse(file.createdTime) >= google.listsAfter)).map(show) });
+      return reply({ files: [...files.values()].filter((file) => !file.trashed && file.appProperties['app'] === owner && (!role || file.appProperties['role'] === role) && (google.listsAfter === 0 || clock - Date.parse(file.createdTime) >= google.listsAfter)).map(url.searchParams.get('fields') === 'files(id,version)' ? (file) => ({ id: file.id, version: versionOf(file) }) : show) });
     },
     spoil: (data: Buffer): Buffer => {
       const text = data.toString('latin1');
@@ -194,7 +194,9 @@ export function createPretendGoogle(email = 'made-up') {
 }
 export type PretendGoogle = ReturnType<typeof createPretendGoogle>;
 
+/** Goes by everything that is in it, so a file that a test alters counts as changed too. Google counts up, which makes no difference here. */
+const versionOf = ({ name, bytes, modifiedTime, appProperties }: PretendFile) => String(parseInt(createHash('sha256').update(JSON.stringify([name, modifiedTime, appProperties])).update(bytes).digest('hex').slice(0, 12), 16));
 const describe = (file: PretendFile, hidesSums: boolean) => ({
-  id: file.id, name: file.name, size: String(file.bytes.length), createdTime: file.createdTime, modifiedTime: file.modifiedTime, appProperties: file.appProperties, trashed: file.trashed,
+  id: file.id, name: file.name, size: String(file.bytes.length), createdTime: file.createdTime, modifiedTime: file.modifiedTime, appProperties: file.appProperties, trashed: file.trashed, version: versionOf(file),
   ...(hidesSums ? {} : { sha256Checksum: createHash('sha256').update(file.bytes).digest('hex') }),
 });
