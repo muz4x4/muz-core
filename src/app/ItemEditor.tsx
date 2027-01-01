@@ -84,9 +84,12 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | nul
     if ((await write(fields)) && isAlone) goBack();
   }
   async function remove(): Promise<void> {
+    const from = location.hash;
     setIsAsking(false);
     drafts.keep(null);
     if ((await store.edit((records) => deleteItems(records, new Set([id])))) !== null) return;
+    // As after a save.
+    if (location.hash !== from) return;
     if (isAlone) goBack();
     else goInstead('');
   }

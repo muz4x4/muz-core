@@ -23,7 +23,11 @@ const openHat = async (page: Page) => {
   await page.evaluate(() => { location.hash = '#/'; });
   await page.getByRole('button', { name: /^Hat/ }).first().click();
 };
-const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
+const save = async (page: Page) => {
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // Beside the list the item stays open, and leaving it before it has saved brings up a question.
+  await expect(page.getByText('Not saved yet.')).toHaveCount(0);
+};
 
 /** Two that sync, of which the second looks every 3 seconds. */
 async function pair(page: Page, browser: Browser, use: object, google: PretendGoogle): Promise<Page> {
@@ -82,7 +86,7 @@ test('two devices stay the same, and ask when they don’t agree on an amount', 
     await device.evaluate(() => { location.hash = '#/'; });
     await device.getByRole('button', { name: /^Hat/ }).click();
     await device.getByLabel('Amount').fill(amount);
-    await device.getByRole('button', { name: 'Save', exact: true }).click();
+    await save(device);
   }
   await syncNow(page);
   await isSynced(page);
@@ -154,7 +158,7 @@ test('loses nothing typed while another device changes or deletes the same item'
   const question = other.getByRole('alertdialog', { name: 'This changed while you were typing' });
   // It asks only once the other change is here.
   await other.waitForTimeout(5000);
-  await save(other);
+  await other.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(question).toContainText('Amount: 30');
   await question.getByRole('button', { name: /^Use the other/ }).click();
   await expect(other.getByLabel('Amount')).toHaveValue('25.00');
