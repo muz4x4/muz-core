@@ -138,6 +138,25 @@ test('a download that stalls while saving is dropped, so the next version can ar
   }
 });
 
+test('a new version arrives by itself though there was no connection when the app was come back to', async ({ page }) => {
+  test.setTimeout(60_000);
+  const site = await openSite(BUILD);
+  try {
+    await openWithData(page, site, '');
+    site.release(BUILD);
+    site.goDown();
+    await site.waitForLook(() => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))));
+    // The browser looks once by itself a moment after a page opens, and that mustn't be what finds it.
+    await page.waitForTimeout(3_000);
+    const opened = page.waitForEvent('load', { timeout: 30_000 });
+    site.comeBackUp();
+    await opened;
+    await expectHat(page);
+  } finally {
+    site.close();
+  }
+});
+
 test('a new version that the browser never brings is loaded from the start, and saved data stays', async ({ page }) => {
   test.setTimeout(60_000);
   const site = await openSite(BUILD);

@@ -10,7 +10,7 @@ const SWITCH_WITHIN = 3_000;
 const LOOK_EVERY = 5_000;
 const SLOW_AFTER = 60_000;
 const OVERDUE_AFTER = 60_000;
-/** Waits this long after each failed download. After the last, it waits for the next check. */
+/** Waits this long after each failed download, and each look that got no answer. After the last, it waits for the next check. */
 const RETRY_AFTER = [10_000, 60_000, 5 * 60_000];
 /**
  * When a newer version is out but the browser finds nothing, it looks again 1, 5 and 10 minutes after the first time. For up to
@@ -105,8 +105,13 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   let takingOver: ReturnType<typeof setTimeout> | undefined;
   let waitingLong: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
+  let retrying: ReturnType<typeof setTimeout> | undefined;
   let looks = 0;
   let lookingAgain: ReturnType<typeof setTimeout> | undefined;
+  /** Looks in a row that failed. */
+  let failedLooks = 0;
+  let isSilenceNoted = false;
+  let tryingAgain: ReturnType<typeof setTimeout> | undefined;
   /** A newer version is out, but the browser hasn't brought it. The app then says it is ready, and gets it by reopening. */
   let isCutOff = false;
   /** The new version has arrived, but only the worker in use can see it. This page has lost touch with it. */
@@ -235,7 +240,12 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     state.set({ stage: 'current' });
     const wait = RETRY_AFTER[failures];
     failures += 1;
-    if (wait !== undefined) setTimeout(() => void look(), wait);
+    if (wait === undefined) return;
+    clearTimeout(retrying);
+    retrying = setTimeout(() => {
+      retrying = undefined;
+      void look();
+    }, wait);
   }
 
   /** Asks for the browser's record of this app's versions. It may never answer, so nothing else waits for it. */
@@ -270,6 +280,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
         // Time asleep doesn't count, because the app couldn't switch then.
         sayReady(now.version);
       }
+      startTriesAfresh();
       void look();
       quietMoment.cameBack();
     });
@@ -286,15 +297,30 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     if (!canUpdate()) return 'newest';
     if (!registration) await connect();
     const [, published] = await Promise.all([within(ANSWER_WITHIN, registration?.update()), publishedVersion()]);
+    if (published !== null) isSilenceNoted = false;
     // A device that slept can miss the events that say a version is on its way or here.
     if (state.get().stage === 'current' && registration?.waiting && isStored()) announce();
     if (state.get().stage === 'current' && isStored()) follow(registration?.installing);
     if (state.get().stage !== 'current') return 'found';
 
-    if (published === null) return 'failed';
-    if (!isNewer(published, version)) return 'newest';
-    // A failed download has its own tries first.
-    if (failures > 0 && failures <= RETRY_AFTER.length) return 'failed';
+    if (published === null) {
+      // Once, or a long time without a connection would push everything else out of the history.
+      if (!isSilenceNoted) history.note('No answer when looking for a new version');
+      isSilenceNoted = true;
+      tryAgainSoon(isPatient);
+      return 'failed';
+    }
+    if (!isNewer(published, version)) {
+      startTriesAfresh();
+      return 'newest';
+    }
+    // A failed download has its own tries first. This look can be the one that was waited for, and then nothing else comes after
+    // it. While one is still waited for, another look could start a download early and use up its tries.
+    if (failures > 0 && failures <= RETRY_AFTER.length) {
+      if (!retrying) tryAgainSoon(isPatient);
+      return 'failed';
+    }
+    startTriesAfresh();
     // The first version to be stored can be newer than this page. Opening afresh before it is here would only bring this one back.
     if (registration?.installing) {
       follow(registration.installing);
@@ -305,6 +331,27 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     history.note('A new version is out, but the browser hasn’t brought it');
     sayReady(published);
     return 'found';
+  }
+
+  /**
+   * A device that has just woken can take a moment to connect. Without this, one look that failed then left the old
+   * version up until the next one, half an hour later (1 January 2027).
+   */
+  function tryAgainSoon(isPatient: boolean): void {
+    const wait = RETRY_AFTER[failedLooks];
+    if (tryingAgain || wait === undefined) return;
+    failedLooks += 1;
+    tryingAgain = setTimeout(() => {
+      tryingAgain = undefined;
+      void look(isPatient);
+    }, wait);
+  }
+
+  /** Without letting go of a long wait, coming back to the app would have to sit it out. */
+  function startTriesAfresh(): void {
+    failedLooks = 0;
+    clearTimeout(tryingAgain);
+    tryingAgain = undefined;
   }
 
   /** False once it has looked often enough. */
