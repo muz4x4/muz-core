@@ -198,6 +198,8 @@ test('says what went wrong, and the screens fit at 320 points', async ({ page })
   const google = createPretendGoogle('a-rather-long-made-up-address-that-has-to-wrap-somewhere');
   await pretend(page, google);
   await connect(page);
+  // The list of backups would otherwise meet the fault too, and say the same a second time.
+  await expect(page.getByText('There’s no backup to go back to yet.')).toBeVisible();
   google.fault = { status: 403, body: 'storageQuotaExceeded' };
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(page.getByText('Your Google Drive is full.')).toBeVisible();
