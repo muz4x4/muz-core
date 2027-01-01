@@ -1,7 +1,7 @@
 import {
-  beginSaved, beginSync, canJoinChanges, changesSince, countRecords, countsIn, emptyData, fingerprint, followChanges, hasSeenTheSame, isBehindItself, isDifferent, isRecord, markChanges, markConfirmed, markRead, markWhole,
+  beginSaved, beginSync, canJoinChanges, changesSince, countsIn, emptyData, fingerprint, followChanges, hasSeenTheSame, isBehindItself, isDifferent, isRecord, markChanges, markConfirmed, markRead, markWhole,
   mergeCopy, needsWhole, newDeviceName, NewerVersionError, noteArrival, noteFor, noteTry, plainText, readCopy, recordsIn, renameDevice, repairWith, sentBefore, sharedWith, UnreadableDataError, wholeWith, withState, writeCopy,
-  type FileNote, type RecordKinds, type SharedCopy, type SyncSaved, type SyncState, type Timestamp,
+  type FileNote, type RecordKinds, type SavedData, type SharedCopy, type SyncSaved, type SyncState, type Timestamp,
 } from '../domain';
 import type { Backups, DataStore, StartAnswer, StartAnswers } from '../services';
 import { DriveError, sha256, type DriveFile, type GoogleDrive, type NewFile, type SyncPart } from './googleDrive';
@@ -21,6 +21,8 @@ const PAIR_WITHIN = 60_000;
 const DAMAGED_AGAIN = 10 * 60_000;
 /** The same when this device couldn't save what it read, or was busy. */
 const TRY_AGAIN = 30_000;
+/** And when it couldn't make a backup first, which can be big. */
+const BACK_UP_AGAIN = 10 * 60_000;
 /** Others' changes are passed on only this seldom, because their own files have them. */
 const PASS_ON_AFTER = 10 * 60_000;
 /** Trouble again within this time isn't something that putting right can cure. */
@@ -253,7 +255,7 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
         // Google refusing one file says nothing about the rest.
         if (error instanceof StartOver || (reason !== null && reason !== 'refused' && reason !== 'damaged')) throw error;
         if (saved().isStopped) return { is: 'problem', device: pair.device, deviceId: null, words: AGAIN };
-        if (isUnreadable(error) && saved().former.includes(id)) {
+        if (isUnreadable(error) && saved().former.includes(id) && !(await hasMore(pair))) {
           // From before this device took a new name, so nobody may ever send it again. Whatever could be read is joined.
           passedOver.set(id, { key, until: now() + DAMAGED_AGAIN, stop: null, isUsedUp: true });
           continue;
@@ -261,7 +263,7 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
         if (isOwnFault(error)) {
           const here: Stop = { is: 'problem', device: null, deviceId: null, words: wordsOf(error) };
           found = worse(found, here);
-          passedOver.set(id, { key, until: now() + TRY_AGAIN, stop: here });
+          passedOver.set(id, { key, until: now() + (error.name === 'JobError' ? BACK_UP_AGAIN : TRY_AGAIN), stop: here });
           continue;
         }
         const why: Stop = error instanceof NewerVersionError ? { is: 'update', device: pair.device, deviceId: id } : { is: 'problem', device: pair.device, deviceId: id, words: reason ? damagedWords(pair.device) : wordsOf(error) };
@@ -273,6 +275,26 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
   }
 
   const keyFor = ({ whole, changes }: Pair): string => plainText([changes && keyOf(changes), whole && keyOf(whole), backups.lockName()]);
+
+  /** Whether a small file, whose whole copy can't be read, still has something that isn't here. Another device may be able to use it. */
+  async function hasMore({ changes }: Pair): Promise<boolean> {
+    const opened = changes && await open(changes).catch((error: unknown) => {
+      if (isUnreadable(error)) return null;
+      throw error;
+    });
+    if (!opened) return false;
+    const { seen } = saved().state;
+    return opened.is === 'locked' || Object.entries(opened.read.copy.seen).some(([name, count]) => count > (Object.hasOwn(seen, name) ? seen[name] ?? 0 : 0));
+  }
+
+  /** Whether something has been sent since the list was made, by another device that goes by this name. */
+  async function isReplaced({ whole, changes }: Pair): Promise<boolean> {
+    for (const file of [whole, changes]) {
+      const really = file && await google.look(file.id);
+      if (really && keyOf(really) !== keyOf(file)) return true;
+    }
+    return false;
+  }
 
   async function binFiles({ whole, changes }: Pair): Promise<void> {
     for (const file of [whole, changes]) {
@@ -295,12 +317,11 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       const [mark, over] = [read[id], passedOver.get(id)];
       const isRead = mark !== undefined && (!pair.changes || mark.key === keyOf(pair.changes)) && (!pair.whole || mark.whole === pair.whole.goesWith);
       if (!isRead && !(over?.isUsedUp && over.key === keyFor(pair))) continue;
-      try {
-        await binFiles(pair);
-      } catch (error) {
-        if (error instanceof DriveError && error.reason === 'refused') continue;
-        throw error;
-      }
+      if (await isReplaced(pair)) continue;
+      await binFiles(pair).catch((error: unknown) => {
+        // It would only refuse again.
+        if (!(error instanceof DriveError) || error.reason !== 'refused') throw error;
+      });
       await save((kept) => ({ ...kept, former: kept.former.filter((name) => name !== id) }));
     }
   }
@@ -543,18 +564,21 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     const isNewKind = ([kind]: [string, unknown]) => !copies.some(({ records }) => Object.hasOwn(records, kind));
     const theirs = join(beginSync(Object.fromEntries(Object.entries(empty).filter(isNewKind)), kinds, me, device, 0));
     const inDrive = { ...data, records: recordsIn(theirs, empty) };
+    // What the app itself put there, and nobody has touched, is nothing to ask about.
+    const hasOwnRecords = ({ records }: SavedData) => Object.entries(records).some(([kind, all]) =>
+      !kinds[kind]?.isHidden && plainText(all) !== plainText(empty[kind]));
     const isSame = plainText(inDrive.records) === plainText(data.records);
-    const isBoth = found.size > 0 && countRecords(data, kinds) > 0 && countRecords(inDrive, kinds) > 0;
+    const isBoth = found.size > 0 && hasOwnRecords(data) && hasOwnRecords(inDrive);
     if (isBoth && !isSame && choice === undefined) return { needs: 'choice', counts: countsIn(inDrive, kinds) };
     // Its own data would count as new changes, so what Drive has is taken alone.
-    const takesDrive = found.size > 0 && (isSame || (isBoth ? choice === 'drive' : countRecords(data, kinds) === 0));
+    const takesDrive = found.size > 0 && (isSame || (isBoth ? choice === 'drive' : !hasOwnRecords(data)));
     if (isBoth && !isSame) await safetyCopy();
     let hasChanged = false;
     const read = Object.fromEntries([...found].map(([id, { note, key }]) => [id, { ...markRead(null, note.mark), key }]));
     const refusal = await real.sync((state) => {
       hasChanged = state.data !== data;
       if (hasChanged) return state.sync ?? null;
-      return beginSaved(takesDrive ? { ...theirs, replaced: [] } : join(beginSync(data.records, kinds, me, device, state.backup.lastChangeAt ?? 0, found.size > 0 ? theirs.records : undefined)), account(), version, read);
+      return beginSaved(takesDrive ? { ...theirs, replaced: [] } : join(beginSync(data.records, kinds, me, device, state.backup.lastChangeAt ?? 0, found.size > 0 ? Object.fromEntries(Object.entries(theirs.records).filter((entry) => !isNewKind(entry))) : undefined)), account(), version, read);
     }, takesDrive && !isSame);
     if (refusal !== null) return { problem: refusal };
     if (hasChanged) return { problem: 'Something changed on this device just now. Try again.' };

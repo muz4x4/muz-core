@@ -635,6 +635,61 @@ describe('faults that a review found', () => {
     expect([syncFiles().length, Object.keys(b.saved.state.devices).length, b.things]).toEqual([4, 2, a.things]);
   });
 
+  describe('what every copy of the app starts with', () => {
+    const named = (names: string[]) => () => Object.fromEntries(names.map((name) => [name, { name, price: 0 }]));
+    const thing = kinds()['things'] as RecordKinds[string];
+    const startingWith = (kind: RecordKinds, things: Record<string, SavedRecord> = {}) => device(things, PASSPHRASE, Object.assign(new Device(), { kinds: kind }));
+
+    it('takes what Drive has without asking if nobody has touched it', async () => {
+      const started = { things: { ...thing, first: named(['food', 'travel']) } };
+      const a = await startingWith(started, { hat: { name: 'Hat', price: 1 } });
+      await a.remove('food');
+      await a.start();
+      const b = await startingWith(started);
+      expect(await b.start({ passphrase: PASSPHRASE })).toEqual({ isDone: true });
+      expect(b.things).toEqual(a.things);
+    });
+
+    it('notes one that was deleted from a kind that the others don’t have yet', async () => {
+      const a = await startingWith({ things: thing }, { hat: { name: 'Hat', price: 1 } });
+      await a.start();
+      const both = { things: thing, places: { ...thing, first: named(['home', 'work']) } };
+      const b = await startingWith(both);
+      await b.core.real.edit((records) => ({ ...records, places: { work: records['places']?.['work'] ?? {} } }));
+      await b.start({ passphrase: PASSPHRASE });
+      await b.start({ choice: 'together' });
+      [a.kinds, a.version] = [both, '2.0.0'];
+      await a.open();
+      ahead += 11 * MINUTE;
+      await settleDown([a, b]);
+      for (const one of [a, b]) expect([Object.keys(one.core.real.get().data.records['places'] ?? {}), one.status?.repairedAt]).toEqual([['work'], null]);
+    });
+  });
+
+  it('leaves the files under its old name if another device has just sent there', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    const twin = await copyOf(a);
+    await a.put('pen', { name: 'Pen', price: 1 });
+    await a.look();
+    // Just after the twin has read a's files, as it sends its own.
+    const { put } = google;
+    let isSent = false;
+    google.put = (file) => {
+      const made = put(file);
+      const theirs = syncFiles().find(({ appProperties }) => appProperties['device'] === a.saved.state.me && appProperties['part'] === 'changes');
+      if (!isSent && theirs) Object.assign(theirs, { text: `${theirs.text} ` });
+      isSent = true;
+      return made;
+    };
+    const { me } = a.saved.state;
+    await twin.look();
+    google.put = put;
+    expect(isSent).toBe(true);
+    expect(syncFiles().filter(({ appProperties }) => appProperties['device'] === me)).toHaveLength(2);
+    expect(twin.saved.former).toEqual([me]);
+    await settleDown([b]);
+  });
+
   it('knows that one of the things every copy starts with was deleted', async () => {
     const first = () => ({ food: { name: 'Food', price: 0 } });
     const withFirst = async (things: Record<string, SavedRecord>) => {
@@ -755,6 +810,24 @@ describe('faults that a review found', () => {
     }
     await settleDown([a, b]);
     expect([a.status?.stage, b.status?.stage, syncFiles().length]).toEqual(['synced', 'synced', 4]);
+  });
+
+  it('keeps a small file under its old name while it has something that nobody else has read', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    await settleDown([a, b]);
+    const old = a.saved;
+    const { data } = a.core.real.get();
+    await a.put('cup', { name: 'Cup', price: 7 });
+    await a.look();
+    for (const file of syncFiles()) if (file.appProperties['device'] === old.state.me && file.appProperties['part'] === 'whole') Object.assign(file, { text: 'rubbish' });
+    await a.core.real.replaceAll(data, null);
+    await a.core.real.sync(() => old);
+    await a.look();
+    expect(a.status?.stage).toBe('problem');
+    await b.look();
+    ahead += 11 * MINUTE;
+    await settleDown([b, a]);
+    for (const one of [a, b]) expect([Object.keys(one.things).sort(), one.status?.stage]).toEqual([['cup', 'hat'], 'synced']);
   });
 
   it('sends its own changes as soon as ever while another device’s file is damaged', async () => {

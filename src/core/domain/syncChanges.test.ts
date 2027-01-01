@@ -148,6 +148,7 @@ describe('sending only what changed', () => {
     const tell = (to: Device, from: Device) => to.become(mergeCopy(to.state, plainCopy(from.state), kinds, to.now()));
     a.edit({ ...a.things, x: { name: 'Hat', price: 10, labels: ['p'] }, y: { name: 'Coat', price: 1, labels: [] } });
     tell(b, a);
+    tell(a, b);
     a.edit({ ...a.things, x: { name: 'Red hat', price: 11, labels: ['p', 'q'] }, z: { name: 'New', price: 5, labels: [] } });
     // As if b had lost all of that, but not the word that it had it.
     b.become({ ...b.state, seen: { ...b.state.seen, ...a.state.seen } });

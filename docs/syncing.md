@@ -148,7 +148,7 @@ Asked for by Muz on 31 December 2026.
 ## 5. A device that already has data
 
 1. **Drive is empty:** it sends what it has.
-2. **This device is empty, or holds the same:** it takes in Drive's copy without asking.
+2. **This device is empty, holds only what the app starts with, or holds the same:** it takes in Drive's copy without asking.
 3. **Both have different data:** the app shows how many records each has, and asks:
    - **Use Drive's copy.** Makes a backup of this device first, then replaces what is here.
    - **Put both together.** Records with the same ID are joined, and different amounts are asked about.
@@ -243,13 +243,14 @@ They are stored as in the design for big backups. A record holds only a checksum
 
 **Known limits**
 1. If a second device is turned on within seconds of the first, Google's list may not show the first one's files yet. It then thinks that Drive is empty and doesn't ask. Both sets are put together a little later, as under **Put both together**.
-2. A web app on an iPhone or iPad can't sync while it is closed.
-3. A deleted record's contents stay in the file, so that an edit elsewhere can bring it back whole. They could be cleared once every device has seen the deletion.
-4. A device whose clock is far ahead wins every unseen clash on a `later` field. The note says what was replaced.
-5. If a format step fails for a deleted item, only the deletion is kept. Should an edit elsewhere bring it back, an amount changed just before the deletion may not be asked about.
-6. When a device's data goes back in time, a change it hadn't sent when that copy was made, but sent later, counts twice. An item since deleted can come back, or a settled amount be asked again. Both are shown, and nothing is lost.
-7. A note from before a format change shows the value as it was then, such as dollars where the item now has cents. If two devices joined the same change on either side of the update, both values are listed.
-8. If a step makes one name of two, such as `Home` and `home`, and two devices each took out a different one, the name stays or goes depending on which came first, the update or the sync. Every device still ends the same.
+2. If a device's data was copied to another, and the first one sends a change in the very moment that the second bins the files under that name, the change waits until the first one is opened again. It then sends its files again.
+3. A web app on an iPhone or iPad can't sync while it is closed.
+4. A deleted record's contents stay in the file, so that an edit elsewhere can bring it back whole. They could be cleared once every device has seen the deletion.
+5. A device whose clock is far ahead wins every unseen clash on a `later` field. The note says what was replaced.
+6. If a format step fails for a deleted item, only the deletion is kept. Should an edit elsewhere bring it back, an amount changed just before the deletion may not be asked about.
+7. When a device's data goes back in time, a change it hadn't sent when that copy was made, but sent later, counts twice. An item since deleted can come back, or a settled amount be asked again. Both are shown, and nothing is lost.
+8. A note from before a format change shows the value as it was then, such as dollars where the item now has cents. If two devices joined the same change on either side of the update, both values are listed.
+9. If a step makes one name of two, such as `Home` and `home`, and two devices each took out a different one, the name stays or goes depending on which came first, the update or the sync. Every device still ends the same.
 
 ### If something ever replaces Drive
 

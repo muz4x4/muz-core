@@ -94,12 +94,15 @@ const nothingYet = (me: string, device: string): SyncState => ({ me, seen: { [me
 /**
  * Begins syncing with what is on this device. `at` is when it was last changed. `others` is what the other devices have
  * already. Something that every copy of the app starts with isn't this device's change, unless the others haven't got it.
+ * For a kind that none of them has had yet, they will all get it with an update, so one that is gone here was deleted.
  */
 export function beginSync(records: Records, kinds: RecordKinds, me: string, device: string, at: Timestamp, others?: SyncedRecords): SyncState {
   const start = Object.fromEntries(Object.entries(records).map(([name, saved]) => [name, Object.fromEntries(Object.entries(kinds[name]?.first?.() ?? {})
-    .filter(([id]) => Object.hasOwn(saved, id) && (!others || Object.hasOwn(others[name] ?? {}, id)))
+    .filter(([id]) => (others && !Object.hasOwn(others, name)) || (Object.hasOwn(saved, id) && (!others || Object.hasOwn(others[name] ?? {}, id))))
     .map(([id, record]) => [id, begin(record, kinds[name])]))]));
-  return noteChanges({ ...nothingYet(me, device), records: start }, {}, records, kinds, at);
+  const state = noteChanges({ ...nothingYet(me, device), records: start }, {}, records, kinds, at);
+  // Never 0, or a device that it hasn't met would seem to have seen all of it.
+  return { ...state, seen: { ...state.seen, [me]: Math.max(state.seen[me] ?? 0, 1) } };
 }
 
 /**
