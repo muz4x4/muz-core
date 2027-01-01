@@ -1,10 +1,11 @@
-import type { BackupRecord, SavedData } from '../domain';
+import type { BackupRecord, SavedData, SyncPlace } from '../domain';
 import type { Database } from './database';
 import { createSaveLimit, StuckSaveError } from './saveLimit';
 
 export interface DataState {
   data: SavedData;
   backup: BackupRecord;
+  sync?: SyncPlace;
 }
 
 export interface Repository {
@@ -28,7 +29,7 @@ export function createRepository(database: Database, appVersion: string, opened:
   /** Apart, so that a slow look doesn't refuse a save. */
   const limitLooks = createSaveLimit();
 
-  async function write({ data, backup }: DataState): Promise<void> {
+  async function write({ data, backup, sync }: DataState): Promise<void> {
     const transaction = database.transaction('data', 'readwrite');
     const saved = await transaction.store.get('current');
     if (!keepAside && (saved?.revision ?? 0) !== revision) {
@@ -37,7 +38,7 @@ export function createRepository(database: Database, appVersion: string, opened:
     }
     const last = typeof saved?.revision === 'number' ? saved.revision : 0;
     if (saved && keepAside) await transaction.store.put(saved, `unreadable-${last}`);
-    await transaction.store.put({ formats: data.formats, records: data.records, backup, revision: last + 1, savedBy: appVersion }, 'current');
+    await transaction.store.put({ formats: data.formats, records: data.records, backup, ...(sync ? { sync } : {}), revision: last + 1, savedBy: appVersion }, 'current');
     await transaction.done;
     revision = last + 1;
     keepAside = false;

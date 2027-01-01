@@ -31,8 +31,55 @@ export interface DriveState {
   isNearlyFull: boolean;
   /** The last backup was refused for want of room. */
   isFull: boolean;
+  /** Null in an app that doesn't sync. */
+  sync: SyncStatus | null;
   /** Whether to ask for a sign-in over whatever screen is open. */
   shouldRemind: boolean;
+}
+
+/**
+ * `ready` hasn't been turned on, `off` was turned off, and `lost` has to be turned on again because its details can't be
+ * read. `waiting` has changes to send or a check to make. From `sign-in` on, only the user can put it right.
+ */
+export type SyncStage = 'ready' | 'off' | 'lost' | 'waiting' | 'synced' | 'offline' | 'sign-in' | 'account' | 'passphrase' | 'update' | 'problem';
+export interface SyncStatus {
+  stage: SyncStage;
+  /** Whether this device has changes that the others can't get yet. */
+  isWaiting: boolean;
+  syncedAt: Timestamp | null;
+  /** For `passphrase` and `update`, the device that has a newer one, such as `iPad`. */
+  device: string | null;
+  problem: string | null;
+  /** When syncing last put itself right. */
+  repairedAt: Timestamp | null;
+}
+/** What turning syncing on came to. `needs` is something only the user can give. */
+export type StartAnswer =
+  | { isDone: true }
+  | { needs: 'passphrase'; /** Such as `iPad`. */ device: string }
+  | { needs: 'choice'; /** What the other devices have. */ counts: Record<string, number> }
+  | { needs: 'account'; /** The one it synced through before. */ was: string }
+  | { problem: string };
+export interface StartAnswers {
+  /** `drive` replaces what is here with the other devices' data, after a backup. `together` joins the two. */
+  choice?: 'together' | 'drive';
+  passphrase?: string;
+  /** Leaves the old account's devices behind. */
+  isNewAccount?: boolean;
+}
+/** Keeps this device the same as the user's others. */
+export interface DriveSync {
+  start(answers?: StartAnswers): Promise<StartAnswer>;
+  /** Sends what is still to go first, if it can. What is in Drive stays there. */
+  stop(): Promise<string | null>;
+  now(): Promise<string | null>;
+  /** After the passphrase was changed on another device. */
+  unlock(passphrase: string): Promise<string | null>;
+  /** Reads everything again and puts right whatever differs, after a safety copy. */
+  startAgain(): Promise<string | null>;
+  /** How often to look for other devices' changes, in milliseconds. */
+  every: Store<number>;
+  setEvery(every: number): Promise<string | null>;
 }
 
 export interface DriveSpace {
@@ -71,6 +118,8 @@ export interface DriveCopy {
 /** The optional part, in `src/core/drive`. Jobs resolve to the reason they weren't done, or null. */
 export interface Drive {
   state: Store<DriveState>;
+  /** Null in an app that doesn't sync. */
+  sync: DriveSync | null;
   /** Whether something is under way that closing the app would spoil. Sending attached files only goes on later. */
   isBusy(): boolean;
   /** Leaves for Google's page, and comes back to the screen that is open now. */
@@ -105,6 +154,7 @@ export interface DriveParts {
   config: CoreConfig;
   kinds: RecordKinds;
   settings: SettingsStore;
+  version: string;
   files: FileStore;
   real: DataStore;
   backups: Backups;

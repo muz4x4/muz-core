@@ -1,11 +1,13 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { BackupRecord, SavedData, Timestamp } from '../domain';
+import type { BackupRecord, SavedData, SyncPlace, Timestamp } from '../domain';
 
 /** Everything the user has saved, in one record, so a save can never be half done. */
 export interface SavedDocument extends SavedData {
   /** Goes up by one on every save, so two open copies of the app can't overwrite each other. */
   revision: number;
   backup: BackupRecord;
+  /** Missing until this device syncs. Never in a backup. */
+  sync?: SyncPlace;
   /** The version of the app that saved it. */
   savedBy: string;
 }

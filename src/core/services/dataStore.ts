@@ -1,4 +1,7 @@
-import { NEVER_CHANGED, recordBackup, recordChange, snoozeReminder, UnreadableDataError, type Records, type SavedData, type Timestamp } from '../domain';
+import {
+  NEVER_CHANGED, noteChanges, recordBackup, recordChange, recordsIn, settle, settleAll, snoozeReminder, UnreadableDataError, withState,
+  type Question, type RecordKinds, type Records, type SavedData, type SavedRecord, type SyncPlace, type SyncSaved, type Timestamp,
+} from '../domain';
 import { SaveRefusedError, StuckSaveError, type DataState, type Repository } from '../storage';
 import { createStore, type Store } from './store';
 
@@ -28,6 +31,13 @@ export interface DataStore extends Store<DataState> {
   redo(): Promise<string | null>;
   /** Replaces everything. It can't be undone. `backedUpAt` is set if a backup holds exactly this. */
   replaceAll(data: SavedData, backedUpAt: Timestamp | null): Promise<string | null>;
+  /** Answers a question about values that two devices changed. If it has changed meanwhile, nothing happens and it says so. */
+  settle(question: Question, values: SavedRecord): Promise<string | null>;
+  /**
+   * Saves what syncing made of the data, and the records with it. Undo ends there, or it would take back another
+   * device's work. The reason it wasn't saved is given back but not shown.
+   */
+  sync(change: (state: DataState) => SyncPlace, isReplacingAll?: boolean): Promise<string | null>;
   /** How many times everything has been replaced since the app opened. */
   replacements: Store<number>;
   confirmBackup(madeAt: Timestamp, held: number): Promise<string | null>;
@@ -40,12 +50,14 @@ export interface DataStore extends Store<DataState> {
 
 interface Options {
   isViewOnly?: boolean;
+  /** Only for an app that syncs. */
+  kinds?: RecordKinds;
   now?(): Timestamp;
   /** Throws if the app couldn't open this data again. One bad record would lock the user out of all the rest. */
   check(data: SavedData): void;
 }
 
-export function createDataStore(repository: Repository, initial: DataState, { isViewOnly = false, now = Date.now, check }: Options): DataStore {
+export function createDataStore(repository: Repository, initial: DataState, { isViewOnly = false, kinds = {}, now = Date.now, check }: Options): DataStore {
   const store = createStore(initial);
   const steps = createStore(NO_STEPS);
   const replacements = createStore(0);
@@ -54,7 +66,7 @@ export function createDataStore(repository: Repository, initial: DataState, { is
   let saving = 0;
 
   /** One at a time, so each change builds on the one before it. */
-  function update(change: (state: DataState) => DataState, nextSteps: (before: Records) => Steps = steps.get): Promise<string | null> {
+  function update(change: (state: DataState) => DataState, nextSteps: (before: Records, next: Records) => Steps = steps.get, isQuiet = false): Promise<string | null> {
     saving += 1;
     const save = lastSave.then(async () => {
       const before = store.get();
@@ -64,12 +76,12 @@ export function createDataStore(repository: Repository, initial: DataState, { is
         if (next === before) return null;
         if (next.data !== before.data) check(next.data);
         await repository.save(next);
-        steps.set(nextSteps(before.data.records));
+        steps.set(nextSteps(before.data.records, next.data.records));
         store.set(next);
         return null;
       } catch (error) {
         const problem = error instanceof SaveRefusedError || error instanceof StuckSaveError ? error.message : error instanceof UnreadableDataError ? `${error.message} Your data is as it was before.` : NOT_SAVED;
-        saveProblem.set(problem);
+        if (!isQuiet || error instanceof StuckSaveError) saveProblem.set(problem);
         // It may still go in, and no backup would have it. So the light says that there is something to back up.
         if (error instanceof StuckSaveError && next.data !== before.data) store.set({ ...before, backup: recordChange(before.backup, now()) });
         return problem;
@@ -81,11 +93,20 @@ export function createDataStore(repository: Repository, initial: DataState, { is
     return save;
   }
 
+  /** Whatever changed the records, the other devices have to hear of it. */
+  const withSync = (before: DataState, next: DataState): DataState => (before.sync && before.sync !== 'lost'
+    ? { ...next, sync: withState(before.sync, noteChanges(before.sync.state, before.data.records, next.data.records, kinds, now())) } : next);
+  function withRecords(state: DataState, sync: SyncSaved): DataState {
+    const records = recordsIn(sync.state, state.data.records);
+    if (records === state.data.records) return { ...state, sync };
+    return { data: { ...state.data, records }, backup: recordChange(state.backup, now()), sync };
+  }
+
   function edit(change: (records: Records) => Records, nextSteps: (before: Records) => Steps): Promise<string | null> {
     if (isViewOnly) return Promise.resolve(VIEW_ONLY);
     return update((state) => {
       const records = change(state.data.records);
-      return records === state.data.records ? state : { data: { ...state.data, records }, backup: recordChange(state.backup, now()) };
+      return records === state.data.records ? state : withSync(state, { ...state, data: { ...state.data, records }, backup: recordChange(state.backup, now()) });
     }, nextSteps);
   }
 
@@ -107,10 +128,33 @@ export function createDataStore(repository: Repository, initial: DataState, { is
     }),
     replacements,
     replaceAll: (data, backedUpAt) => (isViewOnly ? Promise.resolve(VIEW_ONLY) : update(
-      ({ backup }) => ({ data, backup: backedUpAt === null ? recordChange(backup, now()) : { ...NEVER_CHANGED, lastBackupAt: backedUpAt, lastChangeAt: backedUpAt, changes: (backup.changes ?? 0) + 1 } }),
+      (state) => {
+        const { backup } = state;
+        const next = withSync(state, { ...state, data, backup: backedUpAt === null ? recordChange(backup, now()) : { ...NEVER_CHANGED, lastBackupAt: backedUpAt, lastChangeAt: backedUpAt, changes: (backup.changes ?? 0) + 1 } });
+        // What was restored is the answer to every question.
+        return next.sync && next.sync !== 'lost' ? { ...next, sync: withState(next.sync, settleAll(next.sync.state, kinds, now())) } : next;
+      },
       () => NO_STEPS,
     ).then((problem) => {
       if (problem === null) replacements.set(replacements.get() + 1);
+      return problem;
+    })),
+    async settle(question, values) {
+      if (isViewOnly) return VIEW_ONLY;
+      let isOld = false;
+      const problem = await update((state) => {
+        if (!state.sync || state.sync === 'lost') return state;
+        const next = settle(state.sync.state, question, values, kinds, now());
+        isOld = next === state.sync.state;
+        return isOld ? state : withRecords(state, withState(state.sync, next));
+      }, () => NO_STEPS);
+      return problem ?? (isOld ? 'This has just changed on another device. Look at it again.' : null);
+    },
+    sync: (change, isReplacingAll = false) => (isViewOnly ? Promise.resolve(VIEW_ONLY) : update((state) => {
+      const sync = change(state);
+      return sync === (state.sync ?? null) ? state : sync && sync !== 'lost' ? withRecords(state, sync) : { ...state, sync };
+    }, (before, next) => (before === next ? steps.get() : NO_STEPS), true).then((problem) => {
+      if (problem === null && isReplacingAll) replacements.set(replacements.get() + 1);
       return problem;
     })),
     confirmBackup: (madeAt, held) => update((state) => ({ ...state, backup: recordBackup(state.backup, madeAt, held, now()) })),

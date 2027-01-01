@@ -102,8 +102,12 @@ The Drive code has to keep these. Each was found by a review that broke syncing 
 2. **Every new whole copy comes with a new, empty small file,** number 0: the whole copy first, then the small one. Cut off between the two, the device sends the small one next time.
 3. **A second try sends the very same bytes,** or takes a new number (`markChanges`), or a new name for a whole copy. The first may have arrived though the answer didn't.
 4. **The marks of what was sent and read are saved in the same step as the records.** The read marks are cleared whenever this device's records are replaced or all files are read again: after an update, **Use Drive's copy**, another account, or details that can't be read.
-5. **A change counts as sent only once Drive has confirmed the file** (`markConfirmed`). `isBehindItself` and `renameDevice` go by that number. If Drive's file turns out to be another device's under this one's name, it goes by the number confirmed before that.
+5. **A change counts as sent only once Drive has confirmed the file** (`markConfirmed`). Each file also says which ones its writer had sent before it. So if Drive's file under this device's name isn't its own, the last one that both know is where they parted, and everything after that is sent again under the new name (`sharedWith`). If both know none, whatever isn't in that file to the letter is.
 6. **After taking a new name, a device reads its own old files** as if they were another device's.
+
+7. **Each file says in Google's list which whole copy it goes with.** So a whole copy whose small file never came is noticed without fetching it. It is then read alone, after a minute.
+8. **What another device sent isn't passed on at once,** because that device's own file has it. A device that has been quiet for 10 minutes sends its small file once more, to say how far it has read. Devices that don't match are noticed then at the latest, if they are open.
+9. **Syncing runs beside backups,** under a lock of its own, because sending attached files can take an hour.
 
 ### If syncing goes wrong, it starts again by itself
 
@@ -115,7 +119,7 @@ Asked for by Muz on 31 December 2026.
 3. **Devices that should match and don't.** Every file carries a fingerprint, a short number made from all the records. Two devices that have taken in the same changes, and have the same data formats, must have the same one (`isDifferent`). If they don't, neither joins the other as usual, because that could spread the fault.
 
 **What it does**
-1. Saves a safety copy of this device's data, listed in Restore.
+1. Saves a safety copy of this device's data: a backup in Drive, listed in Restore and kept for a week. Without that it changes nothing, and tries again later.
 2. Fetches the other devices' whole copies and small files, and uses a pair only if its fingerprint is right. For a gap it joins them as usual. Changes on this device that were never sent are kept, because joining never replaces what it hasn't seen.
 3. For devices that don't match it uses `repairWith`: where they differ, amounts that are asked about keep both values, other fields the later one, with a note, and an item that either still has stays. What both have is left alone. So a deleted item or label can come back.
 4. Sends a new whole copy, and checks again.
@@ -133,7 +137,7 @@ Asked for by Muz on 31 December 2026.
 
 1. **A choice: every 3, 10 or 30 seconds, 5 minutes or 1 hour,** and 30 seconds unless changed (Muz, 31 December 2026). It also checks when the app opens or comes back, and has **Sync now**. The user's own changes go about a second after they are made, whatever the choice.
 2. **Under 30 seconds the setting says:** "Checking this often uses more battery and data while the app is open."
-3. **A check asks one small question:** which files changed since the last one. If none did, nothing is fetched.
+3. **A check asks one small question:** the list of sync files, with the checksum of each. If none has changed, nothing is fetched. It needs no memory of the last answer, so a lost one misses nothing.
 4. Checks stop while the app is out of sight. One never starts before the last has ended. If Google says it is busy, or doesn't answer, the wait grows up to a minute.
 5. **What it costs.** One question and its answer were about 1.7 KB when measured on 31 December 2026, with a made-up sign-in that Google refused. An hour of nothing new is then about 2 MB at 3 seconds, and 0.2 MB at 30. To be measured again with a real sign-in once it is built.
 6. What another device's changes cost is in section 3. Attached files are extra, and each is sent only once.
@@ -225,13 +229,13 @@ They are stored as in the design for big backups. A record holds only a checksum
 
 ## 9. Still to build
 
-1. Reading and sending the files, and their tests: two files for each device, a gap, a damaged file, devices that don't match, three devices, a lost answer, the app closed part way, its own file deleted, the wrong account, a new passphrase, a newer version.
+1. **Built, and not yet turned on in any app:** reading and sending the files (`src/core/drive/syncing.ts`). Tested with pretend devices and a pretend Google only.
 2. The sync sign, the Sync screen, the question about two values, and the list of what was replaced. An answer to a question that has changed since it was shown is refused, so the screen must then show the new one.
 3. Undo that ends at a join (section 4). Today's undo puts everything back as it was, other devices' work included.
 4. Restore in an app that syncs. It must sync first, and then count as new changes.
 5. Attached files, once big backups are in.
 6. Moving an app, and the gaps in section 6, before the app that needs them.
-7. Turning syncing off, disconnecting, coming back and a different account (section 5), each with a test.
+7. Offering to bin this device's sync files when Drive is disconnected (section 5).
 8. A separate review before release, then real devices with made-up items.
 
 **Known limits**

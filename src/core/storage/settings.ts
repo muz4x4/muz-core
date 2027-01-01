@@ -93,6 +93,10 @@ interface Settings {
   draft: Draft;
   googleSession: GoogleSession;
   drive: DriveRecord;
+  /** How often to look for other devices' changes, in milliseconds. */
+  syncEvery: number;
+  /** When this device last had everything the others had sent, to the minute. */
+  syncedAt: Timestamp;
 }
 
 export interface SettingsStore {

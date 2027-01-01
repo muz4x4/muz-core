@@ -1,7 +1,7 @@
 import {
   backupFileName, BackupError, contentsOf, createLock, deriveLock, isSameLock, lockName, openNote, readBackup, readEnvelope, seal, sealBackup, sealNote, shareOrDownload, suggestPassphrase, tidyPassphrase, unseal, type BackupContents, type KeptFiles, type ShareOutcome,
 } from '../backup';
-import { appFormat, checkRecords, filesIn, totalSize, deviceKindHere, needsChange, readSavedData, type CoreConfig, type RecordKinds } from '../domain';
+import { appFormat, checkRecords, filesIn, totalSize, deviceKindHere, needsChange, readSavedData, type CoreConfig, type RecordKinds, type Timestamp } from '../domain';
 import type { BackupLock, FileStore, RollbackCopy, SettingsStore, UnfinishedBackup } from '../storage';
 import { MOST_IN_A_FILE, packFiles } from './attachedFiles';
 import type { DataStore } from './dataStore';
@@ -27,6 +27,13 @@ export interface Backups {
   prepareForDrive(data: DataStore, device: string, files: KeptFiles): Promise<PreparedBackup>;
   /** Changes with the passphrase. */
   lockName(): string;
+  /** When the passphrase in use was chosen. */
+  lockMadeAt(): Timestamp;
+  /** For the files that devices leave for each other. They are locked like a backup. */
+  sealFile(contents: object): Promise<string>;
+  openFile(text: string): Promise<{ is: 'open'; contents: unknown } | { is: 'locked'; madeAt: Timestamp }>;
+  /** Uses the passphrase that locked this file from now on. Throws in words if it isn't the right one. */
+  adopt(text: string, passphrase: string): Promise<void>;
   sealNote(note: object): Promise<string>;
   /** Null if this device can't open it. */
   openNote(note: string): Promise<unknown>;
@@ -104,7 +111,22 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
       return { ...(await prepare(store, files)), parts, ...(missing > 0 ? { missing } : {}) };
     },
     prepareForDrive: (store, device, files) => prepare(store, files, device),
-    lockName: () => lockName(lock),
+    lockName: () => lockName(config.encrypt ? lock : null),
+    lockMadeAt: () => lock?.madeAt ?? 0,
+    sealFile: (contents) => seal(app, contents, lockToUse()),
+    async openFile(text) {
+      const envelope = readEnvelope(app, text);
+      if (!envelope.isLocked) return { is: 'open', contents: await contentsOf(envelope) };
+      if (!lock || !isSameLock(envelope, lock)) return { is: 'locked', madeAt: envelope.lockMadeAt };
+      return { is: 'open', contents: await unseal(envelope, lock) };
+    },
+    async adopt(text, passphrase) {
+      const envelope = readEnvelope(app, text);
+      if (!envelope.isLocked) return;
+      const next = await deriveLock(tidyPassphrase(passphrase), envelope);
+      await unseal(envelope, next);
+      await keepLock(next);
+    },
     sealNote: (note) => sealNote(note, lockToUse()),
     openNote: (note) => openNote(note, config.encrypt ? lock : null),
     async prepareRollback({ document, madeAt, toFormats }, files) {

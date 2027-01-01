@@ -8,6 +8,7 @@ export interface PretendFile {
   parents: string[];
   appProperties: Record<string, string>;
   createdTime: string;
+  modifiedTime: string;
   trashed: boolean;
   text: string;
   /** What is in it. `text` is the same, read as words. */
@@ -24,7 +25,7 @@ export function createPretendGoogle(email = 'made-up') {
   const files = new Map<string, PretendFile>();
   const tokens = new Set(['good-pass']);
   /** Files on their way in parts. */
-  const sessions = new Map<string, { wanted: Partial<PretendFile>; size: number; arrived: Buffer }>();
+  const sessions = new Map<string, { wanted: Partial<PretendFile>; into?: PretendFile; size: number; arrived: Buffer }>();
   let count = 0;
   let given = 0;
   /** What is in a binned folder is binned with it. */
@@ -36,6 +37,18 @@ export function createPretendGoogle(email = 'made-up') {
     }
   };
   let clock = Date.parse('2026-01-02T00:00:00Z');
+  function readUpload(url: URL, bytes: Buffer) {
+    const isInParts = url.searchParams.get('uploadType') === 'resumable';
+    // Read as single bytes, so that places in the text are places in the file.
+    const [, details = '', contents = ''] = isInParts ? ['', `\r\n\r\n${bytes.toString('latin1')}`] : bytes.toString('latin1').split(/--part-[\w-]+/);
+    const wanted = JSON.parse(Buffer.from(details.slice(details.indexOf('\r\n\r\n')), 'latin1').toString()) as Partial<PretendFile>;
+    return { isInParts, wanted, data: Buffer.from(contents.slice(contents.indexOf('\r\n\r\n') + 4, -2), 'latin1') };
+  }
+  function beginParts(wanted: Partial<PretendFile>, headers: Record<string, string>, into?: PretendFile): PretendAnswer {
+    const name = `session-${sessions.size + 1}`;
+    sessions.set(name, { wanted, size: Number(headers['x-upload-content-length']), arrived: Buffer.alloc(0), ...(into ? { into } : {}) });
+    return { status: 200, body: '', headers: { Location: `https://www.googleapis.com/upload/drive/v3/files${into ? `/${into.id}` : ''}?uploadType=resumable&upload_id=${name}` } };
+  }
   const google = {
     files,
     tokens,
@@ -66,10 +79,17 @@ export function createPretendGoogle(email = 'made-up') {
     put(file: Partial<PretendFile>): PretendFile {
       count += 1;
       clock += 60_000;
-      const made = { id: `file-${count}`, name: 'Made up', mimeType: 'application/octet-stream', parents: [], appProperties: {}, createdTime: new Date(clock).toISOString(), trashed: false, bytes: Buffer.from(file.text ?? ''), ...file } as PretendFile;
+      const made = { id: `file-${count}`, name: 'Made up', mimeType: 'application/octet-stream', parents: [], appProperties: {}, createdTime: new Date(clock).toISOString(), modifiedTime: new Date(clock).toISOString(), trashed: false, bytes: Buffer.from(file.text ?? ''), ...file } as PretendFile;
       Object.defineProperty(made, 'text', { get: () => made.bytes.toString(), set: (text: string) => { made.bytes = Buffer.from(text); }, enumerable: true });
       files.set(made.id, made);
       return made;
+    },
+    /** New contents for a file that is there. */
+    change(file: PretendFile, wanted: Partial<PretendFile>, bytes: Buffer): PretendFile {
+      clock += 1000;
+      file.bytes = google.spoil(bytes);
+      file.modifiedTime = new Date(clock).toISOString();
+      return Object.assign(file, { ...wanted, appProperties: { ...file.appProperties, ...wanted.appProperties } });
     },
     in: (app: string, role: string) => [...files.values()].filter((file) => !file.trashed && file.appProperties['app'] === app && file.appProperties['role'] === role),
 
@@ -98,25 +118,26 @@ export function createPretendGoogle(email = 'made-up') {
           const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(headers['range'] ?? '') ?? [];
           return from === undefined ? { status: 200, body: file.bytes } : { status: 206, body: file.bytes.subarray(Number(from), Number(to) + 1) };
         }
-        if (method === 'PATCH') {
+        if (method === 'PATCH' && isUpload) {
+          const { wanted, data, isInParts } = readUpload(url, bytes);
+          if (isInParts) return beginParts(wanted, headers, file);
+          if (data.length > 5 * 1024 * 1024) return { status: 413, body: '{}' };
+          google.change(file, wanted, data);
+          if (google.loseAnswers > 0) {
+            google.loseAnswers -= 1;
+            return null;
+          }
+        } else if (method === 'PATCH') {
           Object.assign(file, JSON.parse(body));
           if (file.trashed) binInside(file.id);
         }
         return reply(show(file));
       }
       if (method === 'POST' && isUpload) {
-        const isInParts = url.searchParams.get('uploadType') === 'resumable';
-        // Read as single bytes, so that places in the text are places in the file.
-        const [, details = '', contents = ''] = isInParts ? ['', `\r\n\r\n${bytes.toString('latin1')}`] : bytes.toString('latin1').split(/--part-[\w-]+/);
-        const wanted = JSON.parse(Buffer.from(details.slice(details.indexOf('\r\n\r\n')), 'latin1').toString()) as Partial<PretendFile>;
+        const { wanted, data, isInParts } = readUpload(url, bytes);
         if (wanted.id && files.has(wanted.id)) return { status: 409, body: '{}' };
         if (!wanted.parents?.every((parent) => files.has(parent))) return { status: 404, body: '{}' };
-        if (isInParts) {
-          const name = `session-${sessions.size + 1}`;
-          sessions.set(name, { wanted, size: Number(headers['x-upload-content-length']), arrived: Buffer.alloc(0) });
-          return { status: 200, body: '', headers: { Location: `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=${name}` } };
-        }
-        const data = Buffer.from(contents.slice(contents.indexOf('\r\n\r\n') + 4, -2), 'latin1');
+        if (isInParts) return beginParts(wanted, headers);
         if (data.length > 5 * 1024 * 1024) return { status: 413, body: '{}' };
         const made = google.put({ ...wanted, bytes: google.spoil(data) });
         if (google.loseAnswers > 0) {
@@ -126,8 +147,8 @@ export function createPretendGoogle(email = 'made-up') {
         return reply(show(made));
       }
       if (method === 'POST') return reply(show(google.put(JSON.parse(body))));
-      const owner = /value='([^']+)'/.exec(url.searchParams.get('q') ?? '')?.[1];
-      return reply({ files: [...files.values()].filter((file) => !file.trashed && file.appProperties['app'] === owner && (google.listsAfter === 0 || clock - Date.parse(file.createdTime) >= google.listsAfter)).map(show) });
+      const [owner, role] = [...(url.searchParams.get('q') ?? '').matchAll(/value='([^']+)'/g)].map(([, value]) => value);
+      return reply({ files: [...files.values()].filter((file) => !file.trashed && file.appProperties['app'] === owner && (!role || file.appProperties['role'] === role) && (google.listsAfter === 0 || clock - Date.parse(file.createdTime) >= google.listsAfter)).map(show) });
     },
     spoil: (data: Buffer): Buffer => {
       const text = data.toString('latin1');
@@ -153,7 +174,7 @@ export function createPretendGoogle(email = 'made-up') {
       }
       session.arrived = Buffer.concat([session.arrived, bytes]);
       if (!isLast) return goOn();
-      const done = google.put({ ...session.wanted, bytes: google.spoil(session.arrived) });
+      const done = session.into ? google.change(session.into, session.wanted, session.arrived) : google.put({ ...session.wanted, bytes: google.spoil(session.arrived) });
       if (google.loseAnswers > 0) {
         google.loseAnswers -= 1;
         return null;
@@ -174,6 +195,6 @@ export function createPretendGoogle(email = 'made-up') {
 export type PretendGoogle = ReturnType<typeof createPretendGoogle>;
 
 const describe = (file: PretendFile, hidesSums: boolean) => ({
-  id: file.id, name: file.name, size: String(file.bytes.length), createdTime: file.createdTime, appProperties: file.appProperties, trashed: file.trashed,
+  id: file.id, name: file.name, size: String(file.bytes.length), createdTime: file.createdTime, modifiedTime: file.modifiedTime, appProperties: file.appProperties, trashed: file.trashed,
   ...(hidesSums ? {} : { sha256Checksum: createHash('sha256').update(file.bytes).digest('hex') }),
 });

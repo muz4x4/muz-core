@@ -1,0 +1,508 @@
+import {
+  beginSaved, beginSync, canJoinChanges, changesSince, countRecords, countsIn, emptyData, fingerprint, followChanges, hasSeenTheSame, isBehindItself, isDifferent, isRecord, markChanges, markConfirmed, markRead, markWhole,
+  mergeCopy, needsWhole, newDeviceName, NewerVersionError, noteArrival, noteFor, noteTry, plainText, readCopy, recordsIn, renameDevice, repairWith, sentBefore, sharedWith, UnreadableDataError, wholeWith, withState, writeCopy,
+  type FileNote, type RecordKinds, type SharedCopy, type SyncSaved, type SyncState, type Timestamp,
+} from '../domain';
+import type { Backups, DataStore, StartAnswer, StartAnswers } from '../services';
+import { DriveError, sha256, type DriveFile, type GoogleDrive, type NewFile, type SyncPart } from './googleDrive';
+
+/** Why this device can't take in another's changes, until something is done about it. */
+export type Stop = { is: 'passphrase' | 'update'; device: string } | { is: 'problem'; device: string | null; words: string } | null;
+
+const NEWER = 'Another device has a newer version of the app. Update this one to keep syncing.';
+const OTHER_WINDOW = 'Your data was changed in another window. Close and reopen the app to keep syncing.';
+const AGAIN = 'Your devices don’t match, and putting them right didn’t last. Syncing has stopped on this device. Your data here is safe.';
+const damagedWords = (device: string) => `The copy from your other device${device ? ` (${device})` : ''} can’t be read. Open the app there, so it can send it again.`;
+
+/** After this long, a whole copy without its small file is one whose sender was cut off. */
+const PAIR_WITHIN = 60_000;
+/** A file that can't be read is tried again this often, in case the fault was on the way. */
+const DAMAGED_AGAIN = 10 * 60_000;
+/** Others' changes are passed on only this seldom, because their own files have them. */
+const PASS_ON_AFTER = 10 * 60_000;
+/** Trouble again within this time isn't something that putting right can cure. */
+const REPAIR_AGAIN = 24 * 60 * 60_000;
+/** Even in an app with little data, or every change would send a whole copy as well. */
+const SMALLEST_WHOLE = 20_000;
+
+interface Tools {
+  google: GoogleDrive;
+  real: DataStore;
+  backups: Backups;
+  kinds: RecordKinds;
+  version: string;
+  repoName: string;
+  /** Such as `iPad`. */
+  device: string;
+  /** Which Google account is signed in. */
+  account(): string;
+  /** The app's folder in Drive. */
+  folder(): Promise<string>;
+  /** Makes a backup of what is on this device, and keeps it for a while. */
+  safetyCopy(): Promise<void>;
+  now(): Timestamp;
+}
+
+/** Words for the user. Whatever it was, it is tried again. */
+class SyncError extends Error {
+  override name = 'SyncDataError';
+}
+interface Pair {
+  device: string;
+  whole: DriveFile | null;
+  changes: DriveFile | null;
+}
+interface Read {
+  copy: SharedCopy;
+  note: FileNote;
+  /** What its writer had sent before. */
+  before: string[];
+  key: string;
+}
+type Opened = { is: 'open'; read: Read } | { is: 'locked'; text: string; madeAt: Timestamp };
+
+const keyOf = (file: DriveFile): string => file.sum ?? `${file.id} ${file.changedAt}`;
+
+/**
+ * Keeps this device the same as the others, as in docs/syncing.md. Each device has two files in Drive, which only it
+ * writes, so two of them saving at once can't overwrite each other. Everything here runs one at a time.
+ */
+export function createSyncing({ google, real, backups, kinds, version, repoName, device, account, folder, safetyCopy, now }: Tools) {
+  let stop: Stop = null;
+  let repairedAt: Timestamp | null = null;
+  /** Files not worth fetching again yet, by what they add up to. */
+  const passedOver = new Map<string, { key: string; until: Timestamp; stop: Stop }>();
+  /** When a whole copy without its small file was first seen. */
+  const alone = new Map<string, Timestamp>();
+  let sentAt: Timestamp = 0;
+
+  const place = () => real.get().sync ?? null;
+  const saved = (): SyncSaved => {
+    const kept = place();
+    if (!kept || kept === 'lost') throw new SyncError('Syncing is off on this device.');
+    return kept;
+  };
+  /** Everything syncing keeps is saved together with the records. */
+  async function save(change: (kept: SyncSaved) => SyncSaved, isReplacingAll = false): Promise<void> {
+    const refusal = await real.sync((state) => (state.sync && state.sync !== 'lost' ? change(state.sync) : state.sync ?? null), isReplacingAll);
+    if (refusal !== null) throw new SyncError(refusal);
+  }
+
+  /** Every device's two files. If there are ever more, the ones changed last. */
+  function pairsIn(files: readonly DriveFile[]): Map<string, Pair> {
+    const pairs = new Map<string, Pair>();
+    for (const file of [...files].sort((one, other) => one.changedAt - other.changedAt || (one.id < other.id ? -1 : 1))) {
+      if (!file.deviceId || !file.part) continue;
+      const pair = pairs.get(file.deviceId) ?? { device: file.device, whole: null, changes: null };
+      pairs.set(file.deviceId, { ...pair, [file.part]: file });
+    }
+    return pairs;
+  }
+
+  /** Checks all of it before any is used. Throws in words if it can't be used. */
+  async function open(file: DriveFile): Promise<Opened> {
+    const text = await google.read(file);
+    let opened: Awaited<ReturnType<Backups['openFile']>>;
+    try {
+      opened = await backups.openFile(text);
+      if (opened.is === 'locked') return { is: 'locked', text, madeAt: opened.madeAt };
+      const { contents } = opened;
+      if (!isRecord(contents) || !isNote(contents['note'])) throw new UnreadableDataError(damagedWords(file.device));
+      const { note, before } = contents;
+      const copy = await readCopy(contents, kinds);
+      // The list can be older than the file.
+      return { is: 'open', read: { copy, note, before: Array.isArray(before) ? before.map(String) : [], key: file.sum === null ? keyOf(file) : await sha256(text) } };
+    } catch (error) {
+      throw error instanceof NewerVersionError ? error : new UnreadableDataError(damagedWords(file.device));
+    }
+  }
+
+  /** Everything one device has, from both its files. */
+  async function openPair(id: string, first: Pair): Promise<Opened> {
+    let pair = first;
+    for (let attempt = 1; ; attempt += 1) {
+      if (!pair.whole) throw new DriveError('gone');
+      const whole = await open(pair.whole);
+      const changes = pair.changes && await open(pair.changes);
+      // One of them is still under an older passphrase.
+      if (whole.is === 'locked') return whole;
+      if (changes?.is === 'locked') return changes;
+      const joined = changes && wholeWith(whole.read.copy, whole.read.note, changes.read.copy, changes.read.note);
+      if (joined) return { is: 'open', read: { ...changes.read, copy: joined } };
+      if (attempt === 2) return { is: 'open', read: { ...whole.read, key: changes?.read.key ?? '' } };
+      // It was writing just then.
+      pair = pairsIn(await google.listSync()).get(id) ?? pair;
+    }
+  }
+
+  /** Whether a file under this device's own name may be one that this device sent. */
+  const isKnown = ({ sum }: DriveFile) => sum === null || saved().tried.includes(sum);
+
+  /**
+   * If one of this device's own files isn't one it sent, its data went back in time, or was given to a second device. Its
+   * name then means two things. So it takes a new one, and reads those files like any other device's.
+   */
+  async function checkOwn(files: readonly DriveFile[]): Promise<void> {
+    const { state, whole, changes } = saved();
+    const mine = files.filter(({ deviceId }) => deviceId === state.me);
+    for (const file of mine) {
+      // Asked for by name as well, because the list can be behind.
+      const really = isKnown(file) ? file : await google.look(file.id);
+      if (!really) continue;
+      if (isKnown(really)) {
+        // Sent once, and given up on before it arrived.
+        if (![whole?.id, changes?.id].includes(file.id)) await google.bin(file.id).catch(() => undefined);
+        continue;
+      }
+      const pair = pairsIn(mine).get(state.me);
+      let theirs: Opened;
+      try {
+        theirs = await openPair(state.me, pair?.whole ? pair : { device, whole: really, changes: null });
+      } catch (error) {
+        if (error instanceof DriveError || error instanceof NewerVersionError) throw error;
+        // It arrived damaged, so sending it again puts it right.
+        continue;
+      }
+      if (theirs.is === 'locked') {
+        await takeNewName(sharedWith(saved(), { seen: {}, devices: {}, records: {}, replaced: [] }, []));
+      } else {
+        const { copy, before } = theirs.read;
+        await takeNewName(sharedWith(saved(), copy, before));
+      }
+      return;
+    }
+    // One that is there after all, though the answer was lost.
+    for (const part of ['whole', 'changes'] as const) await checkArrived(part, mine);
+  }
+
+  async function takeNewName(shared: number): Promise<void> {
+    await save((kept) => ({ ...beginSaved(renameDevice(kept.state, newDeviceName(), shared), kept.account, version, kept.read), repairedAt: kept.repairedAt }));
+  }
+
+  async function checkArrived(part: SyncPart, mine: readonly DriveFile[]): Promise<void> {
+    const own = saved()[part];
+    if (!own) return;
+    const listed = mine.find(({ id }) => id === own.id);
+    if (listed?.sum === own.sum) {
+      if (!own.isThere) await confirm(part, own.sum);
+      return;
+    }
+    if (listed && listed.sum === null && own.isThere) return;
+    // The list can be behind, so it is asked for by name.
+    const really = await google.findWhole(own.id, own.sum, false);
+    if (really && !own.isThere) await confirm(part, own.sum);
+    if (really) return;
+    const isGone = !(await google.look(own.id));
+    if (isGone || own.isThere) await save((kept) => ({ ...kept, [part]: isGone ? null : { ...own, isThere: false } }));
+  }
+
+  /** Drive holds it now, so the changes in it count as sent. */
+  const confirm = (part: SyncPart, sum: string) => save((kept) => {
+    const own = kept[part];
+    if (!own || own.sum !== sum || !kept.sent) return kept;
+    const sent = markConfirmed(kept.sent);
+    return { ...kept, sent, [part]: { ...own, isThere: true }, arrived: noteArrival(kept.arrived, { sum, count: sent.confirmed, isWhole: part === 'whole' }) };
+  });
+
+  /** Joins what the others have sent since. Whatever is wrong with one, the rest are still read. */
+  async function takeIn(files: readonly DriveFile[], isAll = false): Promise<Stop> {
+    let found: Stop = null;
+    const others = [...pairsIn(files)].filter(([id]) => id !== saved().state.me);
+    for (const [id, pair] of others) {
+      const key = plainText([pair.changes && keyOf(pair.changes), pair.whole && keyOf(pair.whole), backups.lockName()]);
+      const known = passedOver.get(id);
+      if (!isAll && known?.key === key && now() < known.until) {
+        found = worse(found, known.stop);
+        continue;
+      }
+      try {
+        const locked = await takeInOne(id, pair, isAll);
+        passedOver.delete(id);
+        if (!locked) continue;
+        // The device with the older passphrase is the one to be asked. This one waits for it.
+        if (locked.madeAt >= backups.lockMadeAt()) return { is: 'passphrase', device: pair.device };
+        passedOver.set(id, { key, until: Infinity, stop: null });
+      } catch (error) {
+        if (error instanceof StartOver || (error instanceof DriveError && error.reason !== 'gone')) throw error;
+        if (error instanceof DriveError) continue;
+        const why: Stop = error instanceof NewerVersionError ? { is: 'update', device: pair.device } : { is: 'problem', device: pair.device, words: wordsOf(error) };
+        found = worse(found, why);
+        if (error instanceof UnreadableDataError) passedOver.set(id, { key, until: now() + DAMAGED_AGAIN, stop: why });
+      }
+    }
+    return found;
+  }
+
+  /** Gives back a file that this device's passphrase doesn't open. */
+  async function takeInOne(id: string, pair: Pair, isAll: boolean): Promise<Extract<Opened, { is: 'locked' }> | null> {
+    const { whole, changes } = pair;
+    const read = saved().read[id] ?? null;
+    const isPair = changes !== null && whole !== null && changes.goesWith === whole.goesWith;
+    const isNews = changes !== null && read?.key !== keyOf(changes);
+    let opened: Opened | null = null;
+    if (!isAll && changes && isNews) {
+      opened = await open(changes);
+      if (opened.is === 'locked') return opened;
+      if (!canJoinChanges(read, opened.read.note.mark)) opened = null;
+    }
+    // Its sender may be about to write the other one, which says whether the whole copy is worth fetching.
+    const isCutOff = whole !== null && !isPair && read?.whole !== whole.goesWith && (read === null || now() - firstAlone(whole) >= PAIR_WITHIN);
+    if (!opened && (isAll || (isNews && isPair) || isCutOff)) opened = await openPair(id, pair);
+    if (!opened) return null;
+    if (opened.is === 'locked') return opened;
+    await join(id, pair, opened.read);
+    return null;
+  }
+
+  function firstAlone(whole: DriveFile): Timestamp {
+    const name = whole.goesWith ?? whole.id;
+    const first = alone.get(name) ?? now();
+    alone.set(name, first);
+    return first;
+  }
+
+  async function join(id: string, pair: Pair, { copy, note, key }: Read): Promise<void> {
+    const { sent } = saved();
+    // It knows of changes that this device never tried to send, so this device's data went back in time.
+    if (isBehindItself(saved().state, copy, Math.max(sent?.sending ?? 0, ...saved().arrived.map(({ count }) => count)))) {
+      await takeNewName(sent?.confirmed ?? 0);
+      throw new StartOver();
+    }
+    let isWrong = false;
+    await save((kept) => {
+      const { formats } = real.get().data;
+      const state = hasSeenTheSame(kept.state, copy.seen) ? kept.state : mergeCopy(kept.state, copy, kinds, now());
+      isWrong = isDifferent(state, formats, copy.seen, note);
+      return { ...withState(kept, state), read: isWrong ? kept.read : { ...kept.read, [id]: { ...markRead(kept.read[id] ?? null, note.mark), key } } };
+    });
+    if (isWrong) await repair(id, pair);
+  }
+
+  /** For two devices that have taken in the same changes and still differ. */
+  async function repair(id: string, pair: Pair): Promise<void> {
+    const last = saved().repairedAt;
+    if (last !== null && Math.abs(now() - last) < REPAIR_AGAIN) throw new SyncError(AGAIN);
+    const opened = await openPair(id, pair);
+    if (opened.is === 'locked') return;
+    const { copy, note, key } = opened.read;
+    // What is there may be older or newer than what looked wrong, or not whole.
+    if (fingerprint(copy) !== note.print) throw new UnreadableDataError(damagedWords(pair.device));
+    if (!isDifferent(saved().state, real.get().data.formats, copy.seen, note)) return;
+    await safetyCopy();
+    let isDone = false;
+    await save((kept) => {
+      if (!isDifferent(kept.state, real.get().data.formats, copy.seen, note)) return kept;
+      isDone = true;
+      const next = withState(kept, repairWith(kept.state, copy, kinds, now()));
+      return { ...next, sent: next.sent && { ...next.sent, isShort: true }, repairedAt: now(), read: { ...next.read, [id]: { ...markRead(kept.read[id] ?? null, note.mark), key } } };
+    });
+    if (isDone) repairedAt = now();
+  }
+
+  /** Sends whatever the others can't get yet. */
+  async function send(): Promise<void> {
+    const kept = saved();
+    const { state, sent, whole, changes, lock, told } = kept;
+    const isWholeThere = sent !== null && whole?.isThere === true && lock === backups.lockName();
+    let made: SyncState | null = null;
+    if (isWholeThere && !sent.isShort) {
+      const isNews = (state.seen[state.me] ?? 0) > sent.confirmed || !changes?.isThere;
+      const isOwed = plainText(state.seen) !== plainText(told) && now() - sentAt >= PASS_ON_AFTER;
+      if (!isNews && !isOwed) return;
+      made = await sendChanges(false);
+      if (!needsWhole(saved().sent)) return;
+    }
+    await sendWhole(made);
+    await sendChanges(true);
+  }
+
+  /** Read in one moment, so the files say just what the records were. */
+  const snapshot = () => ({ kept: saved(), formats: real.get().data.formats });
+  const seal = (state: SyncState, body: SyncState, mark: NonNullable<SyncSaved['sent']>, formats: Record<string, number>) =>
+    backups.sealFile({ ...writeCopy(body, formats, kinds), note: noteFor(state, mark, formats), before: sentBefore(saved()) });
+
+  /** `made`: what the last small file was made from. If nothing has changed since, whoever read that needn't fetch this. */
+  async function sendWhole(made: SyncState | null): Promise<void> {
+    const { kept, formats } = snapshot();
+    const lock = backups.lockName();
+    const { state } = kept;
+    const mark = markWhole(state, newDeviceName(), 0, kept.sent, made === state);
+    const text = await seal(state, state, mark, formats);
+    await deliver('whole', text, mark.whole, (now) => ({
+      ...now, lock, told: state.seen, sent: followChanges({ ...mark, size: Math.max(text.length, SMALLEST_WHOLE) }, state, now.state),
+    }));
+  }
+
+  /** Gives back the state it was made from. `isFirst` goes straight after a whole copy. */
+  async function sendChanges(isFirst: boolean): Promise<SyncState> {
+    const { kept, formats } = snapshot();
+    const { state, sent } = kept;
+    if (!sent) throw new SyncError('Something went wrong with syncing. The app will try again by itself.');
+    const mark = isFirst ? { ...sent, sending: state.seen[state.me] ?? 0 } : markChanges(sent, state, 0);
+    const text = await seal(state, changesSince(state, mark), mark, formats);
+    await deliver('changes', text, mark.whole, (now) => ({
+      ...now, told: state.seen, sent: followChanges({ ...mark, sentSince: mark.sentSince + text.length, isShort: now.sent?.isShort ?? false }, state, now.state),
+    }));
+    return state;
+  }
+
+  /** What it is about to send is saved first, so a cut-off is noticed and the file is known when it is seen again. */
+  async function deliver(part: SyncPart, text: string, goesWith: string, note: (kept: SyncSaved) => SyncSaved): Promise<void> {
+    const sum = await sha256(text);
+    const own = saved()[part];
+    // One that never arrived may still be on its way, so its name isn't used for another.
+    const [id = ''] = own ? [own.id] : await google.newIds(1);
+    const { me } = saved().state;
+    await save((kept) => ({ ...note(kept), [part]: { id, sum, isThere: false }, tried: noteTry(kept.tried, sum) }));
+    const file: NewFile = { id, name: `${repoName}-${part === 'whole' ? 'SYNC' : 'CHANGES'}-${device || 'device'}.sync`, role: 'sync', deviceId: me, device, part, goesWith };
+    if (own) {
+      try {
+        await google.replace(file, text);
+      } catch (error) {
+        if (!(error instanceof DriveError) || error.reason !== 'gone') throw error;
+        await save((kept) => ({ ...kept, [part]: null }));
+        return deliver(part, text, goesWith, note);
+      }
+    } else await google.create(file, text, await folder());
+    await confirm(part, sum);
+    sentAt = now();
+  }
+
+  async function run(isAll = false): Promise<void> {
+    if (saved().account !== account()) return;
+    for (let attempt = 1; ; attempt += 1) {
+      const files = await google.listSync();
+      try {
+        await checkOwn(files);
+        stop = await takeIn(files, isAll);
+        // The others can still read this one, even while it can't read all of them. Not under an old passphrase, though.
+        if (stop?.is !== 'passphrase' && !(stop?.is === 'problem' && stop.words === AGAIN)) await send();
+        return;
+      } catch (error) {
+        if (error instanceof StartOver && attempt < 3) continue;
+        if (error instanceof DriveError) throw error;
+        stop = error instanceof NewerVersionError ? { is: 'update', device } : { is: 'problem', device: null, words: wordsOf(error) };
+        return;
+      }
+    }
+  }
+
+  /** Reads every other device. One that is damaged is left out, and joined once it has been sent again. */
+  async function openOthers(passphrase?: string): Promise<{ open: Map<string, Read>; locked: { text: string; device: string } | null }> {
+    const kept = place();
+    const me = kept && kept !== 'lost' ? kept.state.me : null;
+    const found = new Map<string, Read>();
+    let newest: { text: string; device: string; madeAt: Timestamp } | null = null;
+    let damaged: UnreadableDataError | null = null;
+    for (const [id, pair] of pairsIn(await google.listSync())) {
+      if (id === me) continue;
+      try {
+        const opened = await openPair(id, pair);
+        if (opened.is === 'open') found.set(id, opened.read);
+        else if (!newest || opened.madeAt > newest.madeAt) newest = { text: opened.text, madeAt: opened.madeAt, device: pair.device };
+      } catch (error) {
+        if (error instanceof DriveError && error.reason === 'gone') continue;
+        if (!(error instanceof UnreadableDataError) || error instanceof NewerVersionError) throw error;
+        damaged = error;
+      }
+    }
+    if (damaged && found.size === 0 && !newest) throw damaged;
+    if (!newest || (found.size > 0 && newest.madeAt < backups.lockMadeAt())) return { open: found, locked: null };
+    if (passphrase === undefined) return { open: found, locked: newest };
+    await backups.adopt(newest.text, passphrase);
+    return openOthers();
+  }
+
+  async function begin({ choice, passphrase, isNewAccount }: StartAnswers): Promise<StartAnswer> {
+    const kept = place();
+    if (kept && kept !== 'lost') {
+      if (kept.account === account()) {
+        await save((now) => ({ ...now, isOn: true }));
+        await run();
+        return { isDone: true };
+      }
+      if (!isNewAccount) return { needs: 'account', was: kept.account };
+    }
+    if (!(await real.isCurrent())) return { problem: OTHER_WINDOW };
+    const { open: found, locked } = await openOthers(passphrase);
+    if (locked) return { needs: 'passphrase', device: locked.device };
+
+    const { data } = real.get();
+    const me = newDeviceName();
+    const empty = emptyData(kinds).records;
+    const join = (state: SyncState) => [...found.values()].reduce((next, { copy }) => mergeCopy(next, copy, kinds, now()), state);
+    const theirs = join(beginSync(empty, kinds, me, device, 0));
+    const inDrive = { ...data, records: recordsIn(theirs, empty) };
+    const isSame = plainText(inDrive.records) === plainText(data.records);
+    const isBoth = countRecords(data, kinds) > 0 && countRecords(inDrive, kinds) > 0;
+    if (isBoth && !isSame && choice === undefined) return { needs: 'choice', counts: countsIn(inDrive, kinds) };
+    // Its own data would count as new changes, so what Drive has is taken alone.
+    const takesDrive = found.size > 0 && (isSame || (isBoth ? choice === 'drive' : countRecords(data, kinds) === 0));
+    if (isBoth && !isSame) await safetyCopy();
+    let hasChanged = false;
+    const read = Object.fromEntries([...found].map(([id, { note, key }]) => [id, { ...markRead(null, note.mark), key }]));
+    const refusal = await real.sync((state) => {
+      hasChanged = state.data !== data;
+      if (hasChanged) return state.sync ?? null;
+      return beginSaved(takesDrive ? { ...theirs, replaced: [] } : join(beginSync(data.records, kinds, me, device, state.backup.lastChangeAt ?? 0)), account(), version, read);
+    }, takesDrive && !isSame);
+    if (refusal !== null) return { problem: refusal };
+    if (hasChanged) return { problem: 'Something changed on this device just now. Try again.' };
+    passedOver.clear();
+    await run();
+    return { isDone: true };
+  }
+
+  return {
+    run: () => run(),
+    stop: () => stop,
+    repairedAt: () => repairedAt,
+    /** Whether there are changes that the others can't get yet. */
+    isWaiting(): boolean {
+      const kept = place();
+      return kept !== null && kept !== 'lost' && (kept.state.seen[kept.state.me] ?? 0) > (kept.sent?.confirmed ?? 0);
+    },
+    async start(answers: StartAnswers): Promise<StartAnswer> {
+      try {
+        return await begin(answers);
+      } catch (error) {
+        if (error instanceof NewerVersionError) return { problem: NEWER };
+        if (error instanceof UnreadableDataError || error instanceof SyncError) return { problem: error.message };
+        throw error;
+      }
+    },
+    turnOff: () => save((kept) => ({ ...kept, isOn: false })),
+    /** For when another device has a newer passphrase. */
+    async unlock(passphrase: string): Promise<string | null> {
+      try {
+        await openOthers(passphrase);
+      } catch (error) {
+        if (error instanceof UnreadableDataError && !(error instanceof NewerVersionError)) return error.message;
+        throw error;
+      }
+      passedOver.clear();
+      await run();
+      return stop?.is === 'problem' ? stop.words : null;
+    },
+    /** What the app does by itself for devices that don't match, but asked for by the user, so whatever happened before. */
+    async startAgain(): Promise<string | null> {
+      await safetyCopy();
+      passedOver.clear();
+      await save((kept) => ({ ...kept, repairedAt: null, read: {}, sent: kept.sent && { ...kept.sent, isShort: true } }));
+      await run(true);
+      return stop?.is === 'problem' ? stop.words : stop?.is === 'update' ? NEWER : null;
+    },
+  };
+}
+export type Syncing = ReturnType<typeof createSyncing>;
+
+/** This device has just taken a new name, so everything is looked at again. */
+class StartOver extends Error {}
+
+const worse = (one: Stop, other: Stop): Stop => (one?.is === 'update' || other === null ? one : other);
+const wordsOf = (error: unknown): string => (error instanceof UnreadableDataError || error instanceof SyncError ? error.message : 'Something went wrong with syncing. The app will try again by itself.');
+const isNote = (value: unknown): value is FileNote => {
+  if (!isRecord(value) || typeof value['print'] !== 'number' || !isRecord(value['formats']) || !isRecord(value['mark'])) return false;
+  const { whole, number, same } = value['mark'];
+  return typeof whole === 'string' && typeof number === 'number' && (same === null || (isRecord(same) && typeof same['whole'] === 'string' && typeof same['number'] === 'number'));
+};
