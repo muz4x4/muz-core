@@ -39,6 +39,8 @@ export interface DriveFile {
   /** How many attached files a backup uses, and how many more were still to come when it was made. */
   uses: number;
   waiting: number;
+  /** How big the ones it uses are, in bytes. Null for a backup from before 0.6.1, which didn't say. */
+  usesSize: number | null;
   /** For an attached file, the SHA-256 of what was sent. If `sum` differs, somebody has changed it since. */
   was: string | null;
 }
@@ -63,6 +65,7 @@ export interface NewFile {
   note?: string;
   uses?: number;
   waiting?: number;
+  usesSize?: number;
   was?: string;
 }
 /** How far a file sent in parts has got: all there, how much of it is, or no longer known to Google. */
@@ -231,11 +234,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
 
   const makeFolder = async (name: string, owner: string, parent?: string, more: Record<string, string> = {}) =>
     toFile(await ask(`${FILES}?fields=${FIELDS}`, sendJson('POST', { name, mimeType: FOLDER_TYPE, ...(parent ? { parents: [parent] } : {}), appProperties: { app: owner, role: 'folder', ...more } })));
-  const describe = ({ id, name, role, deviceId, device, type, note, uses, waiting, was }: NewFile, folderId: string) => ({
+  const describe = ({ id, name, role, deviceId, device, type, note, uses, waiting, usesSize, was }: NewFile, folderId: string) => ({
     id, name, parents: [folderId], mimeType: type ?? 'application/octet-stream',
     appProperties: {
       app, role, device: deviceId, kind: device, ...(note && `note${note}`.length <= LONGEST_PROPERTY ? { note } : {}),
-      ...(uses ? { uses: String(uses) } : {}), ...(waiting ? { waiting: String(waiting) } : {}), ...(was ? { was } : {}),
+      ...(uses ? { uses: String(uses) } : {}), ...(usesSize ? { usesSize: String(usesSize) } : {}), ...(waiting ? { waiting: String(waiting) } : {}), ...(was ? { was } : {}),
     },
   });
 
@@ -357,11 +360,11 @@ const ownerOf = (file: unknown): string | undefined => propertiesOf(file)['app']
 
 function toFile(file: unknown): DriveFile {
   const { id, name, size, createdTime, sha256Checksum } = file as Record<string, unknown>;
-  const { role, device, kind, note, uses, waiting, was } = propertiesOf(file);
+  const { role, device, kind, note, uses, waiting, usesSize, was } = propertiesOf(file);
   return {
     id: String(id), name: String(name), role: role as DriveRole, deviceId: device ?? null, device: kind ?? '',
     size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0, note: note ?? null,
-    sum: typeof sha256Checksum === 'string' ? sha256Checksum : null, uses: Number(uses) || 0, waiting: Number(waiting) || 0, was: was ?? null,
+    sum: typeof sha256Checksum === 'string' ? sha256Checksum : null, uses: Number(uses) || 0, waiting: Number(waiting) || 0, usesSize: Number(usesSize) || null, was: was ?? null,
   };
 }
 
