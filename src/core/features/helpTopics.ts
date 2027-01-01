@@ -83,6 +83,7 @@ const driveHelp = (files: CoreConfig['files'], isLocked: boolean, isSynced: bool
     files && `Attached files are ${files === 'open' ? 'ordinary files there' : 'locked too'}. They stay even after you delete what they belonged to, so older backups can bring them back. They take up room until you delete them there yourself, and then no backup can bring them back.`,
     'The Backup screen shows how much room your Drive has. If it fills up, backups there stop until you free some, and the app tells you.',
     'Google’s sign-in lasts about an hour. The app renews it by going to Google and straight back, so you may see a flicker. Sometimes only you can sign in, and then it asks you.',
+    `If another of your devices has a newer backup,${isSynced ? ' and syncing is off here,' : ''} the app says so. Look at it shows what would change. Using it replaces what’s here.`,
     isSynced ? 'Backups and syncing are separate. Syncing keeps your devices the same, mistakes too. Only a backup lets you go back.' : 'This is backup, not syncing. Each device still has its own data.',
   ) },
 ];

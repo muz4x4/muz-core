@@ -35,6 +35,8 @@ export interface DriveFile {
   changedAt: Timestamp;
   /** A few locked words about what is in it. */
   note: string | null;
+  /** A locked word that is the same for two backups that hold the same. */
+  same: string | null;
   /** The SHA-256 of what is there now, if Google says. */
   sum: string | null;
   /** How many attached files a backup uses, and how many more were still to come when it was made. */
@@ -68,6 +70,7 @@ export interface NewFile {
   /** Such as `application/pdf`, so that Google Drive can show it. Left out for what only the app can open. */
   type?: string;
   note?: string;
+  same?: string;
   uses?: number;
   waiting?: number;
   usesSize?: number;
@@ -245,11 +248,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
 
   const makeFolder = async (name: string, owner: string, parent?: string, more: Record<string, string> = {}) =>
     toFile(await ask(`${FILES}?fields=${FIELDS}`, sendJson('POST', { name, mimeType: FOLDER_TYPE, ...(parent ? { parents: [parent] } : {}), appProperties: { app: owner, role: 'folder', ...more } })));
-  const describe = ({ id, name, role, deviceId, device, type, note, uses, waiting, usesSize, was, part, goesWith }: NewFile, folderId: string | null) => ({
+  const describe = ({ id, name, role, deviceId, device, type, note, same, uses, waiting, usesSize, was, part, goesWith }: NewFile, folderId: string | null) => ({
     // Neither can be changed later.
     ...(folderId === null ? {} : { id, parents: [folderId] }), name, mimeType: type ?? 'application/octet-stream',
     appProperties: {
-      app, role, device: deviceId, kind: device, ...(note && `note${note}`.length <= LONGEST_PROPERTY ? { note } : {}),
+      app, role, device: deviceId, kind: device, ...(note && `note${note}`.length <= LONGEST_PROPERTY ? { note } : {}), ...(same ? { same } : {}),
       ...(uses ? { uses: String(uses) } : {}), ...(usesSize ? { usesSize: String(usesSize) } : {}), ...(waiting ? { waiting: String(waiting) } : {}), ...(was ? { was } : {}), ...(part ? { part } : {}), ...(goesWith ? { goesWith } : {}),
     },
   });
@@ -385,10 +388,10 @@ const ownerOf = (file: unknown): string | undefined => propertiesOf(file)['app']
 
 function toFile(file: unknown): DriveFile {
   const { id, name, size, createdTime, modifiedTime, sha256Checksum } = file as Record<string, unknown>;
-  const { role, device, kind, note, uses, waiting, usesSize, was, part, goesWith } = propertiesOf(file);
+  const { role, device, kind, note, same, uses, waiting, usesSize, was, part, goesWith } = propertiesOf(file);
   return {
     id: String(id), name: String(name), role: role as DriveRole, deviceId: device ?? null, device: kind ?? '',
-    size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0, note: note ?? null,
+    size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0, note: note ?? null, same: same ?? null,
     sum: typeof sha256Checksum === 'string' ? sha256Checksum : null, uses: Number(uses) || 0, waiting: Number(waiting) || 0, usesSize: Number(usesSize) || null, was: was ?? null,
     changedAt: Date.parse(String(modifiedTime)) || 0, part: part === 'whole' || part === 'changes' ? part : null, goesWith: goesWith ?? null,
   };

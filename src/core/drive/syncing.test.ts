@@ -265,6 +265,34 @@ describe('everyday', () => {
     for (const one of [a, b, c]) expect([one.questions.length, one.things['hat']?.['price']]).toEqual([0, 20]);
   });
 
+  it('looks more often while a question is open, so that it closes soon after the answer, but not for ever', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    await a.put('hat', { price: 20 });
+    await b.put('hat', { price: 30 });
+    await settleDown([a, b]);
+    const [question] = a.questions;
+    if (!question) throw new Error('No question');
+    const looks = async (after: number) => {
+      const before = google.asked.length;
+      ahead += after;
+      await b.core.drive.look();
+      return google.asked.length > before;
+    };
+    expect(await looks(2_000)).toBe(false);
+    await a.core.real.settle(question, { price: 20 });
+    await a.look();
+    expect(await looks(4_000)).toBe(true);
+    expect(b.questions).toEqual([]);
+    expect(await looks(6_000)).toBe(false);
+
+    await a.put('hat', { price: 21 });
+    await b.put('hat', { price: 31 });
+    await settleDown([a, b]);
+    expect(await looks(6_000)).toBe(true);
+    await looks(3 * MINUTE);
+    expect(await looks(6_000)).toBe(false);
+  });
+
   it('passes on a deletion, and a restore counts as new changes', async () => {
     const [a, b] = await devices() as [Device, Device];
     const { data } = a.core.real.get();
@@ -1072,5 +1100,65 @@ describe('what the screens lean on', () => {
       await b.core.drive.look();
     }
     expect(await b.core.drive.bringBack(file)).toBeNull();
+  });
+});
+
+describe('another device’s newer backup, with syncing off', () => {
+  const newer = (one: Device) => one.core.drive.state.get().newer;
+  /** The pretend Google's clock moves on a minute with each file, so the devices' clock is moved past it and the two are set alike. */
+  const backUp = async (one: Device) => {
+    ahead += 60 * MINUTE;
+    google.skip(now() - Date.parse(google.put({}).createdTime));
+    await one.core.drive.look();
+  };
+  async function two() {
+    const a = await device({ hat: { name: 'Hat', price: 10 } });
+    const b = await device({ cup: { name: 'Cup', price: 1 } });
+    await backUp(a);
+    await b.open();
+    await b.core.drive.look();
+    return [a, b] as const;
+  }
+
+  it('says so until it is looked at or ignored, and again for the next one', async () => {
+    const [a, b] = await two();
+    expect(newer(b)).toMatchObject({ id: expect.any(String) });
+    // What is done here meanwhile mustn't hide it.
+    await b.put('pen', { name: 'Pen', price: 2 });
+    await b.core.drive.look();
+    expect(newer(b)).not.toBeNull();
+    await b.core.drive.hideNewer();
+    await b.open();
+    await b.core.drive.look();
+    expect(newer(b)).toBeNull();
+    await a.put('hat', { price: 11 });
+    await backUp(a);
+    await b.open();
+    await b.core.drive.look();
+    expect(newer(b)).not.toBeNull();
+  });
+
+  it('says nothing about one that holds the same, or while the devices sync', async () => {
+    const [a, b] = await two();
+    const [copy] = (await a.core.drive.list()).backups.filter(({ isFromHere }) => isFromHere);
+    if (!copy) throw new Error('No backup');
+    await b.core.drive.list();
+    const text = await b.core.drive.read(copy);
+    const opened = await b.core.backups.open(text, PASSPHRASE);
+    if (!opened) throw new Error('Locked');
+    expect(await b.core.backups.restore(b.core.real, opened)).toBeNull();
+    // Only devices that share a passphrase can tell. Otherwise it says so once too often, which loses nothing.
+    await b.core.backups.adopt(text, PASSPHRASE);
+    await backUp(b);
+    await a.open();
+    await a.core.drive.look();
+    expect(newer(a)).toBeNull();
+    await b.put('cup', { name: 'Cup', price: 3 });
+    await backUp(b);
+    await a.open();
+    await a.core.drive.look();
+    expect(newer(a)).not.toBeNull();
+    await a.start();
+    expect(newer(a)).toBeNull();
   });
 });

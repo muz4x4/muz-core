@@ -1,4 +1,4 @@
-import { countRecords, countsIn, deviceKindHere, filesIn, localDate, totalSize, type FileRef, type Timestamp } from '../domain';
+import { countRecords, countsIn, deviceKindHere, filesIn, localDate, plainText, questionsIn, totalSize, type FileRef, type Timestamp } from '../domain';
 import { AttachError, bringFiles, createStore, type KeptFiles, type Drive, type DriveCopy, type DriveParts, type DriveState } from '../services';
 import { MissingPieceError, StuckSaveError, type DriveRecord, type RollbackCopy } from '../storage';
 import { createFileSender } from './fileSender';
@@ -35,9 +35,13 @@ const WAIT_FOR_TURN = 10_000;
 const SHOWN_BEFORE_LEAVING = 2_000;
 /** The page never left, so the message goes too. */
 const STILL_HERE = 20_000;
+/** The app makes a cut-off backup again at once, so most are done before the user needs to hear of it. */
+const SAY_INTERRUPTED_AFTER = 20_000;
 const OFFLINE_SHOWN_FOR = 5_000;
 /** While attached files are still going, a backup says this often where the new ones are. A lost device could otherwise leave files that nothing can open. */
 const NAME_FILES_EVERY = 60 * 60_000;
+/** For another device's backup, each time the user comes back, but not more often than this. */
+const LOOK_ELSEWHERE_EVERY = 10 * 60_000;
 /** For a file that nothing knows, while a backup that may name it can't be read. Looking takes a request for each backup. */
 const SEARCH_AGAIN = 60 * 60_000;
 const AT_ONCE = 5;
@@ -47,6 +51,9 @@ const SMALL = 2 * 1024 * 1024;
 const SYNC_EVERY = 30_000;
 /** After the last change made here, so one file holds a run of them. */
 const SEND_AFTER = 1_000;
+/** While a question is open, and for how long it goes on like that. */
+const ASK_EVERY = 5_000;
+const ASK_OFTEN_FOR = 2 * 60_000;
 const NOTE_SYNCED_EVERY = 60_000;
 
 const newRecord = (deviceId: string = crypto.randomUUID()): DriveRecord => ({
@@ -88,10 +95,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   let running: Promise<unknown> = Promise.resolve();
   let step: DriveState['step'] = null;
   let problem = answer && 'problem' in answer ? SIGN_IN_WORDS[answer.problem] : null;
-  let wasInterrupted = record.unfinished === 'started';
+  /** Since when the user has been back to a backup that was cut off. */
+  let interruptedAt = record.unfinished === 'started' ? now() : null;
   /** The pass already known to be for the right account. */
   let checkedToken: string | null = null;
   let isFull = false;
+  /** When the data here last changed, as it was when the user came to the app. What they do next mustn't hide another device's work. */
+  let changedBefore = real.get().backup.lastChangeAt ?? 0;
+  let isLookWanted = true;
+  let lookedElsewhereAt = -Infinity;
   let failures = 0;
   let tryAfter = 0;
   /** The same for attached files, while one of them is stuck, and why. */
@@ -114,6 +126,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   let notedAt = syncedAt ?? 0;
   let lookedAt = 0;
   let isSyncing = false;
+  /** Since when a question about two values has been open in front of the user. */
+  let askedAt: number | null = null;
+  let questions: { of: unknown; isOpen: boolean } = { of: null, isOpen: false };
   let isOffline = false;
   let syncFailures = 0;
   let syncAfter = 0;
@@ -173,6 +188,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     // Not known until Google has said, which it is asked at the first sync.
     return kept !== null && kept !== 'lost' && [kept.account, undefined].includes(signIn.email()?.toLowerCase());
   };
+  /** An answer given on another device closes the question here, so for a while it's worth looking for one more often. */
+  function checkEvery(): number {
+    const kept = syncPlace();
+    const state = kept && kept !== 'lost' ? kept.state : null;
+    if (questions.of !== state) questions = { of: state, isOpen: state !== null && questionsIn(state, kinds).length > 0 };
+    if (!questions.isOpen) askedAt = null;
+    else askedAt ??= now();
+    return askedAt !== null && now() - askedAt < ASK_OFTEN_FOR ? Math.min(every.get(), ASK_EVERY) : every.get();
+  }
   function isSyncDue(): boolean {
     if (!syncing || !isSyncOn() || !isRightAccount()) return false;
     // `syncAfter` spaces these out. However seldom the user wants it to check, it shouldn't say Offline until then.
@@ -180,7 +204,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const since = Math.abs(now() - lookedAt);
     // What keeps it from sending won't be gone within a second.
     if (!syncing.canSend()) return since >= (syncing.isWaiting() ? SYNC_EVERY : Math.max(every.get(), SYNC_EVERY));
-    return (syncing.isWaiting() && Math.abs(now() - (lastChange() ?? 0)) >= SEND_AFTER) || since >= every.get();
+    return (syncing.isWaiting() && Math.abs(now() - (lastChange() ?? 0)) >= SEND_AFTER) || since >= checkEvery();
   }
   function syncStatus(): DriveState['sync'] {
     if (!syncing) return null;
@@ -205,8 +229,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return {
       isOn, email: signIn.email(), step, waiting: isOn ? waiting() : 0, problem: problem ?? (waiting() > 0 ? stuck : null), needsUser, hasPass: isOn && signIn.token() !== null, notice, isBackedUp, lastBackupAt: record.lastBackupAt,
       space: isOn && record.space ? { own: record.space.own, left: record.space.left, limit: record.space.limit } : null,
-      isNearlyFull: isOn && isRoomShort() && now() >= (record.spaceRemindAfter ?? 0), isFull: isOn && isFull, sync: syncStatus(),
-      wasInterrupted: isOn && wasInterrupted, shouldRemind: needsUser && (isWaiting || isSyncOn()) && parts.mayBackUp() && now() >= record.remindAfter,
+      isNearlyFull: isOn && isRoomShort() && now() >= (record.spaceRemindAfter ?? 0), isFull: isOn && isFull, sync: syncStatus(), newer: isOn && !isSyncOn() ? record.newer ?? null : null,
+      wasInterrupted: isOn && interruptedAt !== null && now() - interruptedAt >= SAY_INTERRUPTED_AFTER, shouldRemind: needsUser && (isWaiting || isSyncOn()) && parts.mayBackUp() && now() >= record.remindAfter,
     };
   }
   const state = createStore(look());
@@ -356,19 +380,19 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
    * Sends a file, unless an earlier try turns out to have arrived after all. Without that, each answer lost on the way
    * back would leave another copy. `key` says what it holds.
    */
-  async function deliver(role: 'backup' | 'rollback', key: string, make: (files: readonly DriveFile[]) => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number; note?: string; uses?: number; usesSize?: number; waiting?: number }>) {
+  async function deliver(role: 'backup' | 'rollback', key: string, make: (files: readonly DriveFile[]) => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number; note?: string; same?: string; uses?: number; usesSize?: number; waiting?: number }>) {
     const before = record.attempt;
     if (before) {
       const arrived = await google.findWhole(before.id, before.sum);
       if (arrived && before.role === role && before.key === key) return { made: arrived, files: await google.list(), madeAt: before.madeAt, held: before.held };
     }
     const files = await google.list();
-    const { fileName, text, madeAt, held, note, uses = 0, usesSize = 0, waiting = 0 } = await make(files);
+    const { fileName, text, madeAt, held, note, same, uses = 0, usesSize = 0, waiting = 0 } = await make(files);
     const folder = await google.folder(files);
     const [id = ''] = await google.newIds(1);
     await keep({ attempt: { id, sum: await sha256(text), role, key, madeAt, held } });
     say(role === 'backup' ? 'Sending it to Google Drive' : 'Sending the rollback copy to Google Drive', 0.45);
-    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, uses, usesSize, waiting, ...(note ? { note } : {}) }, text, folder);
+    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, uses, usesSize, waiting, ...(note ? { note } : {}), ...(same ? { same } : {}) }, text, folder);
     return { made, files, madeAt, held };
   }
 
@@ -381,6 +405,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return { ...saved, beforeRestores: [...kept, { id, at: now() }] };
   }
 
+  /** Short, and without the passphrase or the order things were typed in, so that it's the same on every device. */
+  const wordFor = async () => (await sha256(plainText(real.get().data))).slice(0, 16);
   /** What a backup made now would hold. */
   const printHere = async () => sha256(JSON.stringify([real.get().data, backups.lockName()]));
 
@@ -393,7 +419,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const same = known && (await google.look(known.id));
     if (!same || real.replacements.get() !== replacements) return false;
     await keep({ unfinished: null, holds, newest: same.id, lastBackupAt: same.createdAt, checkedAt: now() });
-    wasInterrupted = false;
+    interruptedAt = null;
     await real.confirmBackup(madeAt, held);
     return true;
   }
@@ -420,11 +446,12 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       holds = whatIsHere();
       replacements = real.replacements.get();
       const printing = printHere();
+      const naming = wordFor();
       const counts = countsIn(real.get().data, kinds);
       const usesSize = sizeOf(filesIn(real.get().data.records).values(), kept);
       const prepared = await backups.prepareForDrive(real, device, kept);
       print = await printing;
-      return { ...prepared, note: await backups.sealNote(counts), uses: Object.keys(kept).length, usesSize, waiting: missing };
+      return { ...prepared, note: await backups.sealNote(counts), same: await backups.sealNote({ is: await naming }), uses: Object.keys(kept).length, usesSize, waiting: missing };
     });
     missing = made.waiting;
     await change((saved) => {
@@ -432,10 +459,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       // A restore while this was on its way, so this holds what was there before it.
       return real.replacements.get() === replacements ? next : protect(next, made.id);
     });
-    wasInterrupted = false;
+    interruptedAt = null;
     isFull = false;
     // If it can't be noted, the light stays yellow and says so. The backup itself is safe.
     if (missing === 0) await real.confirmBackup(madeAt, held);
+    await noteNewer(files);
     say('Tidying up old backups', 0.85);
     const mine = files.filter((file) => file.role === 'backup' && file.deviceId === record.deviceId && file.id !== made.id);
     const kept = planOf([made, ...mine], keptForRestores());
@@ -619,6 +647,23 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     if (refusal) throw refusal;
   }
 
+  /** Whether another device has backed up something newer. Without syncing, nothing else would say so. */
+  async function noteNewer(files: readonly DriveFile[]): Promise<void> {
+    lookedElsewhereAt = now();
+    isLookWanted = false;
+    const others = files.filter((file) => file.role === 'backup' && file.deviceId !== record.deviceId);
+    const [newest] = [...others].sort((one, other) => other.createdAt - one.createdAt);
+    const isKnown = newest?.id === record.newer?.id;
+    let newer: DriveRecord['newer'] = null;
+    if (newest && !isSyncOn() && newest.id !== record.newerSeen && (isKnown || newest.createdAt > changedBefore)) {
+      const opened = newest.same === null ? null : await backups.openNote(newest.same);
+      const isSame = opened !== null && typeof opened === 'object' && 'is' in opened && opened.is === (await wordFor());
+      if (!isSame) newer = { id: newest.id, device: newest.device, madeAt: newest.createdAt };
+    }
+    if (newer?.id !== record.newer?.id || (others.length > 0) !== (record.hasOthers ?? false)) await keep({ newer, hasOthers: others.length > 0 }).catch(() => undefined);
+  }
+  const isLookDue = () => isLookWanted && !isSyncOn() && !real.isViewOnly && now() - lookedElsewhereAt >= LOOK_ELSEWHERE_EVERY && (signIn.token() !== null || record.hasOthers === true);
+
   const keptForRestores = () => new Map(record.beforeRestores.map(({ id, at }) => [id, at + KEPT_BEFORE_RESTORES_FOR]));
 
   /** Only to tell the user, so it never stops anything. `files` are this app's, from every device. */
@@ -701,7 +746,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     await signIn.reload();
     // Not worth a trip to Google by itself, so only while there is a pass.
     const isCheckDue = record.newest !== null && signIn.token() !== null && Math.abs(now() - record.checkedAt) >= DAY;
-    if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue || (waiting() > 0 && now() >= filesAfter) || (isSyncDue() && !signIn.token())) || now() < tryAfter) return;
+    if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue || isLookDue() || (waiting() > 0 && now() >= filesAfter) || (isSyncDue() && !signIn.token())) || now() < tryAfter) return;
     if (!signIn.token()) {
       if (['offline', 'failed'].includes(await renew(parts.mayLeave))) {
         tryAfter = now() + Math.min(RETRY_FIRST * 2 ** failures, RETRY_LONGEST);
@@ -723,8 +768,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         const files = await google.list();
         await checkNewest(files);
         await noteSpace(files);
+        await noteNewer(files);
       }
       if (isBackupDue()) await sendBackup();
+      if (isLookDue()) await noteNewer(await google.list());
       if (refusal) throw refusal;
     }).catch(() => undefined);
     if (waiting() > 0 && !isBusy && now() >= Math.max(tryAfter, filesAfter)) await sendInTurns(sendFiles);
@@ -863,7 +910,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       const refusal = await signIn.forget().then(() => null, textOf);
       checkedToken = null;
       problem = refusal;
-      wasInterrupted = false;
+      interruptedAt = null;
       await change(({ deviceId }) => newRecord(deviceId)).catch(() => undefined);
       refresh();
     },
@@ -933,6 +980,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       await keep({ spaceRemindAfter: now() + HIDE_SPACE_FOR }).catch(() => undefined);
       refresh();
     },
+    async hideNewer() {
+      await change(({ newer, ...saved }) => ({ ...saved, ...(newer ? { newerSeen: newer.id } : {}) })).catch(() => undefined);
+      refresh();
+    },
     async hideSyncOffer() {
       await keep({ isSyncOfferHidden: true }).catch(() => undefined);
       refresh();
@@ -943,14 +994,18 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     },
   };
 
-  const cameBack = () => {
+  const cameBack = (event: Event) => {
     if (document.hidden) return;
     // An iPhone pauses an app that is left, which cuts off whatever it was sending.
-    if (record.unfinished === 'started' && !isBusy) wasInterrupted = true;
+    if (record.unfinished === 'started' && !isBusy) interruptedAt = now();
     tryAfter = 0;
     filesAfter = 0;
     syncAfter = 0;
     lookedAt = 0;
+    askedAt = null;
+    isLookWanted = true;
+    // What was typed while offline mustn't hide it either.
+    if (event.type === 'visibilitychange') changedBefore = lastChange() ?? 0;
     void drive.look();
   };
   document.addEventListener('visibilitychange', cameBack);

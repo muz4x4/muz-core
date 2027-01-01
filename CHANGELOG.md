@@ -2,6 +2,11 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.8.0
+- **"Your iPad has a newer backup".** With Google Drive backups on and syncing off, the app now says when another device has backed up something newer than what was here. **Look at it** opens that backup and shows what would change. **Ignore** puts the message away until there's a newer one. It changes nothing by itself, and warns if you'd lose changes made here.
+- **A question about two values closes sooner.** Once you answered on one device, the other kept asking until its next check, up to 30 seconds or whatever you had chosen. While a question is open it now checks every 5 seconds, for up to 2 minutes.
+- **"Your backup was interrupted" shows only when it matters.** The app makes a cut-off Google Drive backup again at once. It now says so only if that isn't done within 20 seconds.
+
 ## 0.7.1
 - **The app says when syncing is off.** Connecting Google Drive doesn't turn it on, and nothing said so. A message now offers to turn it on, and arrows with a line through them show at the top while it's off.
 - **It says when no other device has joined.** Before, one device by itself said "Everything is synced".

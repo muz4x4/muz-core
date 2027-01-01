@@ -141,9 +141,10 @@ Asked for by Muz on 31 December 2026.
 1. **A choice: every 3, 10 or 30 seconds, 5 minutes or 1 hour,** and 30 seconds unless changed (Muz, 31 December 2026). It also checks when the app opens or comes back, and has **Sync now**. The user's own changes go about a second after they are made, whatever the choice.
 2. **Under 30 seconds the setting says:** "Checking this often uses more battery and data while the app is open."
 3. **A check asks one small question:** the list of sync files, with the checksum of each. If none has changed, nothing is fetched. It needs no memory of the last answer, so a lost one misses nothing.
-4. Checks stop while the app is out of sight. One never starts before the last has ended. If Google says it is busy, or doesn't answer, the wait grows up to a minute.
-5. **What it costs.** One question and its answer were about 1.7 KB when measured on 31 December 2026, with a made-up sign-in that Google refused. An hour of nothing new is then about 2 MB at 3 seconds, and 0.2 MB at 30. To be measured again with a real sign-in once it is built.
-6. What another device's changes cost is in section 3. Attached files are extra, and each is sent only once.
+4. **While a question is open,** it checks every 5 seconds for up to 2 minutes, whatever the choice. Otherwise an answer given on one device leaves the other asking until its next check, as Muz saw on 1 January 2027.
+5. Checks stop while the app is out of sight. One never starts before the last has ended. If Google says it is busy, or doesn't answer, the wait grows up to a minute.
+6. **What it costs.** One question and its answer were about 1.7 KB when measured on 31 December 2026, with a made-up sign-in that Google refused. That leaves out the list of sync files itself: an estimated 2 KB for two devices, or 0.7 KB if Google compresses it. An hour of nothing new is then an estimated 3 to 4.5 MB at 3 seconds, and 0.3 to 0.45 MB at 30. Not measured with a real sign-in yet.
+7. What another device's changes cost is in section 3. Attached files are extra, and each is sent only once.
 
 ## 5. A device that already has data
 

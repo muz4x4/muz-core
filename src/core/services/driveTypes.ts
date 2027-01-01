@@ -33,6 +33,8 @@ export interface DriveState {
   isFull: boolean;
   /** Null in an app that doesn't sync. */
   sync: SyncStatus | null;
+  /** Another device's backup, newer than what was here when the app opened. Never while this device syncs. */
+  newer: { id: string; device: string; madeAt: Timestamp } | null;
   /** Whether to ask for a sign-in over whatever screen is open. */
   shouldRemind: boolean;
 }
@@ -159,6 +161,8 @@ export interface Drive {
   snooze(): Promise<void>;
   /** Puts the message about little room away for a while. */
   hideSpaceWarning(): Promise<void>;
+  /** The user has looked at it, or doesn't want to. */
+  hideNewer(): Promise<void>;
   /** For good, or until Drive is connected again. */
   hideSyncOffer(): Promise<void>;
   /** Does whatever is due. It also runs by itself every few seconds. */
