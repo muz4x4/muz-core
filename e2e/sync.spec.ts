@@ -168,6 +168,10 @@ test('loses nothing typed while another device changes or deletes the same item'
   await syncNow(page);
   await expect(other.getByText('This item was deleted on another device.')).toBeVisible({ timeout: 15_000 });
   await expect(other.getByLabel('Amount')).toHaveValue('25.00');
+  // Put back as it was, it's still there to be brought back.
+  await other.getByLabel('Title', { exact: true }).fill('Hat');
+  await expect(other.getByText('This item was deleted on another device.')).toBeVisible();
+  await other.getByLabel('Title', { exact: true }).fill('Hat, blue');
   await save(other);
   await expect(other.getByRole('button', { name: /^Hat, blue.*25\.00/ })).toBeVisible();
   await other.context().close();

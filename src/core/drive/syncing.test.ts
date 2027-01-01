@@ -1058,4 +1058,19 @@ describe('what the screens lean on', () => {
     expect(await b.core.drive.bringBack(file)).toBeNull();
     expect(await b.core.files.read(file)).not.toBeNull();
   });
+
+  it('still finds another device’s file by a tap, after looking by itself for its own', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    const file = await a.core.files.add(Object.assign(new RealBlob(['made up'], { type: 'application/pdf' }), { name: 'x.pdf' }) as unknown as File);
+    await a.put('hat', { file: file as never });
+    await settleDown([a, b]);
+    ahead += MINUTE;
+    await a.core.drive.look();
+    await b.sync.stop();
+    for (let look = 0; look < 2; look += 1) {
+      ahead += 10 * MINUTE;
+      await b.core.drive.look();
+    }
+    expect(await b.core.drive.bringBack(file)).toBeNull();
+  });
 });

@@ -65,11 +65,9 @@ export function DrivePassNeeded({ drive, pass, why }: { drive: Drive; pass: Driv
   const { problem } = useStore(drive.state);
   if (pass === 'ready') return null;
   if (pass === 'trying') return <Message tone="plain">Reconnecting to Google Drive…</Message>;
-  // The button says what went wrong, such as the wrong account.
-  if (pass === 'ask' && problem) return <DriveSignIn drive={drive} />;
   return (
     <>
-      <Note>{pass === 'offline' ? 'There’s no connection to Google Drive. This tries again by itself.' : `Your Google sign-in has run out. ${why}`}</Note>
+      <Note>{pass === 'offline' ? 'There’s no connection to Google Drive. This tries again by itself.' : `${problem ? '' : 'Your Google sign-in has run out. '}${why}`}</Note>
       <DriveSignIn drive={drive} />
     </>
   );

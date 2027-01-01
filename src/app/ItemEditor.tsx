@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { AskToSave, AskWhich, AttachedFileBox, Button, capitalise, changedMeanwhile, Dialog, Field, formatDate, formatMoment, goBack, goInstead, localDate, Message, Note, Page, ScreenHeader, Switch, useData, useIsSyncOn, useStore, useWorkspace } from '../core';
 import styles from './items.module.css';
-import { amountProblem, dateProblem, deleteItems, fileOf, formatAmount, formOf, readAmount, readForm, saveItem, titleOf, type Item, type ItemForm } from './items';
+import { amountProblem, dateProblem, deleteItems, fileOf, formatAmount, formOf, itemsIn, readAmount, readForm, saveItem, titleOf, type Item, type ItemForm } from './items';
 
 const NEW: Omit<ItemForm, 'date'> = { title: '', amount: formatAmount(0), isDone: false, file: '' };
 
@@ -31,8 +31,9 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | nul
   function change(next: Partial<ItemForm>): void {
     const values = Object.fromEntries(Object.entries({ ...typed, ...next }).filter(([field, value]) => value !== saved[field as keyof ItemForm]));
     const name = (next.title ?? form.title).trim() || (item ? titleOf(item) : 'New item');
-    const from = own ? own.from : item ? saved : undefined;
-    drafts.keep(Object.keys(values).length > 0 ? { id, kind: 'items', name, canSave: readForm(values) !== null, values, ...(from && { from }) } : null);
+    const from = own?.from ?? (item ? saved : undefined);
+    // One that was deleted elsewhere is nowhere but in the draft.
+    drafts.keep(Object.keys(values).length > 0 || isDeleted ? { id, kind: 'items', name, canSave: readForm(values) !== null, values, ...(from && { from }) } : null);
   }
   function tidyAmount(): void {
     const amount = readAmount(form.amount);
@@ -43,7 +44,8 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | nul
   async function save(): Promise<boolean> {
     const fields = readForm(item ? typed : form);
     if (!fields || isSaving) return false;
-    const changed = item && own ? changedMeanwhile(own, formOf(item)) : [];
+    const amount = typed.amount === undefined ? null : readAmount(typed.amount);
+    const changed = item && own ? changedMeanwhile({ ...own, values: { ...own.values, ...(amount !== null && { amount: formatAmount(amount) }) } }, saved) : [];
     if (changed.length > 0) {
       setClash(changed);
       return false;
@@ -56,7 +58,11 @@ export function ItemEditor({ id, item, isAlone }: { id: string; item: Item | nul
     setIsSaving(false);
     if (problem !== null) return false;
     // Anything typed while it was saving is still to be saved.
-    if (drafts.get() === draft) drafts.keep(null);
+    const latest = drafts.get();
+    const now = itemsIn(store.get().data.records)[id];
+    if (latest === draft) drafts.keep(null);
+    // And it was typed over what has just been saved.
+    else if (latest?.id === id && now) drafts.keep({ ...latest, from: formOf(now) });
     return true;
   }
   async function saveAndGo(form: HTMLFormElement): Promise<void> {

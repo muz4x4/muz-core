@@ -214,6 +214,8 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
   }
 
   async function replace(): Promise<void> {
+    // Getting the attached files can take minutes, and others can change something meanwhile.
+    const shown = real.get().data.records;
     setIsWorking(true);
     setProblem(null);
     try {
@@ -225,7 +227,6 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
       return;
     }
     // So that the restore knows of every change so far, and isn't mixed with them afterwards. Offline it is joined later.
-    const shown = real.get().data.records;
     if (isSynced) await drive?.sync?.now();
     if (real.get().data.records !== shown) {
       setProblem('Something new just came from another device, so nothing was replaced. Look at what would change, then choose again.');

@@ -164,7 +164,7 @@ function IsOn({ syncing, hasPass }: { syncing: Syncing; hasPass: boolean }) {
     return said;
   }
   const last = syncedAt === null ? 'It hasn’t synced yet.' : `Last synced ${formatMoment(syncedAt)}.`;
-  const title = stage === 'synced' ? 'Everything is synced' : stage === 'offline' ? 'Offline' : stage === 'waiting' ? 'Syncing…' : 'Syncing needs you';
+  const title = !hasPass ? 'Not syncing just now' : stage === 'synced' ? 'Everything is synced' : stage === 'offline' ? 'Offline' : stage === 'waiting' ? 'Syncing…' : 'Syncing needs you';
   const detail = waiting > 0 ? `${plural(waiting, 'change')} still to go to your other devices. ${last}` : last;
   return (
     <>

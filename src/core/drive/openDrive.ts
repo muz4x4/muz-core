@@ -487,7 +487,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         if (id !== undefined && inDrive && (inDrive.sum ?? kept.sum) === kept.sum && left.delete(file)) found[file] = { ...kept, id };
       }
       // A backup never changes, so it needn't be fetched again for the same ones.
-      if (isRead) searched.set(name, new Set([...without, ...left]));
+      if (isRead) searched.set(name, new Set([...without, ...[...left].filter((file) => !opened?.files?.[file])]));
     }
     return { found, isSure };
   }
