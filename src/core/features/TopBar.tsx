@@ -46,9 +46,9 @@ function BackupLight() {
 /** Nothing until the user has turned syncing on. On a phone only the sign shows, filled with yellow when it needs the user. The words are for a wider screen. */
 function SyncSign({ drive }: { drive: Drive }) {
   const syncing = useSyncing(drive);
-  const sign = syncing && saySync(syncing);
-  if (!sign) return null;
-  return <button type="button" className={`${styles.pill} ${styles.sync}`} data-look={sign.look} aria-label={`Syncing: ${sign.words.toLowerCase()}`} onClick={() => open('sync')}><Icon name="sync" size={18} weight={2.5} /><span>{sign.words}</span></button>;
+  if (!syncing) return null;
+  const sign = saySync(syncing);
+  return <button type="button" className={`${styles.pill} ${styles.sync}`} data-look={sign.look} aria-label={sign.look === 'off' ? 'Syncing: off' : `Syncing: ${sign.words.toLowerCase()}`} onClick={() => open('sync')}><Icon name={sign.look === 'off' ? 'sync-off' : 'sync'} size={18} weight={2.5} /><span>{sign.words}</span></button>;
 }
 
 /** Always in view, because tapping it is the way out of a stuck update. */

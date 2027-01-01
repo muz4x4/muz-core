@@ -90,7 +90,7 @@ const driveHelp = (files: CoreConfig['files'], isLocked: boolean, isSynced: bool
 const syncHelp = (isLocked: boolean, files: CoreConfig['files']): HelpTopic => ({
   title: 'Syncing',
   simple: some(
-    'Syncing keeps the app the same on all your devices. It’s your choice: open Settings, then Syncing, on each one.',
+    'Syncing keeps the app the same on all your devices. It starts off, also after you connect Google Drive. To turn it on, open Settings, then Syncing, on each one.',
     `Use the same Google account${isLocked ? ' and passphrase' : ''} on all of them.`,
     'It works while the app is open and online. Changes made offline wait on that device until you open it there again.',
     'If two devices change the same amount, the app keeps both and asks you which is right.',
@@ -98,7 +98,7 @@ const syncHelp = (isLocked: boolean, files: CoreConfig['files']): HelpTopic => (
   ),
   more: [
     { title: 'The sign at the top', points: [
-      'Green arrows mean everything is synced. Grey ones mean it’s offline, or still sending. A yellow button means it needs you: tap it.',
+      'Green arrows mean everything is synced. Grey ones mean it’s offline, or still sending. Arrows with a line through them mean it’s off on this device. A yellow button means it needs you: tap it.',
       'A change reaches another device the next time that one checks, usually within 30 seconds. You can choose how often it checks. Checking more often uses more data and battery.',
     ] },
     { title: 'When two devices change the same thing', points: [

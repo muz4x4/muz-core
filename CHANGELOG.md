@@ -2,6 +2,11 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.7.1
+- **The app says when syncing is off.** Connecting Google Drive doesn't turn it on, and nothing said so. A message now offers to turn it on, and arrows with a line through them show at the top while it's off.
+- **It says when no other device has joined.** Before, one device by itself said "Everything is synced".
+- **A wrong passphrase on the Syncing screen** says whose it should be. It used to talk about a backup.
+
 ## 0.7.0
 - **Syncing, to try out.** The same list on your iPad and iPhone, through your own Google Drive. It's off until you turn it on: open Settings, then **Syncing**, on each device. A change goes within a few seconds, and the other device picks it up when it next checks, every 30 seconds unless you choose otherwise.
 - **A sign at the top** shows once syncing is on. Green arrows mean synced, grey ones offline or still sending, and a yellow button means it needs you.

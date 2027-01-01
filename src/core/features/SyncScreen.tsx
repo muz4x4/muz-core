@@ -144,7 +144,9 @@ function NoPassphrase({ whose, isWorking, onLeaveOut }: { whose: string; isWorki
 }
 
 function IsOn({ syncing, hasPass }: { syncing: Syncing; hasPass: boolean }) {
-  const { sync, status, questions, replaced } = syncing;
+  const { sync, status, questions, replaced, isAlone } = syncing;
+  const { backups, drive } = useCore();
+  const email = drive?.state.get().email;
   const { stage, device, deviceId, syncedAt, waiting, repairedAt } = status;
   const [isWorking, setIsWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -164,7 +166,7 @@ function IsOn({ syncing, hasPass }: { syncing: Syncing; hasPass: boolean }) {
     return said;
   }
   const last = syncedAt === null ? 'It hasn’t synced yet.' : `Last synced ${formatMoment(syncedAt)}.`;
-  const title = !hasPass ? 'Not syncing just now' : stage === 'synced' ? 'Everything is synced' : stage === 'offline' ? 'Offline' : stage === 'waiting' ? 'Syncing…' : 'Syncing needs you';
+  const title = !hasPass ? 'Not syncing just now' : stage === 'synced' ? (isAlone ? 'On here, but no other device yet' : 'Everything is synced') : stage === 'offline' ? 'Offline' : stage === 'waiting' ? 'Syncing…' : 'Syncing needs you';
   const detail = waiting > 0 ? `${plural(waiting, 'change')} still to go to your other devices. ${last}` : last;
   return (
     <>
@@ -172,6 +174,7 @@ function IsOn({ syncing, hasPass }: { syncing: Syncing; hasPass: boolean }) {
         <h2 style={{ fontSize: 19 }}>{title}</h2>
         <p role="status" style={{ marginTop: 8, color: 'var(--muted)' }}>{detail}</p>
       </Card>
+      {isAlone && stage === 'synced' && <Message tone="warning"><strong>Now turn it on on your other device.</strong> Open the app there, then Settings, then Syncing. Use the same Google account{email && `, ${email},`}{backups.isEncrypted && ' and the same passphrase'}. Each device needs it turned on once.</Message>}
       {stage === 'passphrase' && (
         <>
           <Message tone="warning"><strong>{device ? `Your ${device}` : 'Another device'} has a new passphrase.</strong> Type it here to go on syncing.</Message>

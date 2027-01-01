@@ -55,6 +55,8 @@ export interface SyncStatus {
   problem: string | null;
   /** When syncing last put itself right. */
   repairedAt: Timestamp | null;
+  /** It has never been turned on here, and the user hasn't said that they don't want it. */
+  isOffered: boolean;
 }
 /** What turning syncing on came to. `needs` is something only the user can give. */
 export type StartAnswer =
@@ -157,6 +159,8 @@ export interface Drive {
   snooze(): Promise<void>;
   /** Puts the message about little room away for a while. */
   hideSpaceWarning(): Promise<void>;
+  /** For good, or until Drive is connected again. */
+  hideSyncOffer(): Promise<void>;
   /** Does whatever is due. It also runs by itself every few seconds. */
   look(): Promise<void>;
 }
