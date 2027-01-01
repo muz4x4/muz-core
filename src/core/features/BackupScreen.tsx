@@ -59,7 +59,7 @@ function ToDrive({ drive }: { drive: Drive }) {
   );
 }
 
-/** The two that are most likely to be wanted. Each opens a look at what it would change. */
+/** The few that are most likely to be wanted. Each opens a look at what it would change. */
 function Offered({ pass, found, problem, lookAgain }: ReturnType<typeof useDriveList>) {
   const { kinds } = useCore();
   const now = useNow(60_000);
@@ -67,14 +67,14 @@ function Offered({ pass, found, problem, lookAgain }: ReturnType<typeof useDrive
   const failed = problem && <><Message tone="problem">{problem}</Message><Button look="raised" onClick={lookAgain}>Look again</Button></>;
   if (!found) return failed || <Note>Looking in Google Drive…</Note>;
   const offered = backupsToOffer(found.backups, now);
-  if (offered.length === 0) return failed || <Note>{found.backups.length === 0 ? 'There’s no backup to go back to yet.' : 'Your backups hold just what’s here now, so there’s nothing to go back to.'}</Note>;
+  if (offered.length === 0) return failed || <Note>There’s no backup to go back to yet.</Note>;
   const agoOf = ({ madeAt }: DriveCopy) => {
     const days = daysAgo(madeAt, now);
     return days > 1 ? `${days} days ago` : null;
   };
   const detailOf = (copy: DriveCopy) => [
     !copy.isFromHere && (copy.device || 'Another device'), copy.counts && sayCounts(copy.counts, kinds), copy.waiting > 0 && `${plural(copy.waiting, 'file')} not sent yet`,
-    copy.restoredAt !== null ? `You restored ${formatMoment(copy.restoredAt)}, after this` : agoOf(copy) ?? (copy.isFromHere && 'Before your last changes'),
+    copy.isSameAsHere ? 'Same as this device now' : copy.restoredAt !== null ? `You restored ${formatMoment(copy.restoredAt)}, after this` : agoOf(copy) ?? (copy.isFromHere && 'Before your last changes'),
   ].filter(Boolean).join(' · ');
   return <>{failed}<Rows>{offered.map((copy) => <Row key={copy.id} title={capitalise(formatMoment(copy.madeAt))} detail={detailOf(copy)} onClick={() => go('restore', copy.id)} />)}</Rows></>;
 }
