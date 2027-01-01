@@ -851,7 +851,7 @@ describe('restoring', () => {
       return { ...found, body: JSON.stringify({ files: [...JSON.parse(String(found.body)).files, { ...theirs, size: '6' }] }) };
     };
     expect((await core.drive.list()).backups).toHaveLength(1);
-    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true, counts: null, isSameAsHere: false, restoredAt: null, size: 0, keptUntil: null, keptAs: null, files: 0, waiting: 0 })).rejects.toThrow('no longer');
+    await expect(core.drive.read({ id: theirs.id, name: '', madeAt: 0, device: '', isFromHere: true, counts: null, isSameAsHere: false, restoredAt: null, size: 0, keptUntil: null, keptAs: null, files: 0, filesSize: null, waiting: 0 })).rejects.toThrow('no longer');
     for (let made = 0; made < 9; made += 1) {
       await core.real.edit(write(`Note ${made}`));
       await core.drive.backUpNow();

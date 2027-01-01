@@ -57,11 +57,13 @@ export interface DriveCopy {
   isSameAsHere: boolean;
   /** When this device was restored while this was its newest backup, so going back to it undoes that. */
   restoredAt: Timestamp | null;
-  /** In bytes. */
+  /** In bytes, without the attached files. */
   size: number;
   /** How many attached files it uses, and how many had still to be sent when it was made. */
   files: number;
   waiting: number;
+  /** In bytes. Null for a backup that doesn't say. */
+  filesSize: number | null;
   /** It stays at least until then. Null when that depends on what comes after it. */
   keptUntil: Timestamp | null;
   /** Why it has a place: the newest, the last one of its month, or from just before a restore. */

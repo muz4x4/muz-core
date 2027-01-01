@@ -254,7 +254,7 @@ test('a backup locked with another passphrase asks for it where it can be seen, 
   await expect(page.getByRole('heading', { name: 'All backups', exact: true })).toBeInViewport();
 });
 
-test('the Backup screen offers two backups, opens one to look at, and comes back to it', async ({ page }) => {
+test('the Backup screen shows the newest backup and two to go back to, opens one to look at, and comes back to it', async ({ page }) => {
   const google = createPretendGoogle();
   // Its clock starts long ago, and this is about how old each one is.
   google.skip(Date.now() - 30 * 60_000 - Date.parse('2026-01-02T00:00:00Z'));
@@ -262,7 +262,9 @@ test('the Backup screen offers two backups, opens one to look at, and comes back
   await connect(page);
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(backedUp(page)).toBeVisible();
-  await expect(page.getByText('so there’s nothing to go back to')).toBeVisible();
+  // Muz backed up, and then couldn't find it here.
+  const newest = page.getByRole('button', { name: /Same as this device now/ });
+  await expect(newest).toHaveCount(1);
   const [first] = google.in('muz-core', 'backup');
   if (!first) throw new Error('No backup');
   for (const days of [2, 5, 9]) google.put({ ...first, id: `old-${days}`, createdTime: new Date(Date.now() - days * 86_400_000).toISOString() });
@@ -273,6 +275,7 @@ test('the Backup screen offers two backups, opens one to look at, and comes back
   await expect(backedUp(page)).toBeVisible();
   const rows = page.getByRole('button', { name: /1 item/ });
   await expect(rows).toHaveCount(2);
+  await expect(newest).toContainText('2 items');
   await expect(rows.first()).toContainText('Before your last changes');
   await expect(rows.last()).toContainText('5 days ago');
 
@@ -286,6 +289,22 @@ test('the Backup screen offers two backups, opens one to look at, and comes back
   await openAll(page);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Fewer options' })).toBeVisible();
+});
+
+test('in the demo, Backup says so, and a tap shows your own backups', async ({ page }) => {
+  await pretend(page, createPretendGoogle());
+  await connect(page);
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(page)).toBeVisible();
+  await goTo(page, 'settings');
+  await page.getByRole('button', { name: /demo/i }).click();
+  for (const screen of ['restore', 'backup']) {
+    await goTo(page, screen);
+    await expect(page.getByText('You’re in the demo.')).toBeVisible();
+    await expect(page.getByText('Your own data still backs up to Google Drive by itself.')).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Leave the demo' }).click();
+  await expect(page.getByRole('button', { name: /Same as this device now/ })).toBeVisible();
 });
 
 test('the Backup screen reconnects by itself, and has a button when Google wants the user', async ({ page }) => {

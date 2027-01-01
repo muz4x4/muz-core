@@ -125,6 +125,7 @@ describe('attached files in Google Drive', () => {
     expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, waiting: 0, problem: null });
     expect(filesThere()).toHaveLength(3);
     expect(google.biggest).toBeLessThan(5 * MB);
+    expect((await core.drive.list()).backups[0]).toMatchObject({ files: 3, filesSize: big.length + small.length });
     // Nothing in Drive gives away what it is.
     expect(filesThere().map(({ name }) => name).join()).not.toMatch(/Scan|Receipt/);
     expect(filesThere().some(({ bytes }) => bytes.includes(small.subarray(0, 32)) || bytes.includes(big.subarray(0, 32)))).toBe(false);
