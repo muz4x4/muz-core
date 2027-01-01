@@ -5,7 +5,7 @@ const FILES = 'https://www.googleapis.com/drive/v3/files';
 const UPLOADS = 'https://www.googleapis.com/upload/drive/v3/files';
 const ABOUT = 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)';
 const FOLDER_TYPE = 'application/vnd.google-apps.folder';
-const FIELDS = 'id,name,size,createdTime,sha256Checksum,appProperties';
+const FIELDS = 'id,name,size,createdTime,modifiedTime,sha256Checksum,appProperties';
 const TIMEOUT = 30_000;
 /** On top of that, for a slow connection: characters a millisecond. */
 const SLOWEST = 20;
@@ -21,8 +21,8 @@ const GOES_ON = 308;
 /** The one folder that all of Muz's apps share. Each has its own folder inside. */
 export const SHARED_FOLDER = 'MUZ-APPS';
 
-/** `files` is a folder with one device's attached files, and `file` is one of them. */
-export type DriveRole = 'folder' | 'backup' | 'rollback' | 'files' | 'file';
+/** `files` is a folder with one device's attached files, and `file` is one of them. `sync` is what a device tells the others. */
+export type DriveRole = 'folder' | 'backup' | 'rollback' | 'files' | 'file' | 'sync';
 export interface DriveFile {
   id: string;
   name: string;
@@ -32,6 +32,7 @@ export interface DriveFile {
   device: string;
   size: number;
   createdAt: Timestamp;
+  changedAt: Timestamp;
   /** A few locked words about what is in it. */
   note: string | null;
   /** The SHA-256 of what is there now, if Google says. */
@@ -43,7 +44,11 @@ export interface DriveFile {
   usesSize: number | null;
   /** For an attached file, the SHA-256 of what was sent. If `sum` differs, somebody has changed it since. */
   was: string | null;
+  /** For a `sync` file, which of a device's two it is, and the name of the whole copy it goes with. */
+  part: SyncPart | null;
+  goesWith: string | null;
 }
+export type SyncPart = 'whole' | 'changes';
 
 export type DriveProblem = 'signed-out' | 'unreachable' | 'full' | 'gone' | 'busy' | 'refused' | 'damaged' | 'not-ours';
 export class DriveError extends Error {
@@ -57,7 +62,7 @@ export interface NewFile {
   /** From `newId`. Known before it is sent, so a file whose answer was lost can be found again. */
   id: string;
   name: string;
-  role: 'backup' | 'rollback' | 'file';
+  role: 'backup' | 'rollback' | 'file' | 'sync';
   deviceId: string;
   device: string;
   /** Such as `application/pdf`, so that Google Drive can show it. Left out for what only the app can open. */
@@ -67,6 +72,8 @@ export interface NewFile {
   waiting?: number;
   usesSize?: number;
   was?: string;
+  part?: SyncPart;
+  goesWith?: string;
 }
 /** How far a file sent in parts has got: all there, how much of it is, or no longer known to Google. */
 export type Upload = 'done' | 'over' | { at: number };
@@ -81,6 +88,10 @@ export interface GoogleDrive {
   newIds(count: number): Promise<string[]>;
   /** Gives it back only once Google holds exactly what was sent. One that arrived damaged goes to the bin. */
   create(file: NewFile, contents: Bytes | string, folderId: string, stop?: AbortSignal): Promise<DriveFile>;
+  /** Only the `sync` files, which is the question asked most. */
+  listSync(): Promise<DriveFile[]>;
+  /** New contents for a file that is there. It holds the old or the new, never part of one. */
+  replace(file: NewFile, contents: string): Promise<DriveFile>;
   /** Asks to send a file in parts. Gives the address to send them to, which lasts a week. */
   begin(file: NewFile, size: number, folderId: string): Promise<string>;
   /** `known` is how much it has said it has before, for a browser that isn't shown that again. */
@@ -166,12 +177,12 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
   };
   const sendJson = (method: string, body: object): RequestInit => ({ method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 
-  async function search(owner: string): Promise<unknown[]> {
+  async function search(owner: string, role?: DriveRole): Promise<unknown[]> {
     const found: unknown[] = [];
     let page: string | undefined;
     do {
       const query = new URLSearchParams({
-        q: `appProperties has { key='app' and value='${owner}' } and trashed=false`,
+        q: `appProperties has { key='app' and value='${owner}' }${role ? ` and appProperties has { key='role' and value='${role}' }` : ''} and trashed=false`,
         fields: `nextPageToken,files(${FIELDS})`, orderBy: 'createdTime desc', pageSize: '1000', ...(page ? { pageToken: page } : {}),
       });
       const { files, nextPageToken } = await ask(`${FILES}?${query}`);
@@ -234,24 +245,30 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
 
   const makeFolder = async (name: string, owner: string, parent?: string, more: Record<string, string> = {}) =>
     toFile(await ask(`${FILES}?fields=${FIELDS}`, sendJson('POST', { name, mimeType: FOLDER_TYPE, ...(parent ? { parents: [parent] } : {}), appProperties: { app: owner, role: 'folder', ...more } })));
-  const describe = ({ id, name, role, deviceId, device, type, note, uses, waiting, usesSize, was }: NewFile, folderId: string) => ({
-    id, name, parents: [folderId], mimeType: type ?? 'application/octet-stream',
+  const describe = ({ id, name, role, deviceId, device, type, note, uses, waiting, usesSize, was, part, goesWith }: NewFile, folderId: string | null) => ({
+    // Neither can be changed later.
+    ...(folderId === null ? {} : { id, parents: [folderId] }), name, mimeType: type ?? 'application/octet-stream',
     appProperties: {
       app, role, device: deviceId, kind: device, ...(note && `note${note}`.length <= LONGEST_PROPERTY ? { note } : {}),
-      ...(uses ? { uses: String(uses) } : {}), ...(usesSize ? { usesSize: String(usesSize) } : {}), ...(waiting ? { waiting: String(waiting) } : {}), ...(was ? { was } : {}),
+      ...(uses ? { uses: String(uses) } : {}), ...(usesSize ? { usesSize: String(usesSize) } : {}), ...(waiting ? { waiting: String(waiting) } : {}), ...(was ? { was } : {}), ...(part ? { part } : {}), ...(goesWith ? { goesWith } : {}),
     },
   });
 
   /** Two devices can each make one at the same moment. Every device then uses the older. */
   const oldest = (files: readonly DriveFile[]) => files.filter(({ role }) => role === 'folder').sort((one, other) => one.createdAt - other.createdAt || (one.id < other.id ? -1 : 1))[0];
 
-  async function begin(file: NewFile, size: number, folderId: string): Promise<string> {
-    const { method, body, headers } = sendJson('POST', describe(file, folderId));
-    const response = await send(`${UPLOADS}?uploadType=resumable&fields=${FIELDS}`, {
+  /** Where a new file goes, or new contents for one that is there. */
+  const placeFor = ({ id }: NewFile, folderId: string | null) => (folderId === null ? { method: 'PATCH', url: `${UPLOADS}/${encodeURIComponent(id)}` } : { method: 'POST', url: UPLOADS });
+
+  /** With no `folderId` the file is there already. */
+  async function begin(file: NewFile, size: number, folderId: string | null): Promise<string> {
+    const place = placeFor(file, folderId);
+    const { method, body, headers } = sendJson(place.method, describe(file, folderId));
+    const response = await send(`${place.url}?uploadType=resumable&fields=${FIELDS}`, {
       method, body, headers: { ...headers, 'X-Upload-Content-Type': file.type ?? 'application/octet-stream', 'X-Upload-Content-Length': String(size) },
     } as RequestInit);
     const session = response.headers.get('Location');
-    if (!session?.startsWith(`${UPLOADS}?`)) throw new DriveError('refused');
+    if (!session?.startsWith(`${place.url}?`)) throw new DriveError('refused');
     return session;
   }
   /** Google answers for an address it has forgotten in a way that the browser takes for no connection at all. */
@@ -273,7 +290,7 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
   const sendPart = (session: string, bytes: Bytes, from: number, size: number, stop?: AbortSignal) => sendTo(session, `bytes ${from}-${from + bytes.length - 1}/${size}`, bytes, from + bytes.length, stop);
 
   /** From memory, so if the app closes it starts again. An attached file doesn't: that is read from the device. */
-  async function createInParts(file: NewFile, bytes: Bytes, folderId: string, stop?: AbortSignal): Promise<DriveFile> {
+  async function createInParts(file: NewFile, bytes: Bytes, folderId: string | null, stop?: AbortSignal): Promise<DriveFile> {
     const session = await begin(file, bytes.length, folderId);
     let far: Upload = { at: 0 };
     for (let failures = 0; far !== 'done'; ) {
@@ -285,7 +302,7 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
         return howFar(session, bytes.length, at);
       });
     }
-    const whole = await findWhole(file.id, await sha256(bytes));
+    const whole = await findWhole(file.id, await sha256(bytes), folderId !== null);
     if (!whole) throw new DriveError('damaged');
     return whole;
   }
@@ -296,6 +313,26 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     const shared = oldest((await search(SHARED_FOLDER)).map(toFile)) ?? (await makeFolder(SHARED_FOLDER, SHARED_FOLDER));
     madeFolder = (await makeFolder(appName, app, shared.id)).id;
     return madeFolder;
+  }
+
+  async function create(file: NewFile, contents: Bytes | string, folderId: string | null, stop?: AbortSignal): Promise<DriveFile> {
+    const bytes = typeof contents === 'string' ? new TextEncoder().encode(contents) : contents;
+    if (bytes.length > MOST_AT_ONCE) return createInParts(file, bytes, folderId, stop);
+    const { method, url } = placeFor(file, folderId);
+    const edge = `part-${crypto.randomUUID()}`;
+    const type = file.type ?? 'application/octet-stream';
+    const words = new TextEncoder();
+    const before = words.encode(`--${edge}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(describe(file, folderId))}\r\n--${edge}\r\nContent-Type: ${type}\r\n\r\n`);
+    const after = words.encode(`\r\n--${edge}--`);
+    const body = new Uint8Array(before.length + bytes.length + after.length);
+    body.set(before);
+    body.set(bytes, before.length);
+    body.set(after, before.length + bytes.length);
+    const made = await ask(`${url}?uploadType=multipart&fields=${FIELDS}`, { method, body, headers: { 'Content-Type': `multipart/related; boundary=${edge}` }, ...(stop ? { signal: stop } : {}) }, body.length);
+    const sum = await sha256(bytes);
+    const whole = made['sha256Checksum'] === sum ? toFile(made) : await findWhole(file.id, sum, folderId !== null);
+    if (!whole) throw new DriveError('damaged');
+    return whole;
   }
 
   return {
@@ -313,23 +350,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     findWhole,
     look: lookUp,
     isThere: async (fileId) => (await lookUp(fileId)) !== null,
-    async create(file, contents, folderId, stop) {
-      const bytes = typeof contents === 'string' ? new TextEncoder().encode(contents) : contents;
-      if (bytes.length > MOST_AT_ONCE) return createInParts(file, bytes, folderId, stop);
-      const edge = `part-${crypto.randomUUID()}`;
-      const type = file.type ?? 'application/octet-stream';
-      const words = new TextEncoder();
-      const before = words.encode(`--${edge}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(describe(file, folderId))}\r\n--${edge}\r\nContent-Type: ${type}\r\n\r\n`);
-      const after = words.encode(`\r\n--${edge}--`);
-      const body = new Uint8Array(before.length + bytes.length + after.length);
-      body.set(before);
-      body.set(bytes, before.length);
-      body.set(after, before.length + bytes.length);
-      const made = await ask(`${UPLOADS}?uploadType=multipart&fields=${FIELDS}`, { method: 'POST', body, headers: { 'Content-Type': `multipart/related; boundary=${edge}` }, ...(stop ? { signal: stop } : {}) }, body.length);
-      const sum = await sha256(bytes);
-      const whole = made['sha256Checksum'] === sum ? toFile(made) : await findWhole(file.id, sum);
-      if (!whole) throw new DriveError('damaged');
-      return whole;
+    listSync: async () => (await search(app, 'sync')).map(toFile),
+    create,
+    async replace(file, contents) {
+      if (!(await lookUp(file.id))) throw new DriveError('gone');
+      return create(file, contents, null);
     },
     begin,
     howFar,
@@ -359,12 +384,13 @@ const propertiesOf = (file: unknown) => ((file as { appProperties?: Record<strin
 const ownerOf = (file: unknown): string | undefined => propertiesOf(file)['app'];
 
 function toFile(file: unknown): DriveFile {
-  const { id, name, size, createdTime, sha256Checksum } = file as Record<string, unknown>;
-  const { role, device, kind, note, uses, waiting, usesSize, was } = propertiesOf(file);
+  const { id, name, size, createdTime, modifiedTime, sha256Checksum } = file as Record<string, unknown>;
+  const { role, device, kind, note, uses, waiting, usesSize, was, part, goesWith } = propertiesOf(file);
   return {
     id: String(id), name: String(name), role: role as DriveRole, deviceId: device ?? null, device: kind ?? '',
     size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0, note: note ?? null,
     sum: typeof sha256Checksum === 'string' ? sha256Checksum : null, uses: Number(uses) || 0, waiting: Number(waiting) || 0, usesSize: Number(usesSize) || null, was: was ?? null,
+    changedAt: Date.parse(String(modifiedTime)) || 0, part: part === 'whole' || part === 'changes' ? part : null, goesWith: goesWith ?? null,
   };
 }
 

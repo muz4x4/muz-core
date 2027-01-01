@@ -12,6 +12,7 @@ export * from './syncChanges';
 export * from './syncFormat';
 export * from './syncMerge';
 export * from './syncParts';
+export * from './syncSaved';
 export * from './syncSteps';
 export * from './types';
 export * from './versions';

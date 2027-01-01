@@ -1,5 +1,5 @@
 import {
-  changeFormat, checkRecords, FormatChangeError, needsChange, newestFormats, NewerVersionError, readSavedData, UnreadableDataError, type RecordKinds, type SavedData, type Timestamp,
+  changeCopyFormat, changeFormat, checkRecords, FormatChangeError, needsChange, newestFormats, NewerVersionError, readSavedData, readSyncState, UnreadableDataError, type RecordKinds, type SavedData, type SyncPlace, type Timestamp,
 } from '../domain';
 import type { ChangeFailure, ChangeMarker, Database, Rollback, SavedDocument } from './database';
 
@@ -78,7 +78,7 @@ async function change(parts: Parts, first: SavedDocument): Promise<Opened> {
       await keepCopy(rollback, before, copiedAt, kinds);
       await rollback.put('state', { startedAt: copiedAt, appVersion }, 'marker');
       hasBegun = true;
-      const next = { ...before, ...(await changeFormat(before, kinds)), revision: before.revision + 1, savedBy: appVersion };
+      const next: SavedDocument = { ...before, ...(await changeFormat(before, kinds)), ...(before.sync ? { sync: await changeSync(before, kinds) } : {}), revision: before.revision + 1, savedBy: appVersion };
       await replace(database, before.revision, next);
       await checkSaved(database, next, kinds);
       await finish(rollback);
@@ -96,6 +96,13 @@ async function change(parts: Parts, first: SavedDocument): Promise<Opened> {
       return { stage: 'view-only', document, failure };
     }
   }
+}
+
+/** A fault in what syncing keeps never stops an update. The device then joins the others again, and asks first. */
+async function changeSync({ sync, formats }: SavedDocument, kinds: RecordKinds): Promise<SyncPlace> {
+  const state = sync && sync !== 'lost' ? readSyncState(sync.state) : null;
+  if (!state) return 'lost';
+  return changeCopyFormat(state, formats, kinds).then((changed) => ({ ...(sync as Exclude<SyncPlace, 'lost' | null>), state: changed }), () => 'lost' as const);
 }
 
 /** Saves the copy, then reads it back, because a copy that can't be read is no use. */

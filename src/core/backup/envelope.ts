@@ -1,4 +1,4 @@
-import { UnreadableDataError } from '../domain';
+import { UnreadableDataError, type Timestamp } from '../domain';
 import type { BackupLock } from '../storage';
 import { canZip, unzip, zip } from './zip';
 
@@ -22,6 +22,8 @@ interface Locked {
   iv: Bytes;
   data: Bytes;
   isZipped: boolean;
+  /** When the passphrase was chosen, so of two the newer is known. Zero in a file from before 0.7.0. */
+  lockMadeAt: Timestamp;
 }
 export type Envelope = Locked | { isLocked: false; contents: unknown } | { isLocked: false; zipped: Bytes };
 
@@ -34,12 +36,12 @@ export async function createLock(passphrase: string, iterations = ITERATIONS): P
 }
 
 /** The lock that a file was sealed with, if the passphrase is right. */
-export async function deriveLock(passphrase: string, { salt, iterations }: Pick<Locked, 'salt' | 'iterations'>): Promise<BackupLock> {
+export async function deriveLock(passphrase: string, { salt, iterations, lockMadeAt = 0 }: Pick<Locked, 'salt' | 'iterations'> & Partial<Locked>): Promise<BackupLock> {
   // Keyboards can write the same accented letter in two ways. NFKC makes them equal.
   const typed = new TextEncoder().encode(passphrase.normalize('NFKC'));
   const material = await crypto.subtle.importKey('raw', typed, 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  return { key, salt, iterations, madeAt: Date.now() };
+  return { key, salt, iterations, madeAt: lockMadeAt || Date.now() };
 }
 
 /** Compressed first, because locked data doesn't shrink. `lock` is null only in an app whose backups aren't encrypted. */
@@ -54,7 +56,7 @@ export async function seal(app: string, contents: object, lock: BackupLock | nul
   if (!lock) return JSON.stringify(isZipped ? { ...outside, data: toBase64(data) } : { ...outside, contents });
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, lock.key, data);
-  return JSON.stringify({ ...outside, iterations: lock.iterations, salt: toBase64(lock.salt), iv: toBase64(iv), data: toBase64(new Uint8Array(sealed)) });
+  return JSON.stringify({ ...outside, iterations: lock.iterations, lockMadeAt: lock.madeAt, salt: toBase64(lock.salt), iv: toBase64(iv), data: toBase64(new Uint8Array(sealed)) });
 }
 
 export async function unseal(envelope: Locked, lock: BackupLock): Promise<unknown> {
@@ -112,7 +114,7 @@ export function readEnvelope(app: string, text: string): Envelope {
   if (file['app'] !== app || typeof file['fileVersion'] !== 'number') throw notABackup();
   if (file['fileVersion'] > FILE_VERSION) throw new BackupError('A newer version of the app made this backup. Update the app, then try again.');
   if (file['contents'] !== undefined) return { isLocked: false, contents: file['contents'] };
-  const { iterations, salt, iv, data } = file;
+  const { iterations, salt, iv, data, lockMadeAt } = file;
   const isZipped = file['isZipped'] === true;
   if (isZipped && salt === undefined && typeof data === 'string') {
     try {
@@ -124,7 +126,7 @@ export function readEnvelope(app: string, text: string): Envelope {
   if (typeof iterations !== 'number' || iterations < 1 || iterations > MOST_ITERATIONS) throw notABackup();
   if (typeof salt !== 'string' || typeof iv !== 'string' || typeof data !== 'string') throw notABackup();
   try {
-    return { isLocked: true, iterations, salt: fromBase64(salt), iv: fromBase64(iv), data: fromBase64(data), isZipped };
+    return { isLocked: true, iterations, salt: fromBase64(salt), iv: fromBase64(iv), data: fromBase64(data), isZipped, lockMadeAt: typeof lockMadeAt === 'number' ? lockMadeAt : 0 };
   } catch {
     throw notABackup();
   }

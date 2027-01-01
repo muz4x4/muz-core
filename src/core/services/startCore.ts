@@ -1,4 +1,4 @@
-import { changeFormat, checkConfig, checkRecords, ConfigError, countRecords, emptyData, NEVER_CHANGED, possibleFilesIn, readSavedData, type CoreConfig, type RecordKinds, type Records, type SavedData, type Timestamp } from '../domain';
+import { changeFormat, checkConfig, checkRecords, ConfigError, countRecords, emptyData, isRecord, NEVER_CHANGED, noteChanges, openSyncPlace, possibleFilesIn, readSavedData, type CoreConfig, type RecordKinds, type Records, type SavedData, type SyncPlace, type Timestamp, withState } from '../domain';
 import {
   createRepository, createSettings, forgetful, openDatabase, openFileStore, openRollback, openSaved, type ChangeFailure, type Database, type LastUpdate, type Opened, type Rollback, type RollbackCopy, type FileStore, type SettingsStore,
 } from '../storage';
@@ -86,7 +86,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     repoName: config.repoName, database, rollback, kinds, appVersion: version, isTryingAgain: session.take('try-again'), ...(parts.onChanging ? { onChanging: parts.onChanging } : {}),
   });
   const lastUpdate = await noteUpdate(settings, opened, kinds, version);
-  const real = openStore(opened, database, kinds, version);
+  const real = openStore(opened, database, kinds, version, config.sync);
   const damage = createStore(opened.stage === 'damaged' ? opened.problem : null);
 
   // Asks the browser not to clear this app's data when space runs low.
@@ -101,7 +101,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   const enterDemo = () => {
     session.put('demo');
     const data = { ...emptyData(kinds), records: { ...emptyData(kinds).records, ...parts.demo() } };
-    workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { check: (next) => checkAll(next, kinds) }), draft: createDrafts() });
+    workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { kinds, check: (next) => checkAll(next, kinds) }), draft: createDrafts() });
   };
   // An update may have reopened the app during the demo.
   if (session.has('demo') && damage.get() === null && opened.stage !== 'view-only') enterDemo();
@@ -120,7 +120,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     return mayGo && Date.now() >= (real.get().backup.lastChangeAt ?? 0) + UNDO_HOLDS_FOR ? null : hold;
   };
   const drive = (await plugin?.open({
-    config, kinds, settings, files: fileStore, real, backups, rollbackCopy,
+    config, kinds, settings, version, files: fileStore, real, backups, rollbackCopy,
     // Data that can't be read shows as none, and none must never be backed up in its place.
     mayBackUp: () => damage.get() === null && setup.get() !== 'new',
     mayLeaveNow: (isScreenFree) => mayLeave(holdNow(isScreenFree)),
@@ -185,15 +185,21 @@ async function clearUnusedFiles(fileStore: FileStore, database: Database, rollba
 /** The same checks as when it is opened, so nothing can be saved that would then be refused. */
 const checkAll = (data: SavedData, kinds: RecordKinds): void => checkRecords(readSavedData(data, kinds), kinds);
 
-function openStore(opened: Opened, database: Parameters<typeof createRepository>[0], kinds: RecordKinds, version: string): DataStore {
+function openStore(opened: Opened, database: Parameters<typeof createRepository>[0], kinds: RecordKinds, version: string, isSynced: boolean): DataStore {
   const check = (data: SavedData) => checkAll(data, kinds);
   if (opened.stage === 'new' || opened.stage === 'damaged') {
-    return createDataStore(createRepository(database, version, 0, opened.stage === 'damaged'), { data: emptyData(kinds), backup: NEVER_CHANGED }, { check });
+    // Syncing has to be turned on again once the data is back, and the user is told so.
+    const wasSynced = isSynced && opened.stage === 'damaged' && isRecord(opened.document) && Boolean(opened.document['sync']);
+    return createDataStore(createRepository(database, version, 0, opened.stage === 'damaged'), { data: emptyData(kinds), backup: NEVER_CHANGED, ...(wasSynced ? { sync: 'lost' as const } : {}) }, { kinds, check });
   }
-  const { formats, records, revision, backup, savedBy } = opened.document;
+  const { formats, records, revision, backup, savedBy, sync } = opened.document;
   // While view-only the data stays marked with the version whose format it is in.
   const isViewOnly = opened.stage === 'view-only';
-  return createDataStore(createRepository(database, isViewOnly ? savedBy : version, revision), { data: { formats, records }, backup }, { isViewOnly, check });
+  /** In case something changed the records without a word to syncing, such as a new kind of data being given its place. */
+  const caughtUp = (place: SyncPlace) => (place && place !== 'lost' ? withState(place, noteChanges(place.state, {}, records, kinds, Date.now())) : place);
+  // While view-only it is kept as it is, for the version that fixes the data.
+  const place = !isSynced ? null : isViewOnly ? sync ?? null : caughtUp(openSyncPlace(sync, version));
+  return createDataStore(createRepository(database, isViewOnly ? savedBy : version, revision), { data: { formats, records }, backup, sync: place }, { isViewOnly, kinds, check });
 }
 
 /** Remembers how the last update went, for the user to check. It never stops the app from opening. */

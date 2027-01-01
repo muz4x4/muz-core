@@ -5,6 +5,7 @@ import { createFileSender } from './fileSender';
 import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
 import { openGoogleSignIn, type Renewal, type SignInAnswer } from './googleSignIn';
 import { backupsToKeep } from './retention';
+import { createSyncing } from './syncing';
 import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
 
 const KEPT_ROLLBACKS = 2;
@@ -42,6 +43,11 @@ const SEARCH_AGAIN = 60 * 60_000;
 const AT_ONCE = 5;
 /** Several of these fit in memory at once. */
 const SMALL = 2 * 1024 * 1024;
+/** How often to look for other devices' changes, unless the user chooses otherwise. */
+const SYNC_EVERY = 30_000;
+/** After the last change made here, so one file holds a run of them. */
+const SEND_AFTER = 1_000;
+const NOTE_SYNCED_EVERY = 60_000;
 
 const newRecord = (deviceId: string = crypto.randomUUID()): DriveRecord => ({
   deviceId, lastBackupAt: null, newest: null, beforeRestores: [], attempt: null, checkedAt: 0, unfinished: null, rollbackSent: null, remindAfter: 0,
@@ -94,6 +100,26 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   let rollbackAfter = 0;
   let stuck: string | null = null;
 
+  const every = createStore((await settings.get('syncEvery')) ?? SYNC_EVERY);
+  const syncing = config.sync ? createSyncing({
+    google, real, backups, kinds, version: parts.version, repoName: config.repoName, device, now, account: () => (signIn.email() ?? '').toLowerCase(),
+    folder: () => job(async () => google.folder(await google.list())),
+    safetyCopy: () => job(async () => {
+      // It looks in Drive for one that holds the same and that this passphrase opens, and only then makes no other.
+      await sendBackup();
+      await change((saved) => protect(saved, saved.newest, true));
+    }),
+  }) : null;
+  let syncedAt: Timestamp | null = (await settings.get('syncedAt')) ?? null;
+  let notedAt = syncedAt ?? 0;
+  let lookedAt = 0;
+  let isSyncing = false;
+  let isOffline = false;
+  let syncFailures = 0;
+  let syncAfter = 0;
+  let syncProblem: string | null = null;
+  let lastSync: Promise<unknown> = Promise.resolve();
+
   let lastKeep: Promise<unknown> = Promise.resolve();
   /** Another window may have changed the record, so each change is made to what is saved, one at a time. */
   function change(make: (saved: DriveRecord) => DriveRecord): Promise<void> {
@@ -137,6 +163,38 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return left !== null && limit !== null && left < Math.min(NEARLY_FULL, limit * NEARLY_FULL_PART);
   }
 
+  const syncPlace = () => real.get().sync ?? null;
+  const isSyncOn = () => {
+    const kept = syncPlace();
+    return syncing !== null && signIn.isOn() && !real.isViewOnly && kept !== null && kept !== 'lost' && kept.isOn;
+  };
+  const isRightAccount = () => {
+    const kept = syncPlace();
+    // Not known until Google has said, which it is asked at the first sync.
+    return kept !== null && kept !== 'lost' && [kept.account, undefined].includes(signIn.email()?.toLowerCase());
+  };
+  function isSyncDue(): boolean {
+    if (!syncing || !isSyncOn() || !isRightAccount()) return false;
+    const since = Math.abs(now() - lookedAt);
+    // What keeps it from sending won't be gone within a second.
+    if (!syncing.canSend()) return since >= (syncing.isWaiting() ? SYNC_EVERY : Math.max(every.get(), SYNC_EVERY));
+    return (syncing.isWaiting() && Math.abs(now() - (lastChange() ?? 0)) >= SEND_AFTER) || since >= every.get();
+  }
+  function syncStatus(): DriveState['sync'] {
+    if (!syncing) return null;
+    const kept = syncPlace();
+    const status = { isWaiting: false, syncedAt, device: null, deviceId: null, problem: null, repairedAt: syncing.repairedAt() };
+    if (kept === null) return { ...status, stage: 'ready' };
+    if (kept === 'lost') return { ...status, stage: 'lost' };
+    if (!isSyncOn()) return { ...status, stage: 'off' };
+    if (!isRightAccount()) return { ...status, stage: 'account' };
+    const stop = syncing.stop();
+    const isWaiting = syncing.isWaiting();
+    const words = stop?.is === 'problem' ? stop.words : syncProblem;
+    const stage = signIn.needsUser() ? 'sign-in' : stop && stop.is !== 'problem' ? stop.is : words ? 'problem' : isOffline ? 'offline' : isWaiting || lookedAt === 0 || !signIn.token() ? 'waiting' : 'synced';
+    return { ...status, stage, isWaiting, device: stop?.device ?? null, deviceId: stop?.deviceId ?? null, problem: words };
+  }
+
   function look(): DriveState {
     const isOn = signIn.isOn();
     const needsUser = signIn.needsUser();
@@ -145,8 +203,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return {
       isOn, email: signIn.email(), step, waiting: isOn ? waiting() : 0, problem: problem ?? (waiting() > 0 ? stuck : null), needsUser, hasPass: isOn && signIn.token() !== null, notice, isBackedUp, lastBackupAt: record.lastBackupAt,
       space: isOn && record.space ? { own: record.space.own, left: record.space.left, limit: record.space.limit } : null,
-      isNearlyFull: isOn && isRoomShort() && now() >= (record.spaceRemindAfter ?? 0), isFull: isOn && isFull,
-      wasInterrupted: isOn && wasInterrupted, shouldRemind: needsUser && isWaiting && parts.mayBackUp() && now() >= record.remindAfter,
+      isNearlyFull: isOn && isRoomShort() && now() >= (record.spaceRemindAfter ?? 0), isFull: isOn && isFull, sync: syncStatus(),
+      wasInterrupted: isOn && wasInterrupted, shouldRemind: needsUser && (isWaiting || isSyncOn()) && parts.mayBackUp() && now() >= record.remindAfter,
     };
   }
   const state = createStore(look());
@@ -160,7 +218,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   };
 
   /** Another account's Drive looks empty, so a backup there would seem to work while the real ones go stale. */
-  async function checkAccount(): Promise<void> {
+  let checking: Promise<void> | null = null;
+  /** Once, also when syncing asks at the same moment. */
+  const checkAccount = () => (checking ??= doCheckAccount().finally(() => { checking = null; }));
+  async function doCheckAccount(): Promise<void> {
     const token = signIn.token();
     if (!token) throw new DriveError('signed-out');
     if (token === checkedToken) return;
@@ -235,6 +296,59 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   }
 
   /**
+   * Beside the other jobs, because sending attached files can take an hour. One at a time, also across windows. What goes
+   * wrong shows only as the state of syncing. Null if another window is at it.
+   */
+  function syncJob<T>(work: () => Promise<T>): Promise<T | null> {
+    const run = async (lock: unknown): Promise<T | null> => {
+      if (!lock) return null;
+      isSyncing = true;
+      refresh();
+      try {
+        await signIn.reload();
+        if (!signIn.isOn()) throw new JobError('Google Drive isn’t connected on this device.');
+        await checkAccount();
+        const result = await work();
+        [syncFailures, syncAfter, isOffline, syncProblem] = [0, 0, false, null];
+        return result;
+      } catch (error) {
+        const reason = error instanceof DriveError ? error.reason : null;
+        if (reason === 'signed-out') await signIn.dropToken().catch(() => undefined);
+        isOffline = reason === 'unreachable' || reason === 'busy';
+        syncProblem = isOffline || reason === 'signed-out' ? null : wordsFor(error);
+        syncAfter = now() + (reason === 'signed-out' ? 0 : isOffline ? Math.min(RETRY_FIRST * 2 ** syncFailures, RETRY_LONGEST) : RETRY_LONGEST);
+        syncFailures += 1;
+        throw new JobError(wordsFor(error));
+      } finally {
+        isSyncing = false;
+        refresh();
+      }
+    };
+    const under = lastSync.then(() => ('locks' in navigator ? navigator.locks.request(`${config.repoName}-sync`, { ifAvailable: true }, run) : run(true)));
+    lastSync = under.catch(() => undefined);
+    return under as Promise<T | null>;
+  }
+
+  /** For what the user asks for, which another window can't be doing already. */
+  const asked = (work: () => Promise<string | null>): Promise<string | null> =>
+    syncJob(async () => ({ refusal: await work() })).then((end) => (end ? end.refusal : 'Google Drive is busy in another window.'), textOf);
+
+  /** Another window doing it is as good. */
+  async function runSync(): Promise<void> {
+    lookedAt = now();
+    if (!(await syncing?.run()) || syncing?.stop()) return;
+    syncedAt = now();
+    if (syncedAt - notedAt < NOTE_SYNCED_EVERY) return;
+    notedAt = syncedAt;
+    await settings.set('syncedAt', syncedAt).catch(() => undefined);
+  }
+
+  async function syncIfDue(): Promise<void> {
+    if (isSyncing || signIn.isLeaving() || document.hidden || !parts.mayBackUp() || !canLock() || !signIn.token() || now() < syncAfter || !isSyncDue()) return;
+    await syncJob(runSync).catch(() => undefined);
+  }
+
+  /**
    * Sends a file, unless an earlier try turns out to have arrived after all. Without that, each answer lost on the way
    * back would leave another copy. `key` says what it holds.
    */
@@ -255,11 +369,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   }
 
   /** Keeps a backup from before a restore. The first ones of a day stay, because the good one is most likely from before the first restore. */
-  function protect(saved: DriveRecord, id: string | null): DriveRecord {
+  function protect(saved: DriveRecord, id: string | null, isAlways = false): DriveRecord {
     // Those that are still kept stay in the list, because Restore gives the user their date.
     const kept = saved.beforeRestores.filter(({ at }) => Math.abs(now() - at) < KEPT_BEFORE_RESTORES_FOR);
     const today = kept.filter(({ at }) => localDate(at) === localDate(now()));
-    if (id === null || kept.some((one) => one.id === id) || today.length >= KEPT_BEFORE_RESTORES) return saved;
+    if (id === null || kept.some((one) => one.id === id) || (!isAlways && today.length >= KEPT_BEFORE_RESTORES)) return saved;
     return { ...saved, beforeRestores: [...kept, { id, at: now() }] };
   }
 
@@ -572,7 +686,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     await signIn.reload();
     // Not worth a trip to Google by itself, so only while there is a pass.
     const isCheckDue = record.newest !== null && signIn.token() !== null && Math.abs(now() - record.checkedAt) >= DAY;
-    if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue || (waiting() > 0 && now() >= filesAfter)) || now() < tryAfter) return;
+    if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue || (waiting() > 0 && now() >= filesAfter) || (isSyncDue() && !signIn.token())) || now() < tryAfter) return;
     if (!signIn.token()) {
       if (['offline', 'failed'].includes(await renew(parts.mayLeave))) {
         tryAfter = now() + Math.min(RETRY_FIRST * 2 ** failures, RETRY_LONGEST);
@@ -684,7 +798,35 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   const drive: Drive = {
     state,
-    isBusy: () => isBusy && !sending,
+    isBusy: () => (isBusy && !sending) || (isSyncing && (syncing?.isWaiting() ?? false)),
+    sync: syncing && {
+      every,
+      async setEvery(next) {
+        const refusal = await settings.set('syncEvery', next).then(() => null, textOf);
+        if (refusal === null) every.set(next);
+        return refusal;
+      },
+      async start(answers = {}) {
+        if (!canLock()) return { problem: 'Choose a backup passphrase first.' };
+        const answer = await syncJob(() => syncing.start(answers)).catch((error: unknown) => ({ problem: textOf(error) }));
+        if (answer && 'isDone' in answer && !syncing.stop()) [lookedAt, syncedAt] = [now(), now()];
+        refresh();
+        return answer ?? { problem: 'Google Drive is busy in another window.' };
+      },
+      async stop() {
+        await syncJob(runSync).catch(() => undefined);
+        const refusal = await syncing.turnOff().then(() => null, textOf);
+        refresh();
+        return refusal;
+      },
+      now: () => syncJob(() => {
+        syncing.lookAgain();
+        return runSync();
+      }).then(() => null, textOf),
+      unlock: (passphrase) => asked(() => syncing.unlock(passphrase)),
+      forget: (deviceId) => asked(() => syncing.forget(deviceId)),
+      startAgain: () => asked(() => syncing.startAgain()),
+    },
     signIn: goToGoogle,
     async reconnect({ isAgain = false, isScreenFree = false } = {}) {
       if (!signIn.isOn()) return 'ask';
@@ -776,7 +918,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       refresh();
     },
     async look() {
-      await doWhatIsDue().catch((error: unknown) => { problem = wordsFor(error); });
+      await Promise.all([syncIfDue(), doWhatIsDue().catch((error: unknown) => { problem = wordsFor(error); })]);
       refresh();
     },
   };
@@ -787,6 +929,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     if (record.unfinished === 'started' && !isBusy) wasInterrupted = true;
     tryAfter = 0;
     filesAfter = 0;
+    syncAfter = 0;
+    lookedAt = 0;
     void drive.look();
   };
   document.addEventListener('visibilitychange', cameBack);
@@ -796,6 +940,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   // One whose answer was lost may be there as well, and hold more.
   real.replacements.subscribe(() => void change((saved) => protect(protect(saved, saved.newest), saved.attempt?.role === 'backup' ? saved.attempt.id : null)).catch(() => undefined));
   setInterval(() => void drive.look(), LOOK_EVERY);
+  if (syncing) setInterval(() => void syncIfDue(), 500);
   return drive;
 }
 

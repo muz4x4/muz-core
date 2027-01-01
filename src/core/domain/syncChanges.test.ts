@@ -148,6 +148,7 @@ describe('sending only what changed', () => {
     const tell = (to: Device, from: Device) => to.become(mergeCopy(to.state, plainCopy(from.state), kinds, to.now()));
     a.edit({ ...a.things, x: { name: 'Hat', price: 10, labels: ['p'] }, y: { name: 'Coat', price: 1, labels: [] } });
     tell(b, a);
+    tell(a, b);
     a.edit({ ...a.things, x: { name: 'Red hat', price: 11, labels: ['p', 'q'] }, z: { name: 'New', price: 5, labels: [] } });
     // As if b had lost all of that, but not the word that it had it.
     b.become({ ...b.state, seen: { ...b.state.seen, ...a.state.seen } });
@@ -260,7 +261,8 @@ describe('sending only what changed', () => {
   });
 
   it('tells the other device when only something from the start was missing', () => {
-    const [a, b] = [new Device('a', 1), new Device('b', 1, { things: {} })];
+    const [a, b] = [new Device('a', 1), new Device('b', 1)];
+    b.become({ ...b.state, records: { things: {} } });
     a.become(mergeCopy(a.state, plainCopy(b.state), kinds, 1));
     b.become({ ...b.state, seen: a.state.seen });
     expect(isDifferent(a.state, formats, b.state.seen, noteOf(b.state))).toBe(true);
@@ -333,7 +335,9 @@ describe('sending only what changed', () => {
   });
 
   it('sends the whole copy again if something changed that a small file wouldn’t show', () => {
-    const device = new Device('a', 1, { things: {} });
+    const device = new Device('a', 1);
+    // As before an update brought this kind of data.
+    device.become({ ...device.state, records: {} });
     device.send();
     device.edit({ main: { name: 'Main', price: 0, currency: 'AUD', labels: [] } });
     expect(needsWhole(device.sent)).toBe(true);

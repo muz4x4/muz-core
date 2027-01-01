@@ -91,9 +91,18 @@ export const newDeviceName = (): string => crypto.randomUUID().replaceAll('-', '
 
 const nothingYet = (me: string, device: string): SyncState => ({ me, seen: { [me]: 0 }, devices: { [me]: device }, records: {}, replaced: [] });
 
-/** Begins syncing with what is on this device. `at` is when it was last changed. */
-export function beginSync(records: Records, kinds: RecordKinds, me: string, device: string, at: Timestamp): SyncState {
-  return noteChanges(nothingYet(me, device), {}, records, kinds, at);
+/**
+ * Begins syncing with what is on this device. `at` is when it was last changed. `others` is what the other devices have
+ * already. Something that every copy of the app starts with isn't this device's change, unless the others haven't got it.
+ * For a kind that none of them has had yet, they will all get it with an update, so one that is gone here was deleted.
+ */
+export function beginSync(records: Records, kinds: RecordKinds, me: string, device: string, at: Timestamp, others?: SyncedRecords): SyncState {
+  const start = Object.fromEntries(Object.entries(records).map(([name, saved]) => [name, Object.fromEntries(Object.entries(kinds[name]?.first?.() ?? {})
+    .filter(([id]) => (others && !Object.hasOwn(others, name)) || (Object.hasOwn(saved, id) && (!others || Object.hasOwn(others[name] ?? {}, id))))
+    .map(([id, record]) => [id, begin(record, kinds[name])]))]));
+  const state = noteChanges({ ...nothingYet(me, device), records: start }, {}, records, kinds, at);
+  // Never 0, or a device that it hasn't met would seem to have seen all of it.
+  return { ...state, seen: { ...state.seen, [me]: Math.max(state.seen[me] ?? 0, 1) } };
 }
 
 /**
@@ -123,7 +132,8 @@ export function noteChanges(state: SyncState, before: Records, after: Records, k
   for (const kind of new Set([...Object.keys(state.records), ...Object.keys(after)])) {
     const [known, was, current] = [state.records[kind] ?? {}, before[kind], after[kind] ?? {}];
     if (was !== undefined && was === current) continue;
-    const first = kinds[kind]?.first?.() ?? {};
+    // An update brought this kind, and brings every other device the same.
+    const first = Object.hasOwn(state.records, kind) ? {} : kinds[kind]?.first?.() ?? {};
     const next = { ...known };
     for (const id of new Set([...Object.keys(known), ...Object.keys(current)])) {
       const record = Object.hasOwn(current, id) ? current[id] : undefined;
