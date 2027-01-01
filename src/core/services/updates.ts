@@ -107,8 +107,9 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   let failures = 0;
   let looks = 0;
   let lookingAgain: ReturnType<typeof setTimeout> | undefined;
-  /** Looks in a row in which the app's address gave no answer. */
-  let unanswered = 0;
+  /** Looks in a row that failed. */
+  let failedLooks = 0;
+  let isSilenceNoted = false;
   let tryingAgain: ReturnType<typeof setTimeout> | undefined;
   /** A newer version is out, but the browser hasn't brought it. The app then says it is ready, and gets it by reopening. */
   let isCutOff = false;
@@ -290,19 +291,29 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     if (!canUpdate()) return 'newest';
     if (!registration) await connect();
     const [, published] = await Promise.all([within(ANSWER_WITHIN, registration?.update()), publishedVersion()]);
-    if (published !== null) startTriesAfresh();
+    if (published !== null) isSilenceNoted = false;
     // A device that slept can miss the events that say a version is on its way or here.
     if (state.get().stage === 'current' && registration?.waiting && isStored()) announce();
     if (state.get().stage === 'current' && isStored()) follow(registration?.installing);
     if (state.get().stage !== 'current') return 'found';
 
     if (published === null) {
+      // Once, or a long time without a connection would push everything else out of the history.
+      if (!isSilenceNoted) history.note('No answer when looking for a new version');
+      isSilenceNoted = true;
       tryAgainSoon(isPatient);
       return 'failed';
     }
-    if (!isNewer(published, version)) return 'newest';
-    // A failed download has its own tries first.
-    if (failures > 0 && failures <= RETRY_AFTER.length) return 'failed';
+    if (!isNewer(published, version)) {
+      startTriesAfresh();
+      return 'newest';
+    }
+    // A failed download has its own tries first. This look can be one of them, and then nothing else comes after it.
+    if (failures > 0 && failures <= RETRY_AFTER.length) {
+      tryAgainSoon(isPatient);
+      return 'failed';
+    }
+    startTriesAfresh();
     // The first version to be stored can be newer than this page. Opening afresh before it is here would only bring this one back.
     if (registration?.installing) {
       follow(registration.installing);
@@ -320,10 +331,9 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
    * version up until the next one, half an hour later (1 January 2027).
    */
   function tryAgainSoon(isPatient: boolean): void {
-    const wait = RETRY_AFTER[unanswered];
+    const wait = RETRY_AFTER[failedLooks];
     if (tryingAgain || wait === undefined) return;
-    unanswered += 1;
-    history.note('No answer when looking for a new version');
+    failedLooks += 1;
     tryingAgain = setTimeout(() => {
       tryingAgain = undefined;
       void look(isPatient);
@@ -332,7 +342,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
 
   /** Without letting go of a long wait, coming back to the app would have to sit it out. */
   function startTriesAfresh(): void {
-    unanswered = 0;
+    failedLooks = 0;
     clearTimeout(tryingAgain);
     tryingAgain = undefined;
   }

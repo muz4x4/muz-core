@@ -240,7 +240,7 @@ By Muz on 31 December 2026 and 1 January 2027, from the Home Screen, with versio
 5. **An update that sometimes didn't switch: the cause isn't proven.** The test "every kind of test version" failed twice on 31 December 2026 in Safari's engine, once on GitHub and once in a cloud session, both on 0.4.0 before its release. The app stayed on the old version for 25 seconds, which is as long as the test waits.
    - **What GitHub's log shows:** the data and the page were fine, and the app didn't say that a new version was ready. So it either hadn't found one or was still getting it.
    - **Tried again on the code that failed,** in Safari's engine, six at a time: 1,200 quick updates between two builds, and this test itself 360 times with the machine overloaded. It never got stuck.
-   - **Three things in that code give the same picture.** A new version takes over just as a page opens (fixed in 0.4.0). The look for a new version gets no answer, and nothing looks again for half an hour (fixed in 0.6.2, which looks again after 10 seconds, 1 minute and 5 minutes). Or a download is cut off, and the next try comes later than the test waits, in which case the app would have updated by itself.
+   - **Three things in that code give the same picture.** A new version takes over just as a page opens (fixed in 0.4.0). The look for a new version gets no answer, and nothing looks again for half an hour (fixed in 0.6.2, which looks again after 10 seconds, 1 minute and 5 minutes). Or a download is cut off, and the next try comes later than the test waits, in which case the app would probably have updated by itself.
    - **If it fails again,** the output shows each step the app took, what the browser held, and every request.
 
 ## 14. Google Drive backups

@@ -354,11 +354,32 @@ it('looks again soon when the app’s address didn’t answer, and not for ever'
   expect(fetchVersion).toHaveBeenCalledTimes(3);
   document.dispatchEvent(new Event('visibilitychange'));
   await vi.advanceTimersByTimeAsync(80_000);
+  expect(updates.history().filter(({ what }) => what.startsWith('No answer'))).toHaveLength(1);
   // Now in the middle of the longest wait. Coming back to the app starts again from the shortest.
   document.dispatchEvent(new Event('visibilitychange'));
   await vi.advanceTimersByTimeAsync(0);
   expect(updates.state.get()).toEqual({ stage: 'current' });
   fetchVersion.mockImplementation(online);
+  registration.update.mockImplementation(async () => void registration.begin());
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(updates.state.get().stage).toBe('downloading');
+});
+
+it('tries again after a failed download even if the next try can’t be fetched, and not for ever', async () => {
+  fetchVersion.mockImplementation(async () => new Response('{"version":"1.0.0"}'));
+  const updates = await start();
+  fetchVersion.mockImplementation(async () => new Response('{"version":"9.9.9"}'));
+  const worker = registration.begin();
+  worker.state = 'redundant';
+  registration.installing = null;
+  registration.update.mockRejectedValue(new Error('No answer'));
+  worker.dispatchEvent(new Event('statechange'));
+  registration.update.mockClear();
+  await vi.advanceTimersByTimeAsync(25 * 60_000);
+  // The download's own try, then three more.
+  expect(registration.update).toHaveBeenCalledTimes(4);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(0);
   registration.update.mockImplementation(async () => void registration.begin());
   await vi.advanceTimersByTimeAsync(10_000);
   expect(updates.state.get().stage).toBe('downloading');
