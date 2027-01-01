@@ -110,10 +110,11 @@ function DriveMessages({ drive }: { drive: Drive }) {
   }
   if (wasInterrupted && !needsUser && !problem) return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
   if (newer && !isDemo && !['restore', 'sync', 'setup', 'passphrase'].includes(screen)) {
-    const look = () => whenFree(() => { void drive.hideNewer(); go('restore', newer.id); });
+    const isChangedSince = (backup.lastChangeAt ?? 0) > newer.madeAt;
+    const whose = newer.device ? `Your ${newer.device}` : 'Another device';
     return (
-      <Bar tone="warning" title={`${newer.device ? `Your ${newer.device}` : 'Another device'} has a newer backup`} buttons={<><Button look="dark" onClick={look}>Look at it</Button><Button look="dark" onClick={() => void drive.hideNewer()}>Ignore</Button></>}>
-        From {formatMoment(newer.madeAt)}. {(backup.lastChangeAt ?? 0) > newer.madeAt ? 'You’ve changed something here since, and using the backup would lose that.' : 'Using it replaces what’s here.'} You see what would change first.{syncing && !syncing.isOn && ' Syncing joins the two instead.'}
+      <Bar tone="warning" title={isChangedSince ? `${whose} has a backup you haven’t seen` : `${whose} has a newer backup`} buttons={<><Button look="dark" onClick={() => go('restore', newer.id)}>Look at it</Button><Button look="dark" onClick={() => void drive.hideNewer(newer.madeAt)}>Ignore</Button></>}>
+        From {formatMoment(newer.madeAt)}. {isChangedSince ? 'You’ve changed something here since, and using the backup would lose that.' : 'Using it replaces what’s here.'} You see what would change first.{syncing && ' To join the two instead, turn on syncing.'}
       </Bar>
     );
   }

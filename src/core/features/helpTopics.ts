@@ -111,7 +111,7 @@ const syncHelp = (isLocked: boolean, files: CoreConfig['files']): HelpTopic => (
     ] },
     ...(files ? [{ title: 'Attached files', points: [
       'The item arrives first. Its file goes to Google Drive with the next backup on the device where you attached it, so leave the app open there until the backup light is green.',
-      'On your other devices, open the item and tap Get it from Google Drive.',
+      'On your other devices, open the item and tap the file. It comes from Google Drive. Then tap it again to open it.',
     ] }] : []),
     { title: 'If something goes wrong', points: some(
       'The app compares your devices by itself. If they don’t match, it makes a backup, reads everything again and puts it right.',

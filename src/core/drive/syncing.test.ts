@@ -26,7 +26,8 @@ const kinds = (changes: RecordKinds[string]['changes'] = []): RecordKinds => ({
 let google: PretendGoogle;
 let left: string[] = [];
 let ahead = 0;
-const now = () => Date.now() + ahead;
+const clock = Date.now.bind(Date);
+const now = () => clock() + ahead;
 const plugin: DrivePlugin = {
   takeAnswer,
   open: (parts, answer) => openDrive({ ...parts, mayLeave: () => false, mayLeaveNow: () => false }, answer as SignInAnswer | null, { now, leaveFor: (address) => void left.push(address) }),
@@ -1076,7 +1077,7 @@ describe('what the screens lean on', () => {
     ahead += MINUTE;
     await b.core.drive.look();
     expect(b.core.drive.state.get().problem).toMatch(/hasn’t arrived in Google Drive yet/);
-    expect(await b.core.drive.bringBack(file)).toMatch(/isn’t in Google Drive yet/);
+    expect(await b.core.drive.bringBack(file)).toMatchObject({ isFault: false, words: expect.stringContaining('isn’t in Google Drive yet') });
     await a.core.drive.look();
     expect(a.core.drive.state.get().isBackedUp).toBe(true);
     ahead += 10 * MINUTE;
@@ -1104,61 +1105,121 @@ describe('what the screens lean on', () => {
 });
 
 describe('another device’s newer backup, with syncing off', () => {
+  // The time of the last change comes from the device's own clock, so that has to move too.
+  beforeEach(() => void vi.spyOn(Date, 'now').mockImplementation(now));
+  afterEach(() => vi.restoreAllMocks());
   const newer = (one: Device) => one.core.drive.state.get().newer;
+  const reopen = async (one: Device) => {
+    ahead += 15 * MINUTE;
+    await one.open();
+    await one.core.drive.look();
+  };
   /** The pretend Google's clock moves on a minute with each file, so the devices' clock is moved past it and the two are set alike. */
   const backUp = async (one: Device) => {
     ahead += 60 * MINUTE;
-    google.skip(now() - Date.parse(google.put({}).createdTime));
+    google.skip(Date.now() - Date.parse(google.put({}).createdTime));
+    const before = google.in(APP, 'backup').length;
     await one.core.drive.look();
+    expect(google.in(APP, 'backup')).toHaveLength(before + 1);
+    ahead += 5 * MINUTE;
   };
-  async function two() {
+  const change = (one: Device, price: number) => one.put('hat', { name: 'Hat', price });
+  async function two(isSameKey = false) {
     const a = await device({ hat: { name: 'Hat', price: 10 } });
     const b = await device({ cup: { name: 'Cup', price: 1 } });
+    await backUp(b);
     await backUp(a);
-    await b.open();
-    await b.core.drive.look();
+    if (isSameKey) {
+      const copy = (await a.core.drive.list()).backups.find(({ isFromHere }) => isFromHere);
+      if (!copy) throw new Error('No backup');
+      await b.core.drive.list();
+      const text = await b.core.drive.read(copy);
+      const opened = await b.core.backups.open(text, PASSPHRASE);
+      if (!opened) throw new Error('Locked');
+      expect(await b.core.backups.restore(b.core.real, opened)).toBeNull();
+      await b.core.backups.adopt(text, PASSPHRASE);
+    }
     return [a, b] as const;
   }
 
   it('says so until it is looked at or ignored, and again for the next one', async () => {
     const [a, b] = await two();
-    expect(newer(b)).toMatchObject({ id: expect.any(String) });
-    // What is done here meanwhile mustn't hide it.
-    await b.put('pen', { name: 'Pen', price: 2 });
-    await b.core.drive.look();
-    expect(newer(b)).not.toBeNull();
-    await b.core.drive.hideNewer();
-    await b.open();
-    await b.core.drive.look();
-    expect(newer(b)).toBeNull();
-    await a.put('hat', { price: 11 });
+    await reopen(b);
+    const first = newer(b);
+    expect(first).toMatchObject({ id: expect.any(String) });
+    // Neither a newer one nor a change here puts away what nobody has dealt with.
+    await change(a, 11);
     await backUp(a);
-    await b.open();
+    await b.put('pen', { name: 'Pen', price: 2 });
+    await reopen(b);
+    const second = newer(b);
+    expect(second?.id).not.toBe(first?.id);
+    if (!first || !second) throw new Error('Nothing newer');
+    // Ignoring the one that was on the screen says nothing about the one that came after it.
+    await b.core.drive.hideNewer(first.madeAt);
+    expect(newer(b)).toEqual(second);
+    await b.core.drive.hideNewer(second.madeAt);
+    await reopen(b);
+    expect(newer(b)).toBeNull();
+    await change(a, 12);
+    await backUp(a);
+    await reopen(b);
+    expect(newer(b)).not.toBeNull();
+  });
+
+  it('isn’t hidden by a change made before the first look', async () => {
+    const [a, b] = await two();
+    await change(a, 11);
+    await backUp(a);
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Load failed')));
+    await reopen(b);
+    await change(b, 12);
+    vi.stubGlobal('fetch', google.fetch);
+    await reopen(b);
+    expect(newer(b)).not.toBeNull();
+  });
+
+  it('says nothing about one that holds the same, also after a change here', async () => {
+    const [a, b] = await two(true);
+    await backUp(b);
+    await reopen(a);
+    expect(newer(a)).toBeNull();
+    await change(a, 11);
+    await backUp(a);
+    expect(newer(a)).toBeNull();
+  });
+
+  it('still says so about what never arrived because syncing was turned off while offline', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    await settleDown([a, b]);
+    await change(a, 77);
+    await a.look();
+    await backUp(a);
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Load failed')));
+    expect(await b.sync.stop()).toBeNull();
+    vi.stubGlobal('fetch', google.fetch);
+    await reopen(b);
+    expect(b.things['hat']?.['price']).toBe(10);
+    expect(newer(b)).not.toBeNull();
+  });
+
+  it('tells a device that has just connected about a backup that was there, whatever was typed before', async () => {
+    await backUp(await device({ hat: { name: 'Hat', price: 10 } }));
+    ahead += 60 * MINUTE;
+    const b = await device({ cup: { name: 'Cup', price: 1 } });
     await b.core.drive.look();
     expect(newer(b)).not.toBeNull();
   });
 
-  it('says nothing about one that holds the same, or while the devices sync', async () => {
-    const [a, b] = await two();
-    const [copy] = (await a.core.drive.list()).backups.filter(({ isFromHere }) => isFromHere);
-    if (!copy) throw new Error('No backup');
-    await b.core.drive.list();
-    const text = await b.core.drive.read(copy);
-    const opened = await b.core.backups.open(text, PASSPHRASE);
-    if (!opened) throw new Error('Locked');
-    expect(await b.core.backups.restore(b.core.real, opened)).toBeNull();
-    // Only devices that share a passphrase can tell. Otherwise it says so once too often, which loses nothing.
-    await b.core.backups.adopt(text, PASSPHRASE);
+  it('says nothing while the devices sync, or about what came then', async () => {
+    const [a, b] = await two(true);
+    await change(b, 11);
     await backUp(b);
-    await a.open();
-    await a.core.drive.look();
-    expect(newer(a)).toBeNull();
-    await b.put('cup', { name: 'Cup', price: 3 });
-    await backUp(b);
-    await a.open();
-    await a.core.drive.look();
+    await reopen(a);
     expect(newer(a)).not.toBeNull();
     await a.start();
+    expect(newer(a)).toBeNull();
+    expect(await a.sync.stop()).toBeNull();
     expect(newer(a)).toBeNull();
   });
 });

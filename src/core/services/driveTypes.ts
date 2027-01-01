@@ -33,7 +33,7 @@ export interface DriveState {
   isFull: boolean;
   /** Null in an app that doesn't sync. */
   sync: SyncStatus | null;
-  /** Another device's backup, newer than what was here when the app opened. Never while this device syncs. */
+  /** Another device's backup that the user hasn't seen, made after what was here. Never while this device syncs. */
   newer: { id: string; device: string; madeAt: Timestamp } | null;
   /** Whether to ask for a sign-in over whatever screen is open. */
   shouldRemind: boolean;
@@ -150,7 +150,7 @@ export interface Drive {
   /** Brings them to this device, and gives back any that turned out to be damaged. Throws an error with words for the user. */
   bring(wanted: readonly FileRef[], files: KeptFiles): Promise<FileRef[]>;
   /** Brings back one file that this device has lost. */
-  bringBack(ref: FileRef): Promise<string | null>;
+  bringBack(ref: FileRef): Promise<{ words: string; /** False if it just hasn't been sent yet. */ isFault: boolean } | null>;
   /**
    * For a screen that needs Google. Renews a pass that has run out, once, by leaving for Google and coming back to the
    * same screen, unless that would cost the user something. `ask`: only a tap on `DriveSignIn` helps now. Without a
@@ -161,8 +161,8 @@ export interface Drive {
   snooze(): Promise<void>;
   /** Puts the message about little room away for a while. */
   hideSpaceWarning(): Promise<void>;
-  /** The user has looked at it, or doesn't want to. */
-  hideNewer(): Promise<void>;
+  /** The user has seen other devices' backups up to then, or doesn't want to. */
+  hideNewer(upTo: Timestamp): Promise<void>;
   /** For good, or until Drive is connected again. */
   hideSyncOffer(): Promise<void>;
   /** Does whatever is due. It also runs by itself every few seconds. */

@@ -83,8 +83,10 @@ export interface DriveRecord {
   isSyncOfferHidden?: boolean;
   /** Another device's backup to tell the user about, until they look at it or ignore it. */
   newer?: { id: string; device: string; madeAt: Timestamp } | null;
-  /** The last one that they looked at or ignored. */
-  newerSeen?: string;
+  /** Up to when other devices' backups were made that need no telling: looked at, ignored, or the same as what was here. */
+  newerSeen?: Timestamp;
+  /** When it last looked for one. */
+  lookedElsewhereAt?: Timestamp;
   /** Another device has backed up there too, which makes it worth looking. */
   hasOthers?: boolean;
   /** How many attached files the newest backup is still waiting for. The data itself is in it. */

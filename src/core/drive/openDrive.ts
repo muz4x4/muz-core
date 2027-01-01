@@ -40,8 +40,10 @@ const SAY_INTERRUPTED_AFTER = 20_000;
 const OFFLINE_SHOWN_FOR = 5_000;
 /** While attached files are still going, a backup says this often where the new ones are. A lost device could otherwise leave files that nothing can open. */
 const NAME_FILES_EVERY = 60 * 60_000;
-/** For another device's backup, each time the user comes back, but not more often than this. */
-const LOOK_ELSEWHERE_EVERY = 10 * 60_000;
+/** For another device's backup, each time the app is opened or the user comes back, but for the latter not more often than this. */
+const LOOK_ELSEWHERE_EVERY = 60_000;
+/** The same when it takes a trip to Google's sign-in page, which the user sees. */
+const GO_TO_LOOK_EVERY = 4 * 60 * 60_000;
 /** For a file that nothing knows, while a backup that may name it can't be read. Looking takes a request for each backup. */
 const SEARCH_AGAIN = 60 * 60_000;
 const AT_ONCE = 5;
@@ -57,7 +59,7 @@ const ASK_OFTEN_FOR = 2 * 60_000;
 const NOTE_SYNCED_EVERY = 60_000;
 
 const newRecord = (deviceId: string = crypto.randomUUID()): DriveRecord => ({
-  deviceId, lastBackupAt: null, newest: null, beforeRestores: [], attempt: null, checkedAt: 0, unfinished: null, rollbackSent: null, remindAfter: 0,
+  deviceId, lastBackupAt: null, newest: null, beforeRestores: [], attempt: null, checkedAt: 0, unfinished: null, rollbackSent: null, remindAfter: 0, newerSeen: 0,
 });
 
 /** A reason in words for the user. */
@@ -100,10 +102,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   /** The pass already known to be for the right account. */
   let checkedToken: string | null = null;
   let isFull = false;
-  /** When the data here last changed, as it was when the user came to the app. What they do next mustn't hide another device's work. */
-  let changedBefore = real.get().backup.lastChangeAt ?? 0;
+  /** When the data here last changed, as it was when the app opened. */
+  const changedBefore = real.get().backup.lastChangeAt ?? 0;
   let isLookWanted = true;
-  let lookedElsewhereAt = -Infinity;
+  let lookedHereAt = -Infinity;
   let failures = 0;
   let tryAfter = 0;
   /** The same for attached files, while one of them is stuck, and why. */
@@ -230,7 +232,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       isOn, email: signIn.email(), step, waiting: isOn ? waiting() : 0, problem: problem ?? (waiting() > 0 ? stuck : null), needsUser, hasPass: isOn && signIn.token() !== null, notice, isBackedUp, lastBackupAt: record.lastBackupAt,
       space: isOn && record.space ? { own: record.space.own, left: record.space.left, limit: record.space.limit } : null,
       isNearlyFull: isOn && isRoomShort() && now() >= (record.spaceRemindAfter ?? 0), isFull: isOn && isFull, sync: syncStatus(), newer: isOn && !isSyncOn() ? record.newer ?? null : null,
-      wasInterrupted: isOn && interruptedAt !== null && now() - interruptedAt >= SAY_INTERRUPTED_AFTER, shouldRemind: needsUser && (isWaiting || isSyncOn()) && parts.mayBackUp() && now() >= record.remindAfter,
+      wasInterrupted: isOn && interruptedAt !== null && record.unfinished === 'started' && now() - interruptedAt >= SAY_INTERRUPTED_AFTER, shouldRemind: needsUser && (isWaiting || isSyncOn()) && parts.mayBackUp() && now() >= record.remindAfter,
     };
   }
   const state = createStore(look());
@@ -647,22 +649,33 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     if (refusal) throw refusal;
   }
 
-  /** Whether another device has backed up something newer. Without syncing, nothing else would say so. */
+  /**
+   * Whether another device has backed up something that the user hasn't seen. Without syncing, nothing else would say so.
+   * It goes by what was seen and not by the last change here, or a change made before the first look would hide it for good.
+   */
   async function noteNewer(files: readonly DriveFile[]): Promise<void> {
-    lookedElsewhereAt = now();
     isLookWanted = false;
+    lookedHereAt = now();
     const others = files.filter((file) => file.role === 'backup' && file.deviceId !== record.deviceId);
     const [newest] = [...others].sort((one, other) => other.createdAt - one.createdAt);
-    const isKnown = newest?.id === record.newer?.id;
-    let newer: DriveRecord['newer'] = null;
-    if (newest && !isSyncOn() && newest.id !== record.newerSeen && (isKnown || newest.createdAt > changedBefore)) {
-      const opened = newest.same === null ? null : await backups.openNote(newest.same);
-      const isSame = opened !== null && typeof opened === 'object' && 'is' in opened && opened.is === (await wordFor());
-      if (!isSame) newer = { id: newest.id, device: newest.device, madeAt: newest.createdAt };
-    }
-    if (newer?.id !== record.newer?.id || (others.length > 0) !== (record.hasOthers ?? false)) await keep({ newer, hasOthers: others.length > 0 }).catch(() => undefined);
+    const opened = newest?.same ? await backups.openNote(newest.same) : null;
+    const isSame = opened !== null && typeof opened === 'object' && 'is' in opened && opened.is === (await wordFor());
+    await change((saved) => {
+      const seen = saved.newerSeen ?? changedBefore;
+      const next = { ...saved, lookedElsewhereAt: now(), hasOthers: others.length > 0, newerSeen: seen, newer: null };
+      if (!newest || newest.createdAt <= seen) return next;
+      if (isSame) return { ...next, newerSeen: newest.createdAt };
+      if (isSyncOn()) return { ...next, newerSeen: joinedUpTo(seen) };
+      return { ...next, newer: { id: newest.id, device: newest.device, madeAt: newest.createdAt } };
+    }).catch(() => undefined);
   }
-  const isLookDue = () => isLookWanted && !isSyncOn() && !real.isViewOnly && now() - lookedElsewhereAt >= LOOK_ELSEWHERE_EVERY && (signIn.token() !== null || record.hasOthers === true);
+  /** What others backed up before the last sync that worked has been joined here. What came later hasn't, such as while this device was offline. */
+  const joinedUpTo = (seen = 0): Timestamp => Math.max(seen, syncedAt ?? 0);
+  function isLookDue(): boolean {
+    if (!isLookWanted || isSyncOn() || real.isViewOnly) return false;
+    if (signIn.token() !== null) return Math.abs(now() - lookedHereAt) >= LOOK_ELSEWHERE_EVERY;
+    return record.hasOthers === true && Math.abs(now() - (record.lookedElsewhereAt ?? 0)) >= GO_TO_LOOK_EVERY;
+  }
 
   const keptForRestores = () => new Map(record.beforeRestores.map(({ id, at }) => [id, at + KEPT_BEFORE_RESTORES_FOR]));
 
@@ -858,6 +871,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return found;
   }
 
+  // For a device that was connected before the app kept this. It is kept now, because going to Google to sign in opens the app afresh, by then with newer changes.
+  if (signIn.isOn() && record.newerSeen === undefined) void keep({ newerSeen: changedBefore }).catch(() => undefined);
+
   const drive: Drive = {
     state,
     isBusy: () => (isBusy && !sending) || (isSyncing && (syncing?.isWaiting() ?? false)),
@@ -878,6 +894,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       async stop() {
         await syncJob(runSync).catch(() => undefined);
         const refusal = await syncing.turnOff().then(() => null, textOf);
+        if (!refusal) await change((saved) => ({ ...saved, newer: null, newerSeen: joinedUpTo(saved.newerSeen) })).catch(() => undefined);
         refresh();
         return refusal;
       },
@@ -941,6 +958,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         const newest = record.newest !== null && !files.some(({ id }) => id === record.newest) ? await google.look(record.newest) : null;
         if (newest) files.unshift(newest);
         await noteSpace(files, true);
+        await noteNewer(files);
         // One that was never confirmed may be damaged.
         return files.filter(({ id }) => id !== record.attempt?.id);
       });
@@ -967,10 +985,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       return job(async () => {
         const there = await google.list();
         const found = { ...(await searchFor([ref], there, () => true)).found, ...(await findFiles([ref], {}, there)) };
-        if (!found[ref.file]) return isSyncOn() ? 'It isn’t in Google Drive yet. Open the app on the device where you attached it, and leave it open until its backup light is green.' : 'It isn’t in Google Drive either, as far as this device can tell.';
+        if (!found[ref.file]) return isSyncOn() ? { isFault: false, words: 'It isn’t in Google Drive yet. Open the app on the device where you attached it, and leave it open until its backup light is green.' } : { isFault: true, words: 'It isn’t in Google Drive either, as far as this device can tell.' };
         const broken = await bringFiles(parts.files, [ref], found, ({ id }, from, to) => google.readPart(id as string, from, to), (_, done) => say(`Getting ${ref.name}`, done / (ref.size || 1)));
-        return broken.length > 0 ? 'The one in Google Drive is damaged.' : null;
-      }).catch(textOf);
+        return broken.length > 0 ? { isFault: true, words: 'The one in Google Drive is damaged.' } : null;
+      }).catch((error: unknown) => ({ isFault: true, words: textOf(error) }));
     },
     async snooze() {
       await keep({ remindAfter: now() + DAY }).catch(() => undefined);
@@ -980,8 +998,8 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       await keep({ spaceRemindAfter: now() + HIDE_SPACE_FOR }).catch(() => undefined);
       refresh();
     },
-    async hideNewer() {
-      await change(({ newer, ...saved }) => ({ ...saved, ...(newer ? { newerSeen: newer.id } : {}) })).catch(() => undefined);
+    async hideNewer(upTo) {
+      await change((saved) => ({ ...saved, newerSeen: Math.max(saved.newerSeen ?? 0, upTo), newer: saved.newer && saved.newer.madeAt > upTo ? saved.newer : null })).catch(() => undefined);
       refresh();
     },
     async hideSyncOffer() {
@@ -994,7 +1012,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     },
   };
 
-  const cameBack = (event: Event) => {
+  const cameBack = () => {
     if (document.hidden) return;
     // An iPhone pauses an app that is left, which cuts off whatever it was sending.
     if (record.unfinished === 'started' && !isBusy) interruptedAt = now();
@@ -1004,8 +1022,6 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     lookedAt = 0;
     askedAt = null;
     isLookWanted = true;
-    // What was typed while offline mustn't hide it either.
-    if (event.type === 'visibilitychange') changedBefore = lastChange() ?? 0;
     void drive.look();
   };
   document.addEventListener('visibilitychange', cameBack);
