@@ -3,7 +3,7 @@
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
 ## 0.9.0
-- **Attached files no longer stay in Google Drive for ever.** Once no item, no device and no backup needs one, the app moves it to Google Drive's bin, where Google keeps it for 30 days. As one backup a month is kept for a year, that can take up to a year. If the file is needed again meanwhile, the app takes it back out.
+- **Attached files no longer stay in Google Drive for ever.** Once no item, no device and no backup needs one, the app moves it to Google Drive's bin, where Google keeps it for 30 days. As one backup a month is kept for a year, that can take a year or more. If the file is needed again meanwhile, the app takes it back out.
 - **Each sync check uses less data.** While nothing has changed, the app asks Google only for the number of each sync file, which goes up with every change. Everything else about the files is asked for when a number has changed, and every 5 minutes.
 
 ## 0.8.0

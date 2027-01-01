@@ -21,7 +21,7 @@ interface Parts {
   now(): Timestamp;
 }
 
-/** What one backup may need. Null if it can't be read, and so may need anything that was there before it. */
+/** What one backup may need. Null if it can't be read, and so may need anything. */
 type Needs = { files: ReadonlySet<string>; ids: ReadonlySet<string> } | null;
 
 /**
@@ -48,14 +48,14 @@ export function createClearing({ google, backups, store, deviceId, account, file
   }
 
   /** The newest copy that needs the file, from any device. */
-  async function neededBy(file: string, { id, createdAt }: DriveFile, copies: readonly DriveFile[]): Promise<string | null> {
+  async function neededBy(file: string, { id }: DriveFile, copies: readonly DriveFile[]): Promise<string | null> {
     for (const copy of copies) {
       giveWay();
       // It says beside the file whether it has any, in every version that could.
       if (copy.uses === 0 && copy.waiting === 0) continue;
       const needs = await needsOf(copy);
-      // One that can't be read may need anything that was there before it, or anything at all if it was still waiting for some.
-      if (needs ? needs.ids.has(id) || needs.files.has(file) : createdAt <= copy.createdAt || copy.waiting > 0) return copy.id;
+      // Being older than the file proves nothing about one that can't be read, because a file that is sent again gets a new date.
+      if (!needs || needs.ids.has(id) || needs.files.has(file)) return copy.id;
     }
     return null;
   }
@@ -74,6 +74,12 @@ export function createClearing({ google, backups, store, deviceId, account, file
       const ready: [string, SentFile][] = [];
       for (const [file, sent] of await store.sent.all()) {
         giveWay();
+        if (sent.binnedAt !== undefined && sent.account === account() && isOurs(there.get(sent.id), sent)) {
+          // Google never binned it, or the user has taken it out again. So it starts from the beginning.
+          const { binnedAt: _binnedAt, ...rest } = sent;
+          await store.sent.set(file, { ...rest, isThere: true });
+          continue;
+        }
         if (!sent.isThere || sent.account !== account()) continue;
         const { unused, ...rest } = sent;
         const found = there.get(sent.id);
@@ -103,7 +109,7 @@ export function createClearing({ google, backups, store, deviceId, account, file
         // First, so that one that was binned is never taken to be there. Its key is kept, or nothing could open it again.
         await store.sent.set(file, { ...rest, isThere: false, binnedAt: now() });
         await google.bin(sent.id).catch(async (error: unknown) => {
-          // It may have been binned all the same. Then it is put back when it is needed, or found to be there.
+          // It may have been binned all the same. If not, the next look finds it there.
           if (!(error instanceof DriveError)) throw error;
         });
         count += 1;
@@ -116,7 +122,12 @@ export function createClearing({ google, backups, store, deviceId, account, file
         const sent = await store.sent.get(file);
         if (sent?.binnedAt === undefined || sent.account !== account()) continue;
         const { binnedAt: _binnedAt, ...rest } = sent;
-        const found = await google.unbin(sent.id);
+        const found = await google.unbin(sent.id).catch((error: unknown) => {
+          // One bad file mustn't stop a backup. Its key is kept, and it is sent again if it is still on the device.
+          if (error instanceof DriveError && error.reason === 'refused') return 'refused' as const;
+          throw error;
+        });
+        if (found === 'refused') continue;
         if (isOurs(found, sent)) await store.sent.set(file, { ...rest, isThere: true, sentAt: now() });
         // Gone for good, so it is sent again if it is still on the device.
         else await store.sent.remove(file);

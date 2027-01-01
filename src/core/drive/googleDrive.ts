@@ -389,7 +389,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
       try {
         const file = await ask(address);
         if (ownerOf(file) !== app || toFile(file).role !== 'file') return null;
-        return toFile(file['trashed'] === true ? await ask(address, sendJson('PATCH', { trashed: false })) : file);
+        if (file['trashed'] !== true) return toFile(file);
+        const back = await ask(address, sendJson('PATCH', { trashed: false }));
+        // Such as when its folder is in the bin.
+        if (back['trashed'] === true) throw new DriveError('refused');
+        return toFile(back);
       } catch (error) {
         if (error instanceof DriveError && error.reason === 'gone') return null;
         throw error;

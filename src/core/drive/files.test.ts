@@ -1039,4 +1039,38 @@ describe('clearing out of Google Drive', () => {
     await days(core, 20);
     expect(filesThere()).toHaveLength(1);
   });
+
+  it('goes on backing up when Google won’t take one out of the bin, and sends it again', async () => {
+    const { core, document } = await unused();
+    dropOld();
+    await days(core, 20);
+    expect(filesThere()).toHaveLength(0);
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => (options.method === 'PATCH' && String(options.body) === '{"trashed":false}' ? new Response('{}', { status: 403 }) : google.fetch(address, options)));
+    await core.real.edit(() => document);
+    await wait(core);
+    expect(filesThere()).toHaveLength(1);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, waiting: 0, problem: null });
+    expect((await core.drive.list()).backups.length).toBeGreaterThan(0);
+  });
+
+  it('keeps a file that was sent again after the backup that can’t be read', async () => {
+    const { core } = await unused('open');
+    await core.real.edit(write('Later'));
+    for (const file of backupsThere()) file.trashed = true;
+    google.put({ appProperties: { app, role: 'backup', device: 'another-device', kind: 'iPad', uses: '1' }, text: 'nobody can read this', createdTime: '2020-01-01T00:00:00Z' });
+    await days(core, 40);
+    expect(filesThere()).toHaveLength(1);
+  });
+
+  it('bins it later if Google didn’t the first time', async () => {
+    const { core } = await unused();
+    dropOld();
+    await days(core, 13);
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => (options.method === 'PATCH' && String(options.body) === '{"trashed":true}' ? new Response('{}', { status: 403 }) : google.fetch(address, options)));
+    await days(core, 6);
+    expect(filesThere()).toHaveLength(1);
+    vi.stubGlobal('fetch', (address: string, options: RequestInit) => google.fetch(address, options));
+    await days(core, 20);
+    expect(filesThere()).toHaveLength(0);
+  });
 });

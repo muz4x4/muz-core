@@ -229,7 +229,7 @@ They are stored as in the design for big backups. A record holds only a checksum
 1. Each device's sync file lists the files it sent itself, with where they are in Drive and the key.
 2. **A record can arrive before its file.** It then says that the file is still on its way, and tapping it fetches that one first.
 3. **A device that has been away** keeps its own copy of every file its records use, and sends again any that Drive no longer has.
-4. **Clearing out** ([the rules](big-backups.md)): a device bins only files it sent, and only once no backup of any device names them. Backups count the files that their records mention, so a device that hasn't fetched a file, or is offline, still keeps it. While syncing, a device clears nothing until it has taken in everything the others sent.
+4. **Clearing out** ([the rules](big-backups.md)): a device bins only files it sent, and only once no backup of any device names them. Backups count the files that their records mention, so a device that hasn't fetched a file, or is offline, still keeps it, once it has backed up the item. While syncing, a device clears nothing until it has taken in everything the others sent.
 
 ## 9. What is built, and what isn't
 

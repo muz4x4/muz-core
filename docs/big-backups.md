@@ -45,12 +45,13 @@ Written before building (1 January 2027), and brought up to date with 0.5.0 as b
 1. **Only what this device sent,** that is known here, and that still has the checksum it was sent with. One that somebody has edited is their work. Files of a device that is gone stay.
 2. **Nothing on the device has used it for a week:** not an item, a draft, the rollback copy, what syncing keeps, or data that can't be read.
 3. **Then no backup or rollback copy in Drive, from any device, has named it for another week.** Both the files a backup lists and those its records mention count, so a device that never got the file is counted too.
-4. **A backup that can't be read,** such as one under an old passphrase, may need anything that was in Drive before it, and anything at all if it was still waiting for files.
+4. **A backup that can't be read,** such as one under an old passphrase, may need anything, so nothing goes while it is there. Its date proves nothing, because a file that had to be sent again is newer than the first backup that needs it.
 5. **It looks once a day,** only while everything here is backed up, there is a pass, and syncing is either off for good or has taken in everything the others sent.
 6. **Just before it bins,** it asks Google again. If any backup has come in meanwhile, it waits for another day.
-7. **The device keeps the key of what it has binned.** If an item uses the file again, such as after a deletion that another device's change undid, the app takes it back out of the bin. If it is gone from there too, it is sent again from the device, if it is still there.
+7. **Not counted:** a device that got an item by syncing, was closed before its next backup, and then stayed away for over six weeks. If it brings back an item that was deleted elsewhere meanwhile, the file may be gone.
+8. **The device keeps the key of what it has binned.** If an item uses the file again, such as after a deletion that another device's change undid, the app takes it back out of the bin. If it is gone from there too, it is sent again from the device, if it is still there.
 
-**So it can take a year.** The last backup of each month is kept for a year, and one that has the file keeps it in Drive. A big file deleted by mistake can be had back for as long.
+**So it can take a year, or longer.** The last backup of each month is kept for a year, and one that has the file keeps it in Drive. The newest backup of a device that is gone stays for good, and so does what it needs. A big file deleted by mistake can be had back for as long.
 
 To save data, the device notes which backup still needs a file, and reads no backups again until that one is gone.
 
