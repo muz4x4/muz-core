@@ -2,6 +2,9 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.6.2
+- **Updates look again sooner.** If there's no connection when the app looks for a new version, it tries again after 10 seconds, 1 minute and 5 minutes. Before, it waited half an hour, or until you came back to the app.
+
 ## 0.6.0
 - **A simpler Backup screen.** It says whether everything is backed up, has one button, and offers the two backups you're most likely to want: the newest that differs from what's here, and one from a few days ago. Everything else is under **More options** on the same screen. Warnings always show.
 - **Restore says the main things first.** What would change always shows. The rest is under **More about this backup**. If a backup needs another passphrase, it says whose.

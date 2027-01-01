@@ -344,6 +344,26 @@ it('keeps the version it holds while offline, because the app could not open wit
   expect(await updates.check()).toBe('failed');
 });
 
+it('looks again soon when the app’s address didn’t answer, and not for ever', async () => {
+  const online = fetchVersion.getMockImplementation() as () => Promise<Response>;
+  fetchVersion.mockRejectedValue(new Error('Offline'));
+  registration.update.mockRejectedValue(new Error('Offline'));
+  const updates = await start();
+  fetchVersion.mockClear();
+  await vi.advanceTimersByTimeAsync(20 * 60_000);
+  expect(fetchVersion).toHaveBeenCalledTimes(3);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(80_000);
+  // Now in the middle of the longest wait. Coming back to the app starts again from the shortest.
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(updates.state.get()).toEqual({ stage: 'current' });
+  fetchVersion.mockImplementation(online);
+  registration.update.mockImplementation(async () => void registration.begin());
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(updates.state.get().stage).toBe('downloading');
+});
+
 it('finds a download whose events were all missed', async () => {
   const updates = await start();
   finish(new PretendWorker());
