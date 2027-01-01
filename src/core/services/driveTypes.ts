@@ -178,6 +178,8 @@ export interface DriveParts {
   real: DataStore;
   backups: Backups;
   rollbackCopy(): Promise<RollbackCopy | null>;
+  /** Everything on the device that could name an attached file. */
+  filesInUse(): Promise<Set<string>>;
   /** False while there is no data that may be backed up, such as when it can't be read. */
   mayBackUp(): boolean;
   /** Whether the page could go to Google and back without the user losing or missing anything. */

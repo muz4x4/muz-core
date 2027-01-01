@@ -80,7 +80,7 @@ const driveHelp = (files: CoreConfig['files'], isLocked: boolean, isSynced: bool
   ] },
   { title: 'In your Google Drive', points: some(
     `Backups go in a folder called MUZ-APPS. The app sees only the files that Muz’s apps made there.${isLocked ? ' Google can see their names, sizes and times, but not what’s in them.' : ''}`,
-    files && `Attached files are ${files === 'open' ? 'ordinary files there' : 'locked too'}. They stay even after you delete what they belonged to, so older backups can bring them back. They take up room until you delete them there yourself, and then no backup can bring them back.`,
+    files && `Attached files are ${files === 'open' ? 'ordinary files there' : 'locked too'}. After you delete what one belonged to, it stays there while any backup still needs it, which can be a year or more. Then the app moves it to Google Drive’s bin. Don’t delete them there yourself, or no backup can bring them back.`,
     'The Backup screen shows how much room your Drive has. If it fills up, backups there stop until you free some, and the app tells you.',
     'Google’s sign-in lasts about an hour. The app renews it by going to Google and straight back, so you may see a flicker. Sometimes only you can sign in, and then it asks you.',
     `If another of your devices has a newer backup,${isSynced ? ' and syncing is off here,' : ''} the app says so. Look at it shows what would change. Using it replaces what’s here.`,

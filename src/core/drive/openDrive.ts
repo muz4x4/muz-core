@@ -1,6 +1,7 @@
 import { countRecords, countsIn, deviceKindHere, filesIn, localDate, plainText, questionsIn, totalSize, type FileRef, type Timestamp } from '../domain';
 import { AttachError, bringFiles, createStore, type KeptFiles, type Drive, type DriveCopy, type DriveParts, type DriveState } from '../services';
 import { MissingPieceError, StuckSaveError, type DriveRecord, type RollbackCopy } from '../storage';
+import { createClearing } from './clearing';
 import { createFileSender } from './fileSender';
 import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
 import { openGoogleSignIn, type Renewal, type SignInAnswer } from './googleSignIn';
@@ -486,6 +487,24 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return backupsToKeep(backups.filter((file) => !isDone(file)), restores, now());
   };
 
+  const clearing = createClearing({
+    google, backups, store: parts.files, now, filesInUse: parts.filesInUse, deviceId: () => record.deviceId, account: () => (signIn.email() ?? '').toLowerCase(),
+    giveWay() {
+      if (sending?.signal.aborted || document.hidden || isBackupDue()) throw new CutIn();
+    },
+  });
+  let clearAfter = 0;
+  /** Only while everything here is safe in Drive and there is a pass, and while syncing, once everything the others sent is here. */
+  const isClearDue = () => Boolean(config.files) && signIn.token() !== null && now() >= clearAfter && Math.abs(now() - (record.clearedAt ?? 0)) >= DAY
+    && !real.isViewOnly && isUpToDate() && !record.unfinished && waiting() === 0 && !isRollbackDue() && (syncPlace() === null || Boolean(isSyncOn() && syncing?.isSettled()));
+  async function clearFiles(): Promise<void> {
+    // Nobody is waiting for it, so a failure isn't worth telling.
+    await clearing.run().then(() => keep({ clearedAt: now() }), (error: unknown) => {
+      if (error instanceof CutIn) throw error;
+      clearAfter = now() + SEARCH_AGAIN;
+    });
+  }
+
   const searched = new Map<string, Set<string>>();
   /** Looks in the backups for files that this device has lost track of. `mayUse` says which of those in Drive will do. */
   async function searchFor(wanted: readonly FileRef[], there: readonly DriveFile[], mayUse: (file: DriveFile) => boolean) {
@@ -534,6 +553,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
    * database and keep another. Without syncing only what this device sent counts.
    */
   async function sortFiles(refs: readonly FileRef[], there: readonly DriveFile[]) {
+    await clearing.putBack(refs.map(({ file }) => file));
     const sorted = await sender.sort(refs);
     const wanted = sorted.lost.filter(({ file }) => now() >= (notFound.get(file) ?? 0));
     if (wanted.length === 0) return sorted;
@@ -759,7 +779,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     await signIn.reload();
     // Not worth a trip to Google by itself, so only while there is a pass.
     const isCheckDue = record.newest !== null && signIn.token() !== null && Math.abs(now() - record.checkedAt) >= DAY;
-    if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue || isLookDue() || (waiting() > 0 && now() >= filesAfter) || (isSyncDue() && !signIn.token())) || now() < tryAfter) return;
+    if (!signIn.isOn() || isBusy || !(isBackupDue() || isRollbackDue() || isCheckDue || isLookDue() || isClearDue() || (waiting() > 0 && now() >= filesAfter) || (isSyncDue() && !signIn.token())) || now() < tryAfter) return;
     if (!signIn.token()) {
       if (['offline', 'failed'].includes(await renew(parts.mayLeave))) {
         tryAfter = now() + Math.min(RETRY_FIRST * 2 ** failures, RETRY_LONGEST);
@@ -788,6 +808,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       if (refusal) throw refusal;
     }).catch(() => undefined);
     if (waiting() > 0 && !isBusy && now() >= Math.max(tryAfter, filesAfter)) await sendInTurns(sendFiles);
+    if (isClearDue() && !isBusy && now() >= tryAfter) await sendInTurns(clearFiles);
     if (!rollback || !record.isRollbackPart || !isRollbackDue() || isBusy || now() < tryAfter || isBackupDue()) return;
     const end = await sendInTurns((stop) => sendRollbackFiles(rollback, stop));
     if (end === 'done') await job(() => sendRollback(rollback)).catch(() => { rollbackAfter = now() + RETRY_LATER; });
@@ -983,6 +1004,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     }),
     async bringBack(ref) {
       return job(async () => {
+        await clearing.putBack([ref.file]);
         const there = await google.list();
         const found = { ...(await searchFor([ref], there, () => true)).found, ...(await findFiles([ref], {}, there)) };
         if (!found[ref.file]) return isSyncOn() ? { isFault: false, words: 'It isn’t in Google Drive yet. Open the app on the device where you attached it, and leave it open until its backup light is green.' } : { isFault: true, words: 'It isn’t in Google Drive either, as far as this device can tell.' };

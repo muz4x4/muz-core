@@ -22,6 +22,7 @@ let app = '';
 let google: PretendGoogle;
 let left: string[] = [];
 let ahead = 0;
+let passLasts = '3600';
 const now = () => Date.now() + ahead;
 const realInterval = globalThis.setInterval;
 
@@ -30,6 +31,7 @@ beforeEach(() => {
   google = createPretendGoogle();
   left = [];
   ahead = 0;
+  passLasts = '3600';
   vi.stubGlobal('fetch', (address: string, options: RequestInit) => google.fetch(address, options));
   vi.stubGlobal('setInterval', () => 0);
   // The one in jsdom can't be read.
@@ -59,7 +61,7 @@ async function start(files: 'locked' | 'open' = 'locked', encrypt = true): Promi
 async function signIn(core: Ready): Promise<void> {
   await core.drive.signIn();
   const state = new URL(left.at(-1) ?? '').searchParams.get('state') ?? '';
-  location.hash = `#${new URLSearchParams({ state, scope: 'https://www.googleapis.com/auth/drive.file', access_token: 'good-pass', expires_in: '3600' })}`;
+  location.hash = `#${new URLSearchParams({ state, scope: 'https://www.googleapis.com/auth/drive.file', access_token: 'good-pass', expires_in: passLasts })}`;
 }
 async function connected(files: 'locked' | 'open' = 'locked'): Promise<Ready> {
   const core = await start(files);
@@ -921,5 +923,201 @@ describe('files on the device', () => {
     expect((await store.sizes()).size).toBe(2);
     await store.clearUnused(inUse, 14 * DAY);
     expect([...(await store.sizes()).keys()]).toEqual([used.file]);
+  });
+});
+
+describe('clearing out of Google Drive', () => {
+  // It is done only while there is a pass, which then often comes from a backup.
+  beforeEach(() => { passLasts = '360000000'; });
+  /** Takes every backup that isn't the newest out of Drive, as time does. */
+  const dropOld = () => { for (const file of backupsThere().slice(0, -1)) file.trashed = true; };
+  const days = async (core: Ready, count: number) => { for (let day = 0; day < count; day += 1) await wait(core, DAY); };
+  /** One file that no item and no backup uses any more. */
+  async function unused(files: 'locked' | 'open' = 'locked') {
+    const core = await connected(files);
+    const contents = randomBytes(5000);
+    const ref = await attach(core, 'Scan', contents);
+    await wait(core);
+    const document = core.real.get().data.records;
+    await core.real.edit(remove('Scan'));
+    await wait(core);
+    return { core, ref, contents, document };
+  }
+
+  it('bins a file only once nothing here has used it for a week, and then no backup for another', async () => {
+    const { core } = await unused();
+    await days(core, 20);
+    // The first backup still has it.
+    expect(filesThere()).toHaveLength(1);
+    dropOld();
+    await days(core, 6);
+    expect(filesThere()).toHaveLength(1);
+    await days(core, 3);
+    expect(filesThere()).toHaveLength(0);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, problem: null });
+    // In the bin, not gone.
+    expect([...google.files.values()].filter(({ appProperties, trashed }) => appProperties['role'] === 'file' && trashed)).toHaveLength(1);
+  });
+
+  it('reads no backup again while the one that needs it is there', async () => {
+    const { core } = await unused();
+    await days(core, 9);
+    google.asked.length = 0;
+    await days(core, 3);
+    expect(google.asked.filter((asked) => /^GET .*files\/\w/.test(asked))).toEqual([]);
+  });
+
+  it('keeps what an item uses, also one that came back in the last week', async () => {
+    const { core, document } = await unused();
+    dropOld();
+    await days(core, 12);
+    expect(filesThere()).toHaveLength(1);
+    await core.real.edit(() => document);
+    await days(core, 30);
+    expect(filesThere()).toHaveLength(1);
+  });
+
+  it('takes a file back out of the bin when it is needed after all, also if this device has lost it', async () => {
+    const { core, ref, contents, document } = await unused();
+    dropOld();
+    await days(core, 20);
+    expect(filesThere()).toHaveLength(0);
+    await core.fileStore.drop(ref.file);
+    await core.real.edit(() => document);
+    await wait(core);
+    expect(filesThere()).toHaveLength(1);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, waiting: 0, problem: null });
+    expect(await core.drive.bringBack(ref)).toBeNull();
+    expect((await contentsOf(core, ref))?.equals(contents)).toBe(true);
+  });
+
+  it('sends it again if it is gone from the bin too', async () => {
+    const { core, document } = await unused();
+    dropOld();
+    await days(core, 20);
+    for (const file of [...google.files.values()]) if (file.appProperties['role'] === 'file') google.files.delete(file.id);
+    await core.real.edit(() => document);
+    await wait(core);
+    expect(filesThere()).toHaveLength(1);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, waiting: 0, problem: null });
+  });
+
+  it.each([['a backup that can’t be read', 'another passphrase'], ['a rollback copy that can’t be read', 'damaged']])('keeps everything that %s may need', async (_what, why) => {
+    const { core } = await unused();
+    google.skip(DAY);
+    google.put({ appProperties: { app, role: why === 'damaged' ? 'rollback' : 'backup', device: 'another-device', kind: 'iPad', uses: '1' }, text: 'nobody can read this' });
+    dropOld();
+    for (const file of google.in(app, 'rollback')) file.trashed = false;
+    for (const file of google.files.values()) if (file.appProperties['device'] === 'another-device') file.trashed = false;
+    await days(core, 40);
+    expect(filesThere()).toHaveLength(1);
+  });
+
+  it('leaves alone what somebody has edited, and what another device sent', async () => {
+    const { core } = await unused('open');
+    const [mine] = filesThere();
+    if (!mine) throw new Error('Nothing sent');
+    mine.bytes = Buffer.from('edited by hand');
+    google.put({ appProperties: { app, role: 'file', device: 'another-device', was: 'x' }, text: 'theirs' });
+    dropOld();
+    await days(core, 40);
+    expect(filesThere()).toHaveLength(2);
+  });
+
+  it('waits for another day if a backup came in while it was looking', async () => {
+    const { core } = await unused();
+    dropOld();
+    await days(core, 14);
+    expect(filesThere()).toHaveLength(1);
+    let lists = 0;
+    vi.stubGlobal('fetch', (address: string, options: RequestInit) => {
+      if (/\/files\?q=/.test(address) && (lists += 1) === 2) google.put({ appProperties: { app, role: 'backup', device: 'another-device', kind: 'iPad', uses: '1' }, text: 'nobody can read this' });
+      return google.fetch(address, options);
+    });
+    await days(core, 1);
+    expect(lists).toBeGreaterThanOrEqual(2);
+    await days(core, 20);
+    expect(filesThere()).toHaveLength(1);
+  });
+
+  it('goes on backing up when Google won’t take one out of the bin, and sends it again', async () => {
+    const { core, document } = await unused();
+    dropOld();
+    await days(core, 20);
+    expect(filesThere()).toHaveLength(0);
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => (options.method === 'PATCH' && String(options.body) === '{"trashed":false}' ? new Response('{}', { status: 403 }) : google.fetch(address, options)));
+    await core.real.edit(() => document);
+    await wait(core);
+    expect(filesThere()).toHaveLength(1);
+    expect(core.drive.state.get()).toMatchObject({ isBackedUp: true, waiting: 0, problem: null });
+    expect((await core.drive.list()).backups.length).toBeGreaterThan(0);
+  });
+
+  it('keeps a file that was sent again after the backup that can’t be read', async () => {
+    const { core } = await unused('open');
+    await core.real.edit(write('Later'));
+    for (const file of backupsThere()) file.trashed = true;
+    google.put({ appProperties: { app, role: 'backup', device: 'another-device', kind: 'iPad', uses: '1' }, text: 'nobody can read this', createdTime: '2020-01-01T00:00:00Z' });
+    await days(core, 40);
+    expect(filesThere()).toHaveLength(1);
+  });
+
+  it('bins it later if Google didn’t the first time', async () => {
+    const { core } = await unused();
+    dropOld();
+    await days(core, 13);
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => (options.method === 'PATCH' && String(options.body) === '{"trashed":true}' ? new Response('{}', { status: 403 }) : google.fetch(address, options)));
+    await days(core, 6);
+    expect(filesThere()).toHaveLength(1);
+    vi.stubGlobal('fetch', (address: string, options: RequestInit) => google.fetch(address, options));
+    await days(core, 20);
+    expect(filesThere()).toHaveLength(0);
+  });
+
+  it('keeps the key of a file in the bin while Google’s list still has it', async () => {
+    const { core, ref, contents, document } = await unused();
+    dropOld();
+    await days(core, 13);
+    const late = filesThere()[0];
+    if (!late) throw new Error('The file should still be there');
+    // Google's list goes on showing it, but a question about the file itself knows better.
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      const isList = new URL(address).searchParams.has('q');
+      const was = late.trashed;
+      if (isList) late.trashed = false;
+      try { return await google.fetch(address, options); } finally { if (isList) late.trashed = was; }
+    });
+    await days(core, 8);
+    expect(late.trashed).toBe(true);
+    await core.fileStore.drop(ref.file);
+    await core.real.edit(() => document);
+    await wait(core);
+    expect(late.trashed).toBe(false);
+    expect(await core.drive.bringBack(ref)).toBeNull();
+    expect((await contentsOf(core, ref))?.equals(contents)).toBe(true);
+  });
+
+  it('never bins a file that belongs to another person', async () => {
+    const { core } = await unused();
+    dropOld();
+    await days(core, 13);
+    const [theirs] = filesThere();
+    if (!theirs) throw new Error('The file should still be there');
+    // Google's list can be behind, so the last look before it goes has to see it too.
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      theirs.ownedByMe = new URL(address).searchParams.has('q');
+      return google.fetch(address, options);
+    });
+    await days(core, 10);
+    expect(theirs.trashed).toBe(false);
+  });
+
+  it('never offers what another person shared as a backup', async () => {
+    const core = await connected();
+    await core.real.edit(write('Mine'));
+    await wait(core);
+    const before = (await core.drive.list()).backups.length;
+    google.put({ appProperties: { app, role: 'backup', device: 'their-device', kind: 'iPhone' }, text: 'theirs', ownedByMe: false });
+    expect((await core.drive.list()).backups).toHaveLength(before);
   });
 });

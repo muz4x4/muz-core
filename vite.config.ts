@@ -107,5 +107,7 @@ export default defineConfig({
   ],
   // The security policy refuses fonts written into the stylesheet, so keep every file separate.
   build: { target: 'es2022', assetsInlineLimit: 0 },
-  test: { environment: 'node', include: ['{src,scripts}/**/*.test.{ts,tsx}'] },
+  test: { environment: 'node', include: ['{src,scripts}/**/*.test.{ts,tsx}'],
+    // Some go through a dozen rounds, and GitHub's machines are sometimes several times slower than usual.
+    testTimeout: 30_000 },
 });

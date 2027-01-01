@@ -6,6 +6,8 @@ const UPLOADS = 'https://www.googleapis.com/upload/drive/v3/files';
 const ABOUT = 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)';
 const FOLDER_TYPE = 'application/vnd.google-apps.folder';
 const FIELDS = 'id,name,size,createdTime,modifiedTime,sha256Checksum,appProperties';
+/** For `sync` files. Google's own count of the changes to a file. */
+const SYNC_FIELDS = `${FIELDS},version`;
 const TIMEOUT = 30_000;
 /** On top of that, for a slow connection: characters a millisecond. */
 const SLOWEST = 20;
@@ -49,6 +51,8 @@ export interface DriveFile {
   /** For a `sync` file, which of a device's two it is, and the name of the whole copy it goes with. */
   part: SyncPart | null;
   goesWith: string | null;
+  /** Goes up with every change to the file. Only for `sync` files, and null if Google doesn't say. */
+  version: string | null;
 }
 export type SyncPart = 'whole' | 'changes';
 
@@ -93,6 +97,8 @@ export interface GoogleDrive {
   create(file: NewFile, contents: Bytes | string, folderId: string, stop?: AbortSignal): Promise<DriveFile>;
   /** Only the `sync` files, which is the question asked most. */
   listSync(): Promise<DriveFile[]>;
+  /** The least that tells whether any of those has changed, as `versionsOf` gives for a list. Null if Google doesn't say. */
+  syncVersions(): Promise<string | null>;
   /** New contents for a file that is there. It holds the old or the new, never part of one. */
   replace(file: NewFile, contents: string): Promise<DriveFile>;
   /** Asks to send a file in parts. Gives the address to send them to, which lasts a week. */
@@ -112,6 +118,8 @@ export interface GoogleDrive {
   filesFolder(files: readonly DriveFile[], deviceId: string, device: string): Promise<string>;
   /** To the Drive bin, where Google keeps it for 30 days. */
   bin(fileId: string): Promise<void>;
+  /** Out of the bin again, if it is an attached file. Gives back the file, or null if it is gone. */
+  unbin(fileId: string): Promise<DriveFile | null>;
   email(): Promise<string>;
   /** For the whole Google account, in bytes. `limit` is null when there is none. */
   space(): Promise<{ limit: number | null; left: number | null }>;
@@ -180,13 +188,15 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
   };
   const sendJson = (method: string, body: object): RequestInit => ({ method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 
-  async function search(owner: string, role?: DriveRole): Promise<unknown[]> {
+  // Google also lists what another person shared, once this one has picked it here. That is never a device or a backup of theirs.
+  const queryFor = (owner: string, role?: DriveRole) => `appProperties has { key='app' and value='${owner}' }${role ? ` and appProperties has { key='role' and value='${role}' }` : ''} and trashed=false and 'me' in owners`;
+  async function search(owner: string, role?: DriveRole, fields = FIELDS): Promise<unknown[]> {
     const found: unknown[] = [];
     let page: string | undefined;
     do {
       const query = new URLSearchParams({
-        q: `appProperties has { key='app' and value='${owner}' }${role ? ` and appProperties has { key='role' and value='${role}' }` : ''} and trashed=false`,
-        fields: `nextPageToken,files(${FIELDS})`, orderBy: 'createdTime desc', pageSize: '1000', ...(page ? { pageToken: page } : {}),
+        q: queryFor(owner, role),
+        fields: `nextPageToken,files(${fields})`, orderBy: 'createdTime desc', pageSize: '1000', ...(page ? { pageToken: page } : {}),
       });
       const { files, nextPageToken } = await ask(`${FILES}?${query}`);
       if (!Array.isArray(files)) throw new DriveError('refused');
@@ -196,11 +206,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     return found;
   }
 
-  /** The file as it is now, or null if it is gone, in the bin or another app's. */
+  /** The file as it is now, or null if it is gone, in the bin, another app's or another person's. */
   async function lookUpRaw(fileId: string): Promise<Record<string, unknown> | null> {
     try {
-      const file = await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=${FIELDS},trashed`);
-      return file['trashed'] !== true && ownerOf(file) === app ? file : null;
+      const file = await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=${FIELDS},trashed,ownedByMe`);
+      return file['trashed'] !== true && file['ownedByMe'] !== false && ownerOf(file) === app ? file : null;
     } catch (error) {
       if (error instanceof DriveError && error.reason === 'gone') return null;
       throw error;
@@ -353,7 +363,13 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     findWhole,
     look: lookUp,
     isThere: async (fileId) => (await lookUp(fileId)) !== null,
-    listSync: async () => (await search(app, 'sync')).map(toFile),
+    listSync: async () => (await search(app, 'sync', SYNC_FIELDS)).map(toFile),
+    async syncVersions() {
+      // The address is the same each time, so that the browser needn't ask Google first whether it may.
+      const { files } = await ask(`${FILES}?${new URLSearchParams({ q: queryFor(app, 'sync'), fields: 'files(id,version)' })}`);
+      if (!Array.isArray(files)) throw new DriveError('refused');
+      return versionsOf(files.map((file) => ({ id: String((file as { id?: unknown }).id), version: versionOf(file) })));
+    },
     create,
     async replace(file, contents) {
       if (!(await lookUp(file.id))) throw new DriveError('gone');
@@ -369,6 +385,21 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
       return madeFilesFolder;
     },
     bin,
+    async unbin(fileId) {
+      const address = `${FILES}/${encodeURIComponent(fileId)}?fields=${FIELDS},trashed,ownedByMe`;
+      try {
+        const file = await ask(address);
+        if (ownerOf(file) !== app || file['ownedByMe'] === false || toFile(file).role !== 'file') return null;
+        if (file['trashed'] !== true) return toFile(file);
+        const back = await ask(address, sendJson('PATCH', { trashed: false }));
+        // Such as when its folder is in the bin.
+        if (back['trashed'] === true) throw new DriveError('refused');
+        return toFile(back);
+      } catch (error) {
+        if (error instanceof DriveError && error.reason === 'gone') return null;
+        throw error;
+      }
+    },
     async email() {
       const { user } = await ask(ABOUT);
       const address = (user as { emailAddress?: unknown } | undefined)?.emailAddress;
@@ -384,6 +415,14 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
 }
 
 const propertiesOf = (file: unknown) => ((file as { appProperties?: Record<string, string> } | null)?.appProperties ?? {});
+/** Google gives a number as text. */
+const versionOf = (file: unknown): string | null => {
+  const { version } = file as { version?: unknown };
+  return typeof version === 'string' || typeof version === 'number' ? String(version) : null;
+};
+/** The same for two lists in which nothing has changed. */
+export const versionsOf = (files: readonly Pick<DriveFile, 'id' | 'version'>[]): string | null =>
+  files.some(({ version }) => version === null) ? null : files.map(({ id, version }) => `${id} ${version}`).sort().join('\n');
 const ownerOf = (file: unknown): string | undefined => propertiesOf(file)['app'];
 
 function toFile(file: unknown): DriveFile {
@@ -393,7 +432,7 @@ function toFile(file: unknown): DriveFile {
     id: String(id), name: String(name), role: role as DriveRole, deviceId: device ?? null, device: kind ?? '',
     size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0, note: note ?? null, same: same ?? null,
     sum: typeof sha256Checksum === 'string' ? sha256Checksum : null, uses: Number(uses) || 0, waiting: Number(waiting) || 0, usesSize: Number(usesSize) || null, was: was ?? null,
-    changedAt: Date.parse(String(modifiedTime)) || 0, part: part === 'whole' || part === 'changes' ? part : null, goesWith: goesWith ?? null,
+    changedAt: Date.parse(String(modifiedTime)) || 0, part: part === 'whole' || part === 'changes' ? part : null, goesWith: goesWith ?? null, version: versionOf(file),
   };
 }
 

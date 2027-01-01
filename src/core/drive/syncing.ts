@@ -4,7 +4,7 @@ import {
   type FileNote, type RecordKinds, type SavedData, type SharedCopy, type SyncSaved, type SyncState, type Timestamp,
 } from '../domain';
 import type { Backups, DataStore, StartAnswer, StartAnswers } from '../services';
-import { DriveError, sha256, type DriveFile, type GoogleDrive, type NewFile, type SyncPart } from './googleDrive';
+import { DriveError, sha256, versionsOf, type DriveFile, type GoogleDrive, type NewFile, type SyncPart } from './googleDrive';
 
 /** Why this device can't take in another's changes, until something is done about it. */
 export type Stop = { is: 'passphrase' | 'update'; device: string; deviceId: string | null } | { is: 'problem'; device: string | null; deviceId: string | null; words: string } | null;
@@ -25,6 +25,8 @@ const TRY_AGAIN = 30_000;
 const BACK_UP_AGAIN = 10 * 60_000;
 /** Others' changes are passed on only this seldom, because their own files have them. */
 const PASS_ON_AFTER = 10 * 60_000;
+/** While nothing changes, the small question is enough in between. */
+const CHECK_ALL_EVERY = 5 * 60_000;
 /** Trouble again within this time isn't something that putting right can cure. */
 const REPAIR_AGAIN = 24 * 60 * 60_000;
 /** Even in an app with little data, or every change would send a whole copy as well. */
@@ -67,6 +69,8 @@ interface Read {
 /** With `damage`, only the whole copy could be read, and that is what was wrong with the small file. */
 type Opened = { is: 'open'; read: Read; damage?: unknown } | { is: 'locked'; text: string; madeAt: Timestamp };
 
+/** Its two files belong together, so nothing more of it is on its way. */
+const isWhole = ({ whole, changes }: Pair): boolean => whole !== null && changes !== null && changes.goesWith === whole.goesWith;
 const keyOf = (file: DriveFile): string => file.sum ?? `${file.id} ${file.changedAt}`;
 
 /**
@@ -82,6 +86,11 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
   const alone = new Map<string, Timestamp>();
   let sentAt: Timestamp = 0;
   let canSend = true;
+  /**
+   * How things were after the last check, if everything was joined and sent by then. While none of it has changed, there
+   * is nothing to do, and the next check can ask Google much less.
+   */
+  let settled: { versions: string; kept: SyncSaved; lock: string; at: Timestamp } | null = null;
 
   const place = () => real.get().sync ?? null;
   const saved = (): SyncSaved => {
@@ -485,6 +494,12 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     sentAt = now();
   }
 
+  /** If Google won't answer the small question, the big one still works. */
+  const smallCheck = () => google.syncVersions().catch((error: unknown) => {
+    if (error instanceof DriveError && error.reason === 'refused') return null;
+    throw error;
+  });
+
   /** Gives back whether it did anything. */
   async function run(isAll = false): Promise<boolean> {
     if (!saved().isOn || saved().account !== account()) return false;
@@ -493,8 +508,12 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       stop = { is: 'problem', device: null, deviceId: null, words: AGAIN };
       return false;
     }
+    if (!isAll && settled && settled.kept === saved() && settled.lock === backups.lockName() && Math.abs(now() - settled.at) < CHECK_ALL_EVERY
+      && (await smallCheck()) === settled.versions) return true;
+    settled = null;
     for (let attempt = 1; ; attempt += 1) {
       const files = await google.listSync();
+      const atStart = saved();
       try {
         await checkOwn(files);
         stop = await takeIn(files, isAll);
@@ -503,6 +522,11 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
         if (canSend) {
           await send();
           await tidyFormer(files);
+        }
+        const versions = versionsOf(files);
+        // Nothing sent, nothing joined, and nothing left for later.
+        if (versions !== null && stop === null && canSend && saved() === atStart && passedOver.size === 0 && [...pairsIn(files).values()].every(isWhole)) {
+          settled = { versions, kept: atStart, lock: backups.lockName(), at: now() };
         }
         return true;
       } catch (error) {
@@ -608,6 +632,8 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       for (const [id, { until }] of passedOver) if (until !== Infinity) passedOver.delete(id);
     },
     repairedAt: () => repairedAt,
+    /** Everything the others have sent is here, and nothing is in doubt. */
+    isSettled: () => settled !== null && settled.kept === place(),
     /** Whether there are changes that the others can't get yet. */
     isWaiting: () => waiting() > 0,
     waiting,
