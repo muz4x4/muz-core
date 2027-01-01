@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { appFormat, countRecords, describeCounts, differencesIn, filesIn, sayCounts, totalSize, type FileRef, UnreadableDataError, type SavedData } from '../domain';
+import { appFormat, countRecords, describeCounts, differencesIn, filesIn, totalSize, type FileRef, UnreadableDataError, type SavedData } from '../domain';
 import { AttachError, bringFiles, makeRoom, splitBackup, type Drive, type DriveCopy, type OpenedBackup } from '../services';
 import type { RollbackCopy } from '../storage';
 import { Button, Card, capitalise, formatMoment, formatSize, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
+import { InDemo } from './BackupScreen';
 import { DriveProgress, DriveSignIn } from './DrivePanel';
-import { DriveCopies, sayHowLong } from './DriveCopies';
+import { DriveCopies, sayHowLong, saySize, sayWhatIsIn } from './DriveCopies';
 import { useCore, useRollbackCopy, useStore, useWorkspace } from './hooks';
 import { PassphraseField } from './PassphraseField';
 import { go, goBack, goInstead, nameInstead, useRoute } from './router';
@@ -20,7 +21,7 @@ export function RestoreScreen() {
     <>
       <ScreenHeader title={PARTS[part]} onBack={goBack} />
       <Page>
-        {isDemo ? <Note>Leave the demo before you restore, so your backup goes into your own data.</Note>
+        {isDemo ? <InDemo what="Restore" />
           : failure ? <Note>Your data can’t be replaced until a fixed version arrives.</Note>
             : <RestoreSteps part={part} wanted={id === base ? null : id} onTapped={(next) => nameInstead('restore', next ?? base)} onRestored={() => goInstead('')} />}
       </Page>
@@ -109,7 +110,7 @@ export function RestoreSteps({ part = 'everything', wanted = null, onTapped, onR
         <ShowTop />
         <Card>
           <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{from ? `${locked.isRollback ? 'Rollback copy' : 'Backup'} from ${formatMoment(from.madeAt)}` : locked.name}</h2>
-          <p style={{ marginTop: 8, color: 'var(--muted)' }}>{[from && madeOn(from), from?.counts && sayCounts(from.counts, kinds), formatSize(from?.size ?? new Blob([locked.text]).size)].filter(Boolean).join(' · ')}</p>
+          <p style={{ marginTop: 8, color: 'var(--muted)' }}>{(from ? [madeOn(from), ...sayWhatIsIn(from, kinds), saySize(from)] : [formatSize(new Blob([locked.text]).size)]).filter(Boolean).join(' · ')}</p>
         </Card>
         <PassphraseField label={!from ? 'Passphrase for this backup' : from.isFromHere ? 'The passphrase this device used then' : `The passphrase ${from.device ? `your ${from.device}` : 'that device'} used then`} value={passphrase} problem={problem} onChange={(event) => { setPassphrase(event.target.value); setProblem(undefined); }} />
         <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and check'}</Button>
@@ -237,7 +238,7 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
             ['Holds', describeCounts(data, kinds)],
             ['Made on', copy && `${copy.device || 'Another device'}${copy.isFromHere ? ', this device' : ''}`],
             ['Last change', lastChangeAt ? capitalise(formatMoment(lastChangeAt)) : undefined],
-            ['Size', chosen.from === 'file' && formatSize(chosen.size)],
+            ['Size', chosen.from === 'file' && formatSize(chosen.size + (copy ? totalSize(files) : 0))],
             ['Made by', `Version ${appVersion}, data format ${appFormat(data.formats)}`],
             ['Kept', copy && (isRollback ? 'One of the last two rollback copies from its device' : sayHowLong(copy))],
             ['Attached files', files.length > 0 && `${files.length}, ${formatSize(totalSize(files))}${toBring.length > 0 ? `. ${toBring.length === files.length ? 'All' : toBring.length} to ${copy ? 'download' : 'copy to this device'}` : absent && gone?.length === 0 ? '. All on this device' : ''}`],

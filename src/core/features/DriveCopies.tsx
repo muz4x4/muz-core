@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sayCounts } from '../domain';
+import { sayCounts, type RecordKinds } from '../domain';
 import type { Drive, DriveCopy } from '../services';
 import { Button, capitalise, formatDay, formatMoment, formatSize, Message, More, Note, plural, Row, Rows, SectionTitle } from '../ui';
 import { DrivePassNeeded, DriveSignIn, useDrivePass } from './DrivePanel';
@@ -85,13 +85,24 @@ function CopyRows({ copies, isWorking, hasDates = false, said, onChoose }: CopyP
   const minuteOf = ({ madeAt }: DriveCopy) => Math.floor(madeAt / 60_000);
   /** Two made in one minute would otherwise look the same. */
   const nameOf = (copy: DriveCopy) => capitalise(formatMoment(copy.madeAt, undefined, copies.some((other) => other !== copy && minuteOf(other) === minuteOf(copy))));
-  const detailOf = ({ device, isFromHere, counts, isSameAsHere, restoredAt, size, files, waiting }: DriveCopy) => [
-    !isFromHere && (device || 'Another device'), counts && sayCounts(counts, kinds), formatSize(size),
-    files > 0 && plural(files, 'attached file'), waiting > 0 && `${plural(waiting, 'file')} not sent yet`,
-    isSameAsHere ? 'Same as this device now' : restoredAt !== null && `You restored ${formatMoment(restoredAt)}, after this`,
-  ].filter(Boolean).join(' · ');
+  const detailOf = (copy: DriveCopy) => {
+    const { device, isFromHere, isSameAsHere, restoredAt, waiting } = copy;
+    return [
+      !isFromHere && (device || 'Another device'), ...sayWhatIsIn(copy, kinds), saySize(copy), waiting > 0 && `${plural(waiting, 'file')} not sent yet`,
+      isSameAsHere ? 'Same as this device now' : restoredAt !== null && `You restored ${formatMoment(restoredAt)}, after this`,
+    ].filter(Boolean).join(' · ');
+  };
   return <Rows>{copies.map((copy) => <Row key={copy.id} title={nameOf(copy)} detail={<>{detailOf(copy)}<span style={{ display: 'block' }}>{hasDates && sayHowLong(copy)}</span><RowSays said={said?.id === copy.id ? said : null} /></>} onClick={() => { if (!isWorking) onChoose(copy); }} />)}</Rows>;
 }
+
+/** Files that belong to no item the user can see would otherwise read as `0 items`, as if it were empty. */
+export const sayWhatIsIn = ({ counts, files }: DriveCopy, kinds: RecordKinds): (string | false | null)[] => {
+  const isOnlyFiles = files > 0 && counts !== null && Object.values(counts).every((count) => count === 0);
+  return [counts && !isOnlyFiles && sayCounts(counts, kinds), files > 0 && plural(files, 'attached file')];
+};
+/** All of it, or nothing. The data alone can be a few KB beside many MB of files. */
+export const saySize = ({ size, files, filesSize }: DriveCopy): string | null =>
+  (files === 0 ? formatSize(size) : filesSize === null ? null : formatSize(size + filesSize));
 
 /** Most have no date, because they go when newer ones need their place. */
 export const sayHowLong = ({ keptUntil, keptAs }: DriveCopy): string => {

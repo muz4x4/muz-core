@@ -207,7 +207,7 @@ Muz, 31 December 2026:
 
 ## 13. Tried on real devices
 
-By Muz on 31 December 2026 and 1 January 2027, from the Home Screen, with versions 0.3.0 to 0.4.0.
+By Muz on 31 December 2026 and 1 January 2027, from the Home Screen, with versions 0.3.0 to 0.6.0.
 
 | | iPad | iPhone |
 | --- | --- | --- |
@@ -224,6 +224,8 @@ By Muz on 31 December 2026 and 1 January 2027, from the Home Screen, with versio
 | A backup locked with a passphrase changed on the other device opens with the new one | Yes | Not tried |
 | A wrong passphrase is refused | Not tried | Yes |
 | Signing in to Google, a backup and a rollback copy in real Google Drive | Yes | Yes |
+| An 80 MB backup to real Google Drive, left part way, carries on and ends green | Yes, 32 files with 0.6.0 | Not tried |
+| Restoring that backup on the other device, also left part way, carries on and ends green | Not tried | Yes, with 0.6.0 |
 | Restore from real Google Drive | Not tried | Yes, the iPad's backup and then its own |
 
 **The black screen.** The likely cause is that GitHub gave out the old page with the new files just after a release, and the iPhone stored the mix. It was reproduced in test browsers and the repair worked on the iPhone, but nobody saw GitHub send the old page.
@@ -235,7 +237,11 @@ By Muz on 31 December 2026 and 1 January 2027, from the Home Screen, with versio
 2. The two messages for an app that can't start or is slow to arrive, which only test browsers have shown.
 3. **Solved: a blurred top edge.** On the iPad, the top edge of the bar looked blurred under the clock. iOS 26 and later does that to an app on the Home Screen, unless the page has something solid and fixed at its top edge and doesn't use the `black-translucent` status bar. 0.4.4 changes both. A copy keeps the status bar it was added with. On the iPad the update alone wasn't enough, and the top was sharp once Muz had removed the app and added it again. The iPhone was sharp after the update alone, and nobody had looked at it before. Muz found the top and the bottom right on both, upright and sideways.
 4. On the iPhone, the window for choosing a backup file opened in another app's folder, and showed more places only after Recently Deleted was tapped. iOS decides that, not the app.
-5. **An open fault, not solved: an update that sometimes doesn't switch.** The test "every kind of test version" failed twice on 31 December 2026 in Safari's engine, once on GitHub and once in a cloud session, both on 0.4.0 before its release. The app stayed on the old version for 25 seconds. 0.4.0 fixes a gap that would look the same (a page that opens just as a new version takes over), but nobody has shown that it was the cause. The test then passed 60 of 60 times on 0.3.6 and on 0.4.0. If it fails again, the output shows what the app did. Find the cause before an app with real data takes this code.
+5. **An update that sometimes didn't switch: the cause isn't proven.** The test "every kind of test version" failed twice on 31 December 2026 in Safari's engine, once on GitHub and once in a cloud session, both on 0.4.0 before its release. The app stayed on the old version for 25 seconds, which is as long as the test waits.
+   - **What GitHub's log shows:** the data and the page were fine, and the app didn't say that a new version was ready. So it either hadn't found one or was still getting it.
+   - **Tried again on the code that failed,** in Safari's engine, six at a time: 1,200 quick updates between two builds, and this test itself 360 times with the machine overloaded. It never got stuck.
+   - **Three things in that code give the same picture.** A new version takes over just as a page opens (fixed in 0.4.0). The look for a new version gets no answer, and nothing looks again for half an hour (fixed in 0.6.2, which looks again after 10 seconds, 1 minute and 5 minutes). Or a download is cut off, and the next try comes later than the test waits, in which case the app would probably have updated by itself.
+   - **If it fails again,** the output shows each step the app took, what the browser held, and every request.
 
 ## 14. Google Drive backups
 
@@ -259,6 +265,6 @@ Built in 0.4.0. The rules are in the skill, section 6. This is how the core keep
 15. **What Restore shows** comes from a short note beside each file: how many records of each kind. It is locked like the file, because Google can read what is beside a file.
 
 16. **Room:** the app asks Google how much is free after a backup, at most once an hour, and when Restore opens. The permission it has covers that. It warns under 500 MB, or a twentieth of a small account. Google counts Gmail, Photos and the bin too. Binned backups take up room until Google clears them after 30 days.
-17. **Simple first** (Muz, 1 January 2027, with pictures). The Backup screen says whether the data is safe, has one button, and offers one or two backups (`backupsToOffer.ts`). The rest is under More options, on the same screen. Warnings, and what a restore would change, always show. Help works the same way, and its words about the core are in the core (`helpTopics.ts`).
+17. **Simple first** (Muz, 1 January 2027, with pictures). The Backup screen says whether the data is safe, has one button, and shows this device's newest backup, always, and up to two to go back to (`backupsToOffer.ts`). The rest is under More options, on the same screen. Warnings, and what a restore would change, always show. Help works the same way, and its words about the core are in the core (`helpTopics.ts`).
 
 The tests use a pretend Google (`pretendGoogle.ts`). Section 13 has what passed with the real one. Still to try: the quiet renewal after an hour, closing the app part way through an upload, and everything about attached files. `e2e/files.spec.ts` runs the pretend Google as a real server, because only that can give the 308 answer that sending in parts depends on.

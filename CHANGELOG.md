@@ -2,6 +2,15 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.6.2
+- **Updates look again sooner.** If there's no connection when the app looks for a new version, it tries again after 10 seconds, 1 minute and 5 minutes. Before, it waited half an hour, or until you came back to the app.
+- After a download that failed, it also keeps trying if the next try gets no answer.
+
+## 0.6.1
+- **The Backup screen always shows this device's newest backup.** One that holds just what's here now was left out, so a backup seemed to be missing just after it was made. It now says "Same as this device now".
+- **A backup's size now counts its attached files.** It said 8 KB for one with 80 MB of files. Backups made before this version show how many files they have, but no size. One that holds only files no longer says "0 items".
+- **Backup and Restore say when you're in the demo,** and that your own data still backs up. A **Leave the demo** button there brings up your own backups.
+
 ## 0.6.0
 - **A simpler Backup screen.** It says whether everything is backed up, has one button, and offers the two backups you're most likely to want: the newest that differs from what's here, and one from a few days ago. Everything else is under **More options** on the same screen. Warnings always show.
 - **Restore says the main things first.** What would change always shows. The rest is under **More about this backup**. If a backup needs another passphrase, it says whose.

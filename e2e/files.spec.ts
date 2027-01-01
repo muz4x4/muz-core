@@ -40,7 +40,7 @@ test('attaches a file, sends it in parts, and another device gets it back', asyn
   await other.goto('./');
   await other.getByRole('button', { name: /^Restore/ }).click();
   await other.getByRole('button', { name: 'Look in Google Drive' }).click();
-  await other.getByRole('button', { name: /1 attached file/ }).first().click();
+  await other.getByRole('button', { name: /1 attached file · 9 MB/ }).first().click();
   await other.getByLabel(/^The passphrase .* used then$/).fill(PASSPHRASE);
   await other.getByRole('button', { name: 'Unlock and check' }).click();
   await expect(other.getByText('1 attached file, 9 MB, to download.')).toBeVisible();

@@ -352,19 +352,19 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
    * Sends a file, unless an earlier try turns out to have arrived after all. Without that, each answer lost on the way
    * back would leave another copy. `key` says what it holds.
    */
-  async function deliver(role: 'backup' | 'rollback', key: string, make: (files: readonly DriveFile[]) => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number; note?: string; uses?: number; waiting?: number }>) {
+  async function deliver(role: 'backup' | 'rollback', key: string, make: (files: readonly DriveFile[]) => Promise<{ fileName: string; text: string; madeAt: Timestamp; held: number; note?: string; uses?: number; usesSize?: number; waiting?: number }>) {
     const before = record.attempt;
     if (before) {
       const arrived = await google.findWhole(before.id, before.sum);
       if (arrived && before.role === role && before.key === key) return { made: arrived, files: await google.list(), madeAt: before.madeAt, held: before.held };
     }
     const files = await google.list();
-    const { fileName, text, madeAt, held, note, uses = 0, waiting = 0 } = await make(files);
+    const { fileName, text, madeAt, held, note, uses = 0, usesSize = 0, waiting = 0 } = await make(files);
     const folder = await google.folder(files);
     const [id = ''] = await google.newIds(1);
     await keep({ attempt: { id, sum: await sha256(text), role, key, madeAt, held } });
     say(role === 'backup' ? 'Sending it to Google Drive' : 'Sending the rollback copy to Google Drive', 0.45);
-    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, uses, waiting, ...(note ? { note } : {}) }, text, folder);
+    const made = await google.create({ id, name: fileName, role, deviceId: record.deviceId, device, uses, usesSize, waiting, ...(note ? { note } : {}) }, text, folder);
     return { made, files, madeAt, held };
   }
 
@@ -417,9 +417,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       replacements = real.replacements.get();
       const printing = printHere();
       const counts = countsIn(real.get().data, kinds);
+      const usesSize = sizeOf(filesIn(real.get().data.records).values(), kept);
       const prepared = await backups.prepareForDrive(real, device, kept);
       print = await printing;
-      return { ...prepared, note: await backups.sealNote(counts), uses: Object.keys(kept).length, waiting: missing };
+      return { ...prepared, note: await backups.sealNote(counts), uses: Object.keys(kept).length, usesSize, waiting: missing };
     });
     missing = made.waiting;
     await change((saved) => {
@@ -650,7 +651,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       // They may have been binned since they were sent.
       const sorted = await sortForBackup(refs, there, true);
       missing = sorted.pending.length + sorted.lost.length;
-      return { ...(await backups.prepareRollback(copy, sorted.there)), madeAt: copy.madeAt, held: 0, uses: Object.keys(sorted.there).length, waiting: missing };
+      return { ...(await backups.prepareRollback(copy, sorted.there)), madeAt: copy.madeAt, held: 0, uses: Object.keys(sorted.there).length, usesSize: sizeOf(refs, sorted.there), waiting: missing };
     });
     // The second one is as full as it will get.
     await keep({ rollbackSent: nameOf(copy), isRollbackPart: !isAgain && made.waiting > 0, attempt: null });
@@ -776,7 +777,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   const toCopy = async (file: DriveFile, plan: ReturnType<typeof planFor>): Promise<DriveCopy> => ({
     id: file.id, name: file.name, madeAt: file.createdAt, device: file.device, isFromHere: file.deviceId === record.deviceId,
-    counts: readCounts(file.note && (await backups.openNote(file.note))), isSameAsHere: file.id === record.newest && isUpToDate(), files: file.uses, waiting: file.waiting,
+    counts: readCounts(file.note && (await backups.openNote(file.note))), isSameAsHere: file.id === record.newest && isUpToDate(), files: file.uses, filesSize: file.usesSize, waiting: file.waiting,
     restoredAt: record.beforeRestores.find(({ id }) => id === file.id)?.at ?? null,
     size: file.size, keptUntil: plan.get(file.id)?.until ?? null, keptAs: plan.get(file.id)?.why ?? null,
   });
@@ -959,6 +960,9 @@ const fromStore = <T>(work: Promise<T>): Promise<T> => work.catch((error: unknow
 
 /** Sending attached files made way for something else. */
 class CutIn extends Error {}
+
+/** Of the files that the backup really uses. */
+const sizeOf = (refs: Iterable<FileRef>, kept: object): number => totalSize([...refs].filter(({ file }) => Object.hasOwn(kept, file)));
 
 const readCounts = (note: unknown): Record<string, number> | null =>
   (typeof note === 'object' && note !== null && Object.values(note).every((count) => typeof count === 'number') ? note as Record<string, number> : null);
