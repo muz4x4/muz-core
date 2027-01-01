@@ -249,6 +249,29 @@ describe('when a newer version comes out while an older one waits', () => {
     expect(newer.postMessage).toHaveBeenCalledWith(SKIP);
   });
 
+  it('forgets that it was told once that came to nothing', async () => {
+    const updates = await startStillCutOff();
+    const online = fetchVersion.getMockImplementation() as () => Promise<Response>;
+    fetchVersion.mockRejectedValue(new Error('Offline'));
+    updates.switchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updates.state.get().stage).toBe('current');
+    fetchVersion.mockImplementation(online);
+    sessionStorage.clear();
+    // The next version arrives, and while the app looks for a newer one the user begins something.
+    let answer = () => {};
+    registration.update.mockImplementation(() => new Promise((resolve) => { answer = () => resolve(undefined); }));
+    isHeld = false;
+    finish(registration.begin());
+    const worker = registration.waiting as unknown as PretendWorker;
+    worker.dispatchEvent(new Event('statechange'));
+    await vi.advanceTimersByTimeAsync(1_000);
+    isHeld = true;
+    answer();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(worker.postMessage).not.toHaveBeenCalled();
+  });
+
   it('goes ahead when told while it was already looking by itself', async () => {
     let isFree = true;
     const { updates } = await startWaiting(() => isFree);
@@ -390,10 +413,12 @@ it.each(['finds nothing', 'never answers', 'fails'])('says a published version i
   expect(registration.unregister).not.toHaveBeenCalled();
 });
 
+let isHeld = true;
 async function startStillCutOff() {
+  isHeld = true;
   (await start()).reopen();
   reopen.mockClear();
-  const updates = await start();
+  const updates = await start(() => !isHeld);
   await updates.check();
   expect(updates.state.get().stage).toBe('ready');
   return updates;

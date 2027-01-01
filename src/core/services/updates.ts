@@ -209,6 +209,7 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   }
 
   function letTakeOver(): void {
+    isTold = false;
     isSwitching = true;
     history.note('Switching to the new version');
     if (registration?.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });
