@@ -4,6 +4,8 @@
 .logo span { display: none; }
 .pill { flex: none; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border-radius: 22px; background: var(--card); font-size: 15px; font-weight: 600; white-space: nowrap; }
 .pill[data-ready='true'] { background: var(--warn); color: var(--ink-dark); }
+/* A test version's long number goes on two lines sooner than push the gear off a phone. */
+.version { flex-shrink: 1; white-space: normal; line-height: 1.1; }
 .sync { min-width: 44px; justify-content: center; }
 .sync span { display: none; }
 .sync[data-look='good'] svg { color: var(--up); }
@@ -11,7 +13,7 @@
 .sync[data-look='problem'] { background: var(--warn); color: var(--ink-dark); }
 .gear { margin-left: auto; }
 @media (min-width: 600px) { .logo span { display: inline; } .sync span { display: inline; } }
-@media (max-width: 359px) { .bar { gap: 6px; padding: 8px; } .pill { padding: 0 9px; font-size: 14px; } }
+@media (max-width: 374px) { .bar { gap: 4px; padding: 8px 6px; } .pill { gap: 5px; padding: 0 8px; font-size: 13px; } }
 
 .strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.35; }
 .strip > div:first-child { flex: 1 1 200px; }

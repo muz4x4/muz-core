@@ -58,7 +58,7 @@ function VersionButton() {
   const isReady = useStore(updates.state).stage === 'ready';
   return (
     <>
-      <button type="button" className={styles.pill} data-ready={isReady} aria-label={`Version ${version}${isReady ? '. A new version is ready' : ''}`} onClick={() => setIsOpen(true)}>v{version}</button>
+      <button type="button" className={`${styles.pill} ${styles.version}`} data-ready={isReady} aria-label={`Version ${version}${isReady ? '. A new version is ready' : ''}`} onClick={() => setIsOpen(true)}>v{version}</button>
       {isOpen && <UpdateDialog onClose={() => setIsOpen(false)} />}
     </>
   );
