@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { backupsToOffer, daysAgo, sayCounts } from '../domain';
+import { backupsToOffer, daysAgo } from '../domain';
 import type { Drive, DriveCopy } from '../services';
 import { Button, capitalise, Card, formatMoment, Light, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
-import { useDriveList } from './DriveCopies';
+import { sayWhatIsIn, useDriveList } from './DriveCopies';
 import { DriveAbout, DriveConnect, DriveDisconnect, DriveNow } from './DrivePanel';
 import { HowBackupsWork } from './Help';
 import { useCore, useNow, useRollbackCopy, useStore, useWorkspace } from './hooks';
-import { go, goBack } from './router';
+import { go, goBack, whenFree } from './router';
 import { useBackupStatus } from './TopBar';
 import { useFileBackup } from './useFileBackup';
 
@@ -21,9 +21,23 @@ export function BackupScreen() {
     <>
       <ScreenHeader title="Backup" onBack={goBack} />
       <Page>
-        {isDemo ? <Note>The demo is never backed up. Leave the demo to back up your own data.</Note>
+        {isDemo ? <InDemo what="Backup" />
           : drive ? <WithOrWithoutDrive drive={drive} /> : <ToFiles drive={null} />}
       </Page>
+    </>
+  );
+}
+
+/** In place of Backup and Restore in the demo. The screen then shows the user's own. */
+export function InDemo({ what }: { what: 'Backup' | 'Restore' }) {
+  const { drive, leaveDemo } = useCore();
+  const isOn = drive?.state.get().isOn;
+  return (
+    <>
+      <Message tone="plain">
+        <strong>You’re in the demo.</strong> {what} works only with your own data, so your backups don’t show here.{isOn && ' Your own data still backs up to Google Drive by itself.'}
+      </Message>
+      <Button onClick={() => whenFree(leaveDemo)}>Leave the demo</Button>
     </>
   );
 }
@@ -73,7 +87,7 @@ function Offered({ pass, found, problem, lookAgain }: ReturnType<typeof useDrive
     return days > 1 ? `${days} days ago` : null;
   };
   const detailOf = (copy: DriveCopy) => [
-    !copy.isFromHere && (copy.device || 'Another device'), copy.counts && sayCounts(copy.counts, kinds), copy.waiting > 0 && `${plural(copy.waiting, 'file')} not sent yet`,
+    !copy.isFromHere && (copy.device || 'Another device'), ...sayWhatIsIn(copy, kinds), copy.waiting > 0 && `${plural(copy.waiting, 'file')} not sent yet`,
     copy.isSameAsHere ? 'Same as this device now' : copy.restoredAt !== null ? `You restored ${formatMoment(copy.restoredAt)}, after this` : agoOf(copy) ?? (copy.isFromHere && 'Before your last changes'),
   ].filter(Boolean).join(' · ');
   return <>{failed}<Rows>{offered.map((copy) => <Row key={copy.id} title={capitalise(formatMoment(copy.madeAt))} detail={detailOf(copy)} onClick={() => go('restore', copy.id)} />)}</Rows></>;

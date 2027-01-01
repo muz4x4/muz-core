@@ -4,6 +4,8 @@ The number is the version of the app and of the core. An app takes a new core ve
 
 ## 0.6.1
 - **The Backup screen always shows this device's newest backup.** One that holds just what's here now was left out, so a backup seemed to be missing just after it was made. It now says "Same as this device now".
+- **A backup's size now counts its attached files.** It said 8 KB for one with 80 MB of files. Backups made before this version show how many files they have, but no size. One that holds only files no longer says "0 items".
+- **Backup and Restore say when you're in the demo,** and that your own data still backs up. A **Leave the demo** button there brings up your own backups.
 
 ## 0.6.0
 - **A simpler Backup screen.** It says whether everything is backed up, has one button, and offers the two backups you're most likely to want: the newest that differs from what's here, and one from a few days ago. Everything else is under **More options** on the same screen. Warnings always show.

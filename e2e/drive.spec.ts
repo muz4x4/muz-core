@@ -291,6 +291,22 @@ test('the Backup screen shows the newest backup and two to go back to, opens one
   await expect(page.getByRole('button', { name: 'Fewer options' })).toBeVisible();
 });
 
+test('in the demo, Backup says so, and a tap shows your own backups', async ({ page }) => {
+  await pretend(page, createPretendGoogle());
+  await connect(page);
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backedUp(page)).toBeVisible();
+  await goTo(page, 'settings');
+  await page.getByRole('button', { name: /demo/i }).click();
+  for (const screen of ['restore', 'backup']) {
+    await goTo(page, screen);
+    await expect(page.getByText('You’re in the demo.')).toBeVisible();
+    await expect(page.getByText('Your own data still backs up to Google Drive by itself.')).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Leave the demo' }).click();
+  await expect(page.getByRole('button', { name: /Same as this device now/ })).toBeVisible();
+});
+
 test('the Backup screen reconnects by itself, and has a button when Google wants the user', async ({ page }) => {
   await page.clock.install();
   const google = createPretendGoogle();
