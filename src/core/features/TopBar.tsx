@@ -95,7 +95,8 @@ export function UpdateDialog({ isStarted = false, onClose }: { isStarted?: boole
       {isReady && <Button look={status === 'backed-up' ? 'primary' : 'raised'} disabled={step === 'switching'} onClick={() => { setStep('switching'); updates.switchNow(); }}>{step === 'switching' ? 'Updating…' : 'Update now'}</Button>}
       {update.stage === 'current' && <Button disabled={step === 'checking'} onClick={() => void check()}>{step === 'checking' ? 'Checking…' : 'Check for a new version'}</Button>}
       {update.stage === 'downloading' && update.isSlow && <Button onClick={updates.reopen}>Try again now</Button>}
-      <Button look="link" onClick={onClose}>Close</Button>
+      {/* Nothing new can be begun in the seconds before the app reopens. */}
+      {(step !== 'switching' || isStuck) && <Button look="link" onClick={onClose}>Close</Button>}
     </Dialog>
   );
 }

@@ -6,6 +6,12 @@ import { createStore, type Store } from './store';
 const CHECK_EVERY = 30 * 60_000;
 /** Longer than this and the app opens on the version it has. */
 const SWITCH_WITHIN = 3_000;
+/**
+ * Before it switches, the app looks for a version newer than the one that waits. Within these it switches to what it has.
+ * Together with `SWITCH_WITHIN` they stay under the 15 seconds after which the user is told that it takes too long.
+ */
+const LOOK_FIRST_WITHIN = 3_000;
+const NEWEST_WITHIN = 10_000;
 /** How often a download is looked at. A device that slept can miss the event that says it finished. */
 const LOOK_EVERY = 5_000;
 const SLOW_AFTER = 60_000;
@@ -101,6 +107,9 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   const state = createStore<UpdateState>({ stage: 'current' });
   let registration: ServiceWorkerRegistration | undefined;
   let isSwitching = false;
+  let isGettingNewest = false;
+  /** The user has chosen to update while that goes on, so it no longer matters whether something is half done. */
+  let isTold = false;
   let watching: ReturnType<typeof setInterval> | undefined;
   let takingOver: ReturnType<typeof setTimeout> | undefined;
   let waitingLong: ReturnType<typeof setTimeout> | undefined;
@@ -123,9 +132,9 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
   const hasTried = () => reopened.wasFrom(version) && !isNewStep();
 
   const quietMoment = createQuietMoment({
-    isWanted: () => !isSwitching && (state.get().stage === 'ready' || isStuck()) && (isNewStep() || !reopened.isRecentFrom(version)) && !(isCutOff && reopened.wasFrom(version)),
+    isWanted: () => !isSwitching && !isGettingNewest && (state.get().stage === 'ready' || isStuck()) && (isNewStep() || !reopened.isRecentFrom(version)) && !(isCutOff && reopened.wasFrom(version)),
     isAllowed,
-    run: () => (isStuck() ? reopenStuck() : switchNow()),
+    run: () => (isStuck() ? reopenStuck() : void switchToNewest()),
   });
 
   function isAllowed(): boolean {
@@ -165,7 +174,41 @@ export function createUpdates(repoName: string, version: string, mayReopen: () =
     reopenStuck();
   }
 
+  /**
+   * The version that waits can be older than the newest, if that came out later. Switching to it would mean a second switch,
+   * and for a user who keeps touching the screen a second tap (seen on an iPhone in another app, 1 January 2027).
+   */
+  async function switchToNewest(): Promise<void> {
+    if (isGettingNewest) return;
+    if (registration?.waiting && !isSwitching) {
+      isGettingNewest = true;
+      await getNewest().catch(() => undefined);
+      isGettingNewest = false;
+      const mayGo = isTold || (quietMoment.isQuiet() && isAllowed());
+      isTold = false;
+      // Opening afresh can have begun meanwhile. And by itself it never cuts in on the user.
+      if (isSwitching || !mayGo) return;
+    }
+    letTakeOver();
+  }
+
+  /** Waits for a newer version to arrive, if there is one. If it can't be had in time, the one that waits stays. */
+  async function getNewest(): Promise<void> {
+    const until = Date.now() + NEWEST_WITHIN;
+    await within(LOOK_FIRST_WITHIN, registration?.update());
+    const coming = registration?.installing;
+    if (!coming) return;
+    await within(until - Date.now(), new Promise<void>((resolve) => {
+      coming.addEventListener('statechange', () => { if (coming.state !== 'installing') resolve(); });
+    }));
+  }
+
   function switchNow(): void {
+    isTold = true;
+    void switchToNewest();
+  }
+
+  function letTakeOver(): void {
     isSwitching = true;
     history.note('Switching to the new version');
     if (registration?.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });

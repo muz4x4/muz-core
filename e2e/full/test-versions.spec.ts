@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { config } from '../../src/app/config';
 import { addItem, backToList, skipSetup } from '../steps';
 import { VERSIONS } from './builds';
 import { explainFailure, openSite } from './site';
@@ -84,6 +85,36 @@ test('every kind of test version, then a normal release, with the same data all 
     await addItem(page, 'Boots', '40');
     await backToList(page);
     await expectAllItems(page);
+  } finally {
+    site.close();
+  }
+});
+
+for (const isOnline of [true, false]) test(`with an older version waiting, one tap goes to ${isOnline ? 'the newest' : 'that one if there is no connection'}`, async ({ page }) => {
+  const [next, other] = isOnline ? [VERSIONS.works, VERSIONS.plain] : [VERSIONS.plain, VERSIONS.works];
+  test.setTimeout(60_000);
+  const site = await openSite(VERSIONS.first.folder);
+  try {
+    await page.goto(site.address);
+    await skipSetup(page);
+    await addItem(page, 'Hat', '20');
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await site.waitForLook(() => page.reload());
+    // Undo holds the update back, so it waits.
+    await page.getByRole('checkbox', { name: 'Hat is done' }).click();
+    site.release(VERSIONS.plain.folder);
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
+    await expect(page.getByText('You can still undo your last change')).toBeVisible();
+    site.release(VERSIONS.works.folder);
+    if (!isOnline) site.goDown();
+    await page.getByRole('button', { name: 'Update now' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Update now' }).click();
+    await expect(pill(page, next.version)).toBeVisible({ timeout: 20_000 });
+    // It moves on from the older one by itself, so only the history shows whether it stopped there.
+    const opened = await page.evaluate((key) => localStorage.getItem(key), `${config.repoName}:update-history`);
+    expect(opened).toContain(`Opened version ${next.version}`);
+    expect(opened).not.toContain(`Opened version ${other.version}`);
+    await expect(page.getByRole('checkbox', { name: 'Hat is done' })).toBeChecked();
   } finally {
     site.close();
   }

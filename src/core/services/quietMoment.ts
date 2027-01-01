@@ -25,6 +25,7 @@ export function createQuietMoment({ isWanted, isAllowed, run }: Parts) {
       timer ??= setInterval(look, LOOK_EVERY);
       look();
     },
+    isQuiet: () => Date.now() >= quietFrom,
     touched() {
       quietFrom = Date.now() + QUIET_FOR;
     },
