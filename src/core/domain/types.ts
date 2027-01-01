@@ -46,6 +46,11 @@ export interface RecordKind extends JoiningRules {
   many: string;
   /** What the user calls one record, such as an item's title. Restore uses it to say what would change. */
   nameOf?(record: SavedRecord): string;
+  /**
+   * What the Sync screen calls each field, and how it writes a value, when two devices gave it different ones. A field
+   * left out isn't shown there. Without any of this every field is shown by its name in the code.
+   */
+  fields?: Record<string, { name: string; say?(value: unknown): string }>;
   /** Not the user's own data, so it is left out of lists and counts. */
   isHidden?: boolean;
   /** What is wrong with a saved record in the newest format, in words that follow the record's name, or null. */

@@ -4,6 +4,7 @@ import { Button, Dialog, formatMoment, plural } from '../ui';
 import { DriveSignIn } from './DrivePanel';
 import { useCore, useNow, useStore, useWorkspace } from './hooks';
 import { go, useRoute } from './router';
+import { useSyncing } from './SyncParts';
 import { useFileBackup } from './useFileBackup';
 
 /** The questions about backups that can come up on any screen. Only one shows at a time. */
@@ -51,15 +52,16 @@ function Interrupted() {
 function SignInAgain({ drive }: { drive: Drive }) {
   const { updates } = useCore();
   const { shouldRemind: isWanted } = useStore(drive.state);
+  const isSynced = useSyncing(drive)?.isOn;
   const draft = useStore(useWorkspace().draft);
   const isUpdating = useStore(updates.state).stage === 'ready';
   const { screen } = useRoute();
   if (!isWanted) return <Overdue />;
   // These have their own button, or something half done.
-  if (draft || isUpdating || ['backup', 'restore', 'passphrase', 'setup'].includes(screen)) return null;
+  if (draft || isUpdating || ['backup', 'restore', 'passphrase', 'setup', 'sync'].includes(screen)) return null;
   return (
     <Dialog label="Sign in to Google" mayClose>
-      <p>This device isn’t backing up to Google Drive, because Google wants you to sign in again. Your data is safe on this device.</p>
+      <p>This device isn’t backing up to Google Drive{isSynced && ' or syncing'}, because Google wants you to sign in again. Your data is safe on this device.</p>
       <DriveSignIn drive={drive} />
       <Button look="link" onClick={() => void drive.snooze()}>Remind me tomorrow</Button>
     </Dialog>

@@ -5,6 +5,7 @@ import styles from './bar.module.css';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { HeldUpdate, useReadyUpdate } from './HeldUpdate';
 import { go, useRoute, whenFree } from './router';
+import { useSyncing } from './SyncParts';
 import { UpdateDialog } from './TopBar';
 
 /** Messages go in one place, under the bar. If there are several, the most serious shows. */
@@ -85,6 +86,7 @@ function Messages() {
 function DriveMessages({ drive }: { drive: Drive }) {
   const { wasInterrupted, needsUser, problem, isFull, isNearlyFull, step } = useStore(drive.state);
   const { screen } = useRoute();
+  const syncing = useSyncing(drive);
   // The Backup screen says so itself.
   if ((isFull || isNearlyFull) && screen !== 'backup') {
     return (
@@ -95,6 +97,15 @@ function DriveMessages({ drive }: { drive: Drive }) {
   }
   // It can take a while, and it goes on only while the app is open.
   if (step?.mayLeave && screen !== 'backup') return <Bar tone="plain" title="Backing up" buttons={null}>{step.text}</Bar>;
+  if (syncing?.isOn && screen !== 'sync') {
+    const { status: { stage, device }, questions } = syncing;
+    const see = <Button look="dark" onClick={() => go('sync')}>{questions.length > 0 ? 'Choose' : 'See more'}</Button>;
+    // A lapsed sign-in has its own pop-up, and the sign at the top says the rest.
+    const why = stage === 'passphrase' ? `${device ? `Your ${device}` : 'Another device'} has a new passphrase. Type it here to go on.` : stage === 'update' ? 'Another device has a newer version of the app. Update this one.'
+      : stage === 'account' ? 'You’re signed in to another Google account.' : stage === 'lost' ? 'It has to be turned on again here.' : stage === 'problem' ? 'Your data is safe on this device.' : null;
+    if (why) return <Bar tone="warning" title="Syncing needs you" buttons={see}>{why}</Bar>;
+    if (questions.length > 0) return <Bar tone="warning" title="Two devices don’t agree" buttons={see}>{questions.length === 1 ? 'Something was changed on both. Choose which is right.' : `${questions.length} things were changed on both. Choose which is right.`}</Bar>;
+  }
   if (!wasInterrupted || needsUser || problem) return null;
   return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
 }

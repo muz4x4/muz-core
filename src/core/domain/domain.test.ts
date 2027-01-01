@@ -24,7 +24,6 @@ describe('settings', () => {
     [{ appName: '' }, 'appName'],
     [{ sync: true }, 'without drive'],
     [{ drive: true }, 'googleClientId'],
-    [{ drive: true, sync: true, googleClientId: 'made-up' }, 'can’t sync yet'],
   ])('refuses %j', (wrong, words) => {
     expect(() => checkConfig({ ...TEST_CONFIG, ...wrong })).toThrow(ConfigError);
     expect(() => checkConfig({ ...TEST_CONFIG, ...wrong })).toThrow(words);

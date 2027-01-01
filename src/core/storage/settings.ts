@@ -38,6 +38,8 @@ export interface Draft {
   canSave: boolean;
   /** Only what the user changed, as it stood in the boxes. */
   values: Record<string, string | boolean>;
+  /** All the boxes as they were when the typing began. Left out for a new record. */
+  from?: Record<string, string | boolean>;
 }
 
 /** The sign-in to Google. It stays on this device, and never goes in a backup. */

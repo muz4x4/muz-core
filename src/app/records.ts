@@ -1,5 +1,5 @@
-import type { RecordKinds } from '../core/domain';
-import { itemProblem, titleOf, type Item } from './items';
+import { isFileRef, type RecordKinds } from '../core/domain';
+import { formatAmount, itemProblem, titleOf, type Item } from './items';
 
 /**
  * Every kind of data the app keeps. To change a format, add a step to the end of `changes` and a made-up record in the
@@ -9,6 +9,10 @@ export const records: RecordKinds = {
   items: {
     one: 'Item',
     many: 'Items',
+    fields: {
+      title: { name: 'Title' }, amount: { name: 'Amount', say: (amount) => formatAmount(Number(amount)) }, date: { name: 'Date' }, isDone: { name: 'Done' },
+      file: { name: 'Attached file', say: (file) => (isFileRef(file) ? file.name : 'a file') },
+    },
     nameOf: (record) => titleOf(record as unknown as Item),
     problem: itemProblem,
     // Nothing synced before this one.

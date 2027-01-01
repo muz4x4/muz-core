@@ -2,7 +2,7 @@
 
 One small, tested module that every Muz app copies at a pinned version. It holds the parts that must behave the same everywhere: saved data, backup, restore, updates and the top bar, with Google Drive and syncing as an optional part.
 
-Approved by Muz on 31 December 2026. **Stage one is built** and has been tried on a real iPad and iPhone (section 13). **Of stage two, Google Drive backups are built** (section 14) and have been tried with real Google Drive on both. Of syncing, only the joining rules are built, and nothing uses them yet ([syncing.md](syncing.md)). Section 11 has what was settled, and section 12 what stage two still has to do.
+Approved by Muz on 31 December 2026. **Stage one is built** and has been tried on a real iPad and iPhone (section 13). **Of stage two, Google Drive backups are built** (section 14) and have been tried with real Google Drive on both. Syncing is built, and is on in Muz Core so that it can be tried on real devices ([syncing.md](syncing.md)). No app with real data uses it yet. Section 11 has what was settled, and section 12 what stage two still has to do.
 
 ## 1. Where the rules live
 
@@ -44,7 +44,7 @@ Three files in `src/app/`. Nothing inside `src/core/` is ever edited in an app.
 | `encrypt` | on or off | On for money or private data. Applies to backup files, Drive backups, synced copies and rollback copies in Drive |
 | `drive` | on or off | Google Drive backups. Needs `src/core/drive`, which `copy-core.ts` gives only to apps with this on |
 | `files` | `'locked'`, `'open'` or left out | For an app whose records can have files attached. `locked`: only the app can open them in Google Drive, and `encrypt` has to be on. `open`: ordinary files there, with their own names (Muz, 1 January 2027). It can be changed later |
-| `sync` | on or off | Stage two, not built yet, so it must be off. Needs `drive` on |
+| `sync` | on or off | Offers to keep the user's devices the same, through their Google Drive. Needs `drive` on. Off in a new app until Muz has tried it on real devices |
 | `googleClientId` | public ID | Needed when `drive` is on. Never a client secret |
 
 1. The core refuses to start if `repoName` is missing, `sync` is on without `drive`, `files` is `locked` without `encrypt`, or `drive` is on without a client ID.

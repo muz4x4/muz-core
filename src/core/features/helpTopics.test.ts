@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { coreAnswers, coreTopics, type HelpFor } from './helpTopics';
 
-const FULL: HelpFor = { appName: 'Some App', encrypt: true, drive: true, files: 'locked', isDriveOn: true, whyInstall: 'Because.' };
-const PLAIN: HelpFor = { ...FULL, encrypt: false, drive: false, files: undefined, isDriveOn: false } as unknown as HelpFor;
+const FULL: HelpFor = { appName: 'Some App', encrypt: true, drive: true, files: 'locked', sync: true, isDriveOn: true, whyInstall: 'Because.' };
+const PLAIN: HelpFor = { ...FULL, encrypt: false, drive: false, files: undefined, sync: false, isDriveOn: false } as unknown as HelpFor;
 const simple = (about: HelpFor) => coreTopics(about).flatMap((topic) => topic.simple).join(' ');
 const all = (about: HelpFor) => JSON.stringify([coreTopics(about), coreAnswers(about)]);
 

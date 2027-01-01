@@ -1,8 +1,8 @@
 import { TOUCHES } from './quietMoment';
 import type { Workspace } from './startCore';
 
-/** A question that wouldn't come back by itself, a running job, a choice being made, or a passphrase being typed. */
-const HALF_DONE = '[role="alertdialog"]:not([data-may-close]), [aria-busy="true"], [data-holds], input[name="password"]';
+/** A question that wouldn't come back by itself, a running job, a choice being made, or a passphrase being chosen. `data-may-go` marks a box that can be filled in just as well later. */
+const HALF_DONE = '[role="alertdialog"]:not([data-may-close]), [aria-busy="true"], [data-holds], input[name="password"]:not([data-may-go])';
 const FOCUSED = 'input:not([type="checkbox"]):focus, textarea:focus';
 
 /** What keeps the page from closing and reopening by itself. `moment` passes without the user doing anything about it. */

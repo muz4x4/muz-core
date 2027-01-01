@@ -27,6 +27,7 @@ describe('an app started from Muz Core', () => {
   it('starts without Google Drive, and gets that part once it is turned on', () => {
     expect(existsSync(join(app, 'src/core/drive'))).toBe(false);
     const settings = read('src/app/config.ts');
+    expect(settings).toContain('sync: false');
     expect(settings).toContain('drive: false,');
     expect(settings).not.toMatch(/googleClientId|Google accepts/);
     writeFileSync(join(app, 'src/app/config.ts'), settings.replace('drive: false', 'drive: true'));

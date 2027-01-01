@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { backupStatus } from '../domain';
-import { Button, Dialog, IconButton, Light } from '../ui';
+import type { Drive } from '../services';
+import { Button, Dialog, Icon, IconButton, Light } from '../ui';
 import styles from './bar.module.css';
 import { useCore, useNow, useStore, useWorkspace } from './hooks';
 import { currentRoute, go } from './router';
+import { saySync, useSyncing } from './SyncParts';
 
 /** Opens a screen, unless it is open already. */
 const open = (screen: string) => {
@@ -12,7 +14,7 @@ const open = (screen: string) => {
 
 /** On every screen, always in the same order. The gear is always far right. */
 export function TopBar({ about, settings }: { /** The names of the app's screens. */ about: string; settings: string }) {
-  const { config } = useCore();
+  const { config, drive } = useCore();
   const isDemo = useWorkspace().mode === 'demo';
   return (
     <div className={styles.bar}>
@@ -21,6 +23,7 @@ export function TopBar({ about, settings }: { /** The names of the app's screens
       </button>
       <VersionButton />
       {!isDemo && <BackupLight />}
+      {!isDemo && drive?.sync && <SyncSign drive={drive} />}
       <span className={styles.gear}><IconButton icon="settings" label="Settings" onClick={() => open(settings)} /></span>
     </div>
   );
@@ -38,6 +41,14 @@ export function useBackupStatus() {
 function BackupLight() {
   const { status, colour } = useBackupStatus();
   return <button type="button" className={styles.pill} aria-label={`Backup: ${WORDS[status]}`} onClick={() => open('backup')}><Light colour={colour} />Backup</button>;
+}
+
+/** Nothing until the user has turned syncing on. On a phone only the sign shows, filled with yellow when it needs the user. The words are for a wider screen. */
+function SyncSign({ drive }: { drive: Drive }) {
+  const syncing = useSyncing(drive);
+  const sign = syncing && saySync(syncing);
+  if (!sign) return null;
+  return <button type="button" className={`${styles.pill} ${styles.sync}`} data-look={sign.look} aria-label={`Syncing: ${sign.words.toLowerCase()}`} onClick={() => open('sync')}><Icon name="sync" size={18} weight={2.5} /><span>{sign.words}</span></button>;
 }
 
 /** Always in view, because tapping it is the way out of a stuck update. */

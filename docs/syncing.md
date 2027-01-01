@@ -230,16 +230,20 @@ They are stored as in the design for big backups. A record holds only a checksum
 3. **A device that has been away** keeps its own copy of every file its records use, and sends again any that Drive no longer has.
 4. **Clearing out** isn't built, so nothing is cleared yet ([why](big-backups.md)). When it is: a device bins only files it sent, and only when no backup of its own and no device's sync file uses them. A record deleted in the last 30 days still counts, because an edit elsewhere can bring it back. If any of those can't be read, nothing is cleared.
 
-## 9. Still to build
+## 9. What is built, and what isn't
 
-1. **Built, and not yet turned on in any app:** reading and sending the files (`src/core/drive/syncing.ts`). Tested with pretend devices and a pretend Google only.
-2. The sync sign, the Sync screen, the question about two values, and the list of what was replaced. An answer to a question that has changed since it was shown is refused, so the screen must then show the new one.
-3. Undo that ends at a join (section 4). Today's undo puts everything back as it was, other devices' work included.
-4. Restore in an app that syncs. It must sync first, and then count as new changes.
-5. Attached files, once big backups are in.
-6. Moving an app, and the gaps in section 6, before the app that needs them.
-7. Offering to bin this device's sync files when Drive is disconnected (section 5).
-8. A separate review before release, then real devices with made-up items.
+1. **Built, and on in Muz Core only:** reading and sending the files (`src/core/drive/syncing.ts`), and the screens (`SyncScreen.tsx`, `SyncParts.tsx`). Tested with pretend devices and a pretend Google only.
+2. Real devices, with made-up items. Until Muz has tried it, a new app starts with `sync` off.
+3. Attached files. An item that arrives without its file offers to get it from Google Drive, which works once the other device has made its next backup. Until then the other devices' backups aren't complete either, and they say which device to open. After that they name the same file in Drive and don't send another. Sending where a file is along with the item isn't built.
+4. Moving an app, and the gaps in section 6, before the app that needs them.
+
+**On the screens**
+- The question about two values uses `fields` in `records.ts` for what each field is called and how its value is written. A field left out there isn't shown.
+- An answer to a question that has changed since it was shown is refused, and the new one shows.
+- Restore syncs first, so that it knows of every change so far. Offline it goes ahead, and is joined with the others' changes later. It says that the other devices change too.
+- Disconnecting Google Drive offers to bin this device's two sync files, after one last sync. Another device that hasn't been opened since never gets the changes in them, and the app says so first. That also turns syncing off here, so it has to be turned on again after connecting.
+- What is typed into a record and not saved yet remembers how the record was. If that changes meanwhile, Save asks which to keep. If it was deleted, Save brings it back whole. An app's own editor does this with `from` in the draft, `changedMeanwhile` and `AskWhich`.
+- A passphrase that was lost needn't stop syncing: the files under it can be left out, and go to the bin in Drive.
 
 **Known limits**
 1. If a second device is turned on within seconds of the first, Google's list may not show the first one's files yet. It then thinks that Drive is empty and doesn't ask. Both sets are put together a little later, as under **Put both together**.

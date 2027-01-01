@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
-import { Button, currentRoute, Dialog, formatDate, go, goInstead, Icon, IconButton, Note, Page, plural, Rows, ScreenHeader, useCore, useData, useMediaQuery, useStore, useWorkspace, whenFree, type DataStore } from '../core';
+import { Button, currentRoute, Dialog, formatDate, go, goInstead, Icon, IconButton, Note, Page, plural, Rows, ScreenHeader, useCore, useData, useIsSyncOn, useMediaQuery, useStore, useWorkspace, whenFree, type DataStore } from '../core';
 import { deleteItems, formatAmount, inOrder, itemsIn, saveItem, titleOf, type Item } from './items';
 import styles from './items.module.css';
 import { ItemEditor } from './ItemEditor';
@@ -13,6 +13,7 @@ export function ItemsScreen({ openId, isAdding }: { openId: string | null; isAdd
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
   const [isAsking, setIsAsking] = useState(false);
   const { draft } = useWorkspace();
+  const isSynced = useIsSyncOn();
   // Only which item it is for, so typing never draws the whole list again.
   const draftId = useSyncExternalStore(draft.subscribe, () => draft.get()?.id ?? null);
   const items = inOrder(itemsIn(data.records));
@@ -38,7 +39,7 @@ export function ItemsScreen({ openId, isAdding }: { openId: string | null; isAdd
 
   if (open && !isWide) return <ItemEditor key={open[0]} id={open[0]} item={open[1]} isAlone />;
   if (items.length === 0 && !open) return <Empty onAdd={add} />;
-  const warning = `${listOf(chosen.map(([, item]) => titleOf(item)))} will go from this device. You can undo it until you close the app.`;
+  const warning = `${listOf(chosen.map(([, item]) => titleOf(item)))} will go from ${isSynced ? 'all your devices. You can undo it for a short while' : 'this device. You can undo it until you close the app'}.`;
   const heading = `Delete ${plural(chosen.length, 'item')}?`;
   return (
     <div className={styles.split} data-holds={selected ? '' : undefined}>

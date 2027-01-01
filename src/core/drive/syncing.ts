@@ -516,18 +516,18 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
   }
 
   /** Reads every other device. One that is damaged is left out, and joined once it has been sent again. */
-  async function openOthers(passphrase?: string): Promise<{ open: Map<string, Read>; locked: { text: string; device: string } | null }> {
+  async function openOthers(passphrase?: string): Promise<{ open: Map<string, Read>; locked: { text: string; device: string; deviceId: string } | null }> {
     const kept = place();
     const me = kept && kept !== 'lost' ? kept.state.me : null;
     const found = new Map<string, Read>();
-    let newest: { text: string; device: string; madeAt: Timestamp } | null = null;
+    let newest: { text: string; device: string; deviceId: string; madeAt: Timestamp } | null = null;
     let damaged: UnreadableDataError | null = null;
     for (const [id, pair] of pairsIn(await google.listSync())) {
       if (id === me) continue;
       try {
         const opened = await openPair(id, pair);
         if (opened.is === 'open') found.set(id, opened.read);
-        else if (!newest || opened.madeAt > newest.madeAt) newest = { text: opened.text, madeAt: opened.madeAt, device: pair.device };
+        else if (!newest || opened.madeAt > newest.madeAt) newest = { text: opened.text, madeAt: opened.madeAt, device: pair.device, deviceId: id };
       } catch (error) {
         if (error instanceof DriveError && error.reason === 'gone') continue;
         if (!(error instanceof UnreadableDataError) || error instanceof NewerVersionError) throw error;
@@ -541,7 +541,7 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     return openOthers();
   }
 
-  async function begin({ choice, passphrase, isNewAccount }: StartAnswers): Promise<StartAnswer> {
+  async function begin({ choice, passphrase, isNewAccount, leaveOut }: StartAnswers): Promise<StartAnswer> {
     const kept = place();
     if (kept && kept !== 'lost') {
       if (kept.account === account()) {
@@ -552,8 +552,10 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       if (!isNewAccount) return { needs: 'account', was: kept.account };
     }
     if (!(await real.isCurrent())) return { problem: OTHER_WINDOW };
+    const unwanted = leaveOut === undefined ? undefined : pairsIn(await google.listSync()).get(leaveOut);
+    if (unwanted) await binFiles(unwanted);
     const { open: found, locked } = await openOthers(passphrase);
-    if (locked) return { needs: 'passphrase', device: locked.device };
+    if (locked) return { needs: 'passphrase', device: locked.device, deviceId: locked.deviceId };
 
     const { data } = real.get();
     const me = newDeviceName();
@@ -587,6 +589,11 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     return { isDone: true };
   }
 
+  function waiting(): number {
+    const kept = place();
+    return kept === null || kept === 'lost' ? 0 : Math.max(0, (kept.state.seen[kept.state.me] ?? 0) - (kept.sent?.confirmed ?? 0));
+  }
+
   return {
     run: () => run(),
     stop: () => stop,
@@ -598,10 +605,8 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     },
     repairedAt: () => repairedAt,
     /** Whether there are changes that the others can't get yet. */
-    isWaiting(): boolean {
-      const kept = place();
-      return kept !== null && kept !== 'lost' && (kept.state.seen[kept.state.me] ?? 0) > (kept.sent?.confirmed ?? 0);
-    },
+    isWaiting: () => waiting() > 0,
+    waiting,
     async start(answers: StartAnswers): Promise<StartAnswer> {
       try {
         return await begin(answers);
@@ -611,7 +616,11 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
         throw error;
       }
     },
-    turnOff: () => save((kept) => ({ ...kept, isOn: false })),
+    /** Details that can't be read are of no use later either. */
+    async turnOff(): Promise<void> {
+      const refusal = await real.sync(({ sync }) => (sync && sync !== 'lost' ? { ...sync, isOn: false } : null));
+      if (refusal !== null) throw new SyncError(refusal);
+    },
     /** For when another device has a newer passphrase. */
     async unlock(passphrase: string): Promise<string | null> {
       try {
@@ -632,6 +641,14 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       if (pair && deviceId !== saved().state.me) await binFiles(pair);
       passedOver.delete(deviceId);
       await run();
+      return null;
+    },
+    async leave(): Promise<string | null> {
+      // The others can't get anything from here afterwards. Turned off last, so that a failure leaves everything as it was.
+      await run();
+      const pair = pairsIn(await google.listSync()).get(saved().state.me);
+      if (pair) await binFiles(pair);
+      await save((kept) => ({ ...kept, isOn: false }));
       return null;
     },
     /** What the app does by itself for devices that don't match, but asked for by the user, so whatever happened before. */

@@ -15,6 +15,7 @@ export function SettingsScreen() {
         <TestNotice />
         <Rows>
           {!isDemo && <Row title="Backup and restore" detail={`To ${drive ? 'Google Drive or ' : ''}a file, with a passphrase`} onClick={() => go('backup')} />}
+          {!isDemo && !failure && drive?.sync && <Row title="Syncing" detail="The same list on your other devices" onClick={() => go('sync')} />}
           {!isDemo && !failure && <Row title={isSetUp ? 'Setup' : 'Finish setup'} detail="An icon, a passphrase, your first item and a backup" onClick={() => go('setup')} />}
           {!failure && (isDemo
             ? <Row title="Leave the demo" detail="Go back to your own list" onClick={() => { leaveDemo(); go(''); }} />
