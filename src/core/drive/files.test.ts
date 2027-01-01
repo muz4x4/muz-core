@@ -499,7 +499,7 @@ describe('files missing from this device', () => {
     await wait(core);
     expect(core.drive.state.get()).toMatchObject({ isBackedUp: false, waiting: 1, problem: expect.stringContaining('“Scan.pdf” can’t be found') });
     expect(core.real.get().backup.firstUnsavedChangeAt).not.toBeNull();
-    expect(await core.drive.bringBack(ref)).toContain('isn’t in Google Drive either');
+    expect(await core.drive.bringBack(ref)).toMatchObject({ isFault: true, words: expect.stringContaining('isn’t in Google Drive either') });
     const { missing } = await core.backups.prepare(core.real);
     expect(missing).toBe(1);
   }, 30_000);

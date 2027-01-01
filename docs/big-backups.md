@@ -36,7 +36,7 @@ Written before building (1 January 2027), and brought up to date with 0.5.0 as b
 8. **One bad file holds up nothing else.** If a file can't be read or Google refuses it, the others still go, a backup names those, and the app says which one is stuck. It is tried again every 5 minutes. Backups that still wait for a file have the same rights to a place as full ones, so it can't cost the history.
 9. **While a long run goes on, a backup is made each hour** that says where the new files are and what opens them. Without that, a device lost part way would leave locked files that nothing can open.
 10. **A forgotten upload.** For an address Google no longer knows, the browser reports no connection at all. So the app checks that Google can be reached, asks once more, and then starts that file again.
-11. **A file missing from the device** (a browser can lose one database and keep another) is looked for in this device's own backups. If Drive has it, new backups go on naming it, and its item offers **Get it from Google Drive**. If not, the light stays yellow and the app names it.
+11. **A file missing from the device** (a browser can lose one database and keep another) is looked for in this device's own backups. If Drive has it, new backups go on naming it, and its item says **Not on this device yet**, and a tap on the file gets it. If not, the light stays yellow and the app names it.
 
 ## 4. Clearing out
 

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Drive } from '../services';
-import { Button } from '../ui';
+import { Button, formatMoment } from '../ui';
 import styles from './bar.module.css';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { HeldUpdate, useReadyUpdate } from './HeldUpdate';
@@ -84,7 +84,9 @@ function Messages() {
 }
 
 function DriveMessages({ drive }: { drive: Drive }) {
-  const { wasInterrupted, needsUser, problem, isFull, isNearlyFull, step } = useStore(drive.state);
+  const { wasInterrupted, needsUser, problem, isFull, isNearlyFull, step, newer } = useStore(drive.state);
+  const { backup } = useStore(useCore().real);
+  const isDemo = useWorkspace().mode === 'demo';
   const { screen } = useRoute();
   const syncing = useSyncing(drive);
   // The Backup screen says so itself.
@@ -107,7 +109,16 @@ function DriveMessages({ drive }: { drive: Drive }) {
     if (questions.length > 0) return <Bar tone="warning" title="Two devices don’t agree" buttons={see}>{questions.length === 1 ? 'Something was changed on both. Choose which is right.' : `${questions.length} things were changed on both. Choose which is right.`}</Bar>;
   }
   if (wasInterrupted && !needsUser && !problem) return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
-  if (syncing?.status.isOffered && !['sync', 'backup', 'setup', 'passphrase'].includes(screen)) {
+  if (newer && !isDemo && !['restore', 'sync', 'setup', 'passphrase'].includes(screen)) {
+    const isChangedSince = (backup.lastChangeAt ?? 0) > newer.madeAt;
+    const whose = newer.device ? `Your ${newer.device}` : 'Another device';
+    return (
+      <Bar tone="warning" title={isChangedSince ? `${whose} has a backup you haven’t seen` : `${whose} has a newer backup`} buttons={<><Button look="dark" onClick={() => go('restore', newer.id)}>Look at it</Button><Button look="dark" onClick={() => void drive.hideNewer(newer.madeAt)}>Ignore</Button></>}>
+        From {formatMoment(newer.madeAt)}. {isChangedSince ? 'You’ve changed something here since, and using the backup would lose that.' : 'Using it replaces what’s here.'} You see what would change first.{syncing && ' To join the two instead, turn on syncing.'}
+      </Bar>
+    );
+  }
+  if (!isDemo && syncing?.status.isOffered && !['sync', 'backup', 'setup', 'passphrase'].includes(screen)) {
     return (
       <Bar tone="plain" title="Syncing is off on this device" buttons={<><Button look="dark" onClick={() => go('sync')}>Turn on</Button><Button look="dark" onClick={() => void drive.hideSyncOffer()}>Not now</Button></>}>
         What you change here stays here. To share it with your other devices, turn syncing on here and on each of them.

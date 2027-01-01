@@ -58,6 +58,7 @@ export function RestoreSteps({ part = 'everything', wanted = null, onTapped, onR
     setIsWorking(true);
     try {
       const opened = await backups.open(text, typed);
+      if (opened && copy && !copy.isFromHere && !isRollback) void drive?.hideNewer(copy.madeAt);
       if (opened) setChosen({ from: 'file', opened, isRollback, size: new Blob([text]).size + (rest?.size ?? 0), copy, rest });
       else setLocked({ name, text, isRollback, copy, rest });
     } catch (error) {

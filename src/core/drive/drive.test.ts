@@ -423,7 +423,7 @@ describe('backing up', () => {
     expect(good?.trashed).toBe(false);
   });
 
-  it('starts again by itself after the app closed part way, and says so', async () => {
+  it('starts again by itself after the app closed part way, and says so only if that takes a while', async () => {
     const core = await connected();
     google.fault = 'drop';
     await wait(core.drive);
@@ -436,10 +436,41 @@ describe('backing up', () => {
     await again.drive.look();
     vi.stubGlobal('fetch', sending);
     const reopened = await start();
+    expect(reopened.drive.state.get().wasInterrupted).toBe(false);
+    vi.stubGlobal('fetch', (address: string, options: RequestInit) => (address.includes('/upload/') ? Promise.reject(new TypeError('Load failed')) : sending(address, options)));
+    await wait(reopened.drive, 21_000);
     expect(reopened.drive.state.get().wasInterrupted).toBe(true);
+    vi.stubGlobal('fetch', sending);
+    ahead += MINUTE;
     await reopened.drive.look();
     expect(reopened.drive.state.get()).toMatchObject({ wasInterrupted: false, isBackedUp: true });
     expect(backupsThere()).toHaveLength(1);
+  });
+
+  it('goes to Google just to look for another device’s backup only now and then, and only once there has been one', async () => {
+    await wait((await connected()).drive);
+    const open = async (time: number) => {
+      ahead += time;
+      const { drive } = await start();
+      const before = left.length;
+      await drive.look();
+      const isSent = left.length > before;
+      if (isSent) {
+        comeBack(PASS);
+        await (await start()).drive.look();
+      }
+      return isSent;
+    };
+    expect(await open(5 * 60 * MINUTE)).toBe(false);
+    google.put({ appProperties: { app, role: 'backup', device: 'another-device', kind: 'iPad' }, createdTime: new Date(now()).toISOString() });
+    await (await start()).drive.signIn();
+    comeBack(PASS);
+    const { drive } = await start();
+    await drive.look();
+    expect(drive.state.get().newer).toMatchObject({ device: 'iPad' });
+    expect(await open(2 * 60 * MINUTE)).toBe(false);
+    expect(await open(3 * 60 * MINUTE)).toBe(true);
+    expect(await open(2 * 60 * MINUTE)).toBe(false);
   });
 
   it('a restore adds nothing when what it brings back is there already, and the list says which backup is which', async () => {

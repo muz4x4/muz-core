@@ -234,3 +234,44 @@ test('keeps syncing when Disconnect fails, and a question needs no Google', asyn
   await expect(other.getByLabel('Amount')).toHaveValue('25.00');
   await other.context().close();
 });
+
+test('with syncing off, says when another device has a newer backup, and changes nothing by itself', async ({ page, browser }, { project }) => {
+  const google = createPretendGoogle();
+  await pretend(page, google);
+  await connect(page);
+  const other = await another(browser, project.use, google);
+  const title = other.getByText(/has a newer backup$/);
+  const reopen = async () => {
+    await other.evaluate(() => { location.hash = '#/'; });
+    await other.reload();
+  };
+  const backUp = async (amount: string) => {
+    await openHat(page);
+    await page.getByLabel('Amount').fill(amount);
+    await save(page);
+    const before = google.in('muz-core', 'backup').length;
+    await page.evaluate(() => { location.hash = '#/backup'; });
+    await page.getByRole('button', { name: 'Back up now' }).click();
+    await expect.poll(() => google.in('muz-core', 'backup').length).toBe(before + 1);
+  };
+  await backUp('25');
+  await reopen();
+  await expect(title).toBeVisible();
+  await other.getByRole('button', { name: 'Ignore' }).click();
+  await expect(title).toHaveCount(0);
+  await reopen();
+  await other.waitForTimeout(1000);
+  await expect(title).toHaveCount(0);
+
+  await backUp('30');
+  await reopen();
+  await other.getByRole('button', { name: 'Look at it' }).click();
+  await expect(other).toHaveURL(/#\/restore\//);
+  await other.getByLabel(/passphrase/i).first().fill(PASSPHRASE);
+  await other.getByRole('button', { name: /^(Unlock|Open)/ }).click();
+  await expect(other.getByRole('heading', { name: /^Backup from today/ })).toBeVisible();
+  await other.evaluate(() => { location.hash = '#/'; });
+  await expect(title).toHaveCount(0);
+  await expect(other.getByRole('button', { name: /^Hat/ })).toHaveCount(0);
+  await other.context().close();
+});

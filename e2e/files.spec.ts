@@ -58,6 +58,27 @@ test('attaches a file, sends it in parts, and another device gets it back', asyn
   });
   expect(file.suggestedFilename()).toBe('Kettle manual.pdf');
   expect(readFileSync(await file.path()).equals(contents)).toBe(true);
+
+  // As on a device that got the item by syncing: the file isn't here yet, which is no fault, and a tap gets it.
+  await other.evaluate(() => new Promise<void>((done, fail) => {
+    const opening = indexedDB.open('muz-core-files');
+    opening.onerror = () => fail(new Error('Not opened'));
+    opening.onsuccess = () => {
+      const database = opening.result;
+      const names = [...database.objectStoreNames];
+      const clearing = database.transaction(names, 'readwrite');
+      for (const name of names) clearing.objectStore(name).clear();
+      clearing.oncomplete = () => { database.close(); done(); };
+    };
+  }));
+  await other.evaluate(() => { location.hash = '#/'; });
+  await other.reload();
+  await other.getByRole('button', { name: /^Hat/ }).click();
+  await expect(other.getByText('Not on this device yet, 9 MB')).toBeVisible();
+  await other.getByRole('button', { name: /^Kettle manual/ }).click();
+  await expect(other.getByText('It’s ready. Tap it again to open it.')).toBeVisible({ timeout: 20_000 });
+  await expect(other.getByText('Attached file, 9 MB')).toBeVisible();
+  expect(readFileSync(await (await open()).path()).equals(contents)).toBe(true);
   await other.context().close();
   server.close();
 });
