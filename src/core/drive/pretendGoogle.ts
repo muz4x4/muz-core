@@ -10,6 +10,8 @@ export interface PretendFile {
   createdTime: string;
   modifiedTime: string;
   trashed: boolean;
+  /** False for what another person shared. */
+  ownedByMe: boolean;
   text: string;
   /** What is in it. `text` is the same, read as words. */
   bytes: Buffer;
@@ -79,7 +81,7 @@ export function createPretendGoogle(email = 'made-up') {
     put(file: Partial<PretendFile>): PretendFile {
       count += 1;
       clock += 60_000;
-      const made = { id: `file-${count}`, name: 'Made up', mimeType: 'application/octet-stream', parents: [], appProperties: {}, createdTime: new Date(clock).toISOString(), modifiedTime: new Date(clock).toISOString(), trashed: false, bytes: Buffer.from(file.text ?? ''), ...file } as PretendFile;
+      const made = { id: `file-${count}`, name: 'Made up', mimeType: 'application/octet-stream', parents: [], appProperties: {}, createdTime: new Date(clock).toISOString(), modifiedTime: new Date(clock).toISOString(), trashed: false, ownedByMe: true, bytes: Buffer.from(file.text ?? ''), ...file } as PretendFile;
       Object.defineProperty(made, 'text', { get: () => made.bytes.toString(), set: (text: string) => { made.bytes = Buffer.from(text); }, enumerable: true });
       files.set(made.id, made);
       return made;
@@ -148,7 +150,7 @@ export function createPretendGoogle(email = 'made-up') {
       }
       if (method === 'POST') return reply(show(google.put(JSON.parse(body))));
       const [owner, role] = [...(url.searchParams.get('q') ?? '').matchAll(/value='([^']+)'/g)].map(([, value]) => value);
-      return reply({ files: [...files.values()].filter((file) => !file.trashed && file.appProperties['app'] === owner && (!role || file.appProperties['role'] === role) && (google.listsAfter === 0 || clock - Date.parse(file.createdTime) >= google.listsAfter)).map(url.searchParams.get('fields') === 'files(id,version)' ? (file) => ({ id: file.id, version: versionOf(file) }) : show) });
+      return reply({ files: [...files.values()].filter((file) => !file.trashed && (file.ownedByMe || !(url.searchParams.get('q') ?? '').includes("'me' in owners")) && file.appProperties['app'] === owner && (!role || file.appProperties['role'] === role) && (google.listsAfter === 0 || clock - Date.parse(file.createdTime) >= google.listsAfter)).map(url.searchParams.get('fields') === 'files(id,version)' ? (file) => ({ id: file.id, version: versionOf(file) }) : show) });
     },
     spoil: (data: Buffer): Buffer => {
       const text = data.toString('latin1');
@@ -197,6 +199,6 @@ export type PretendGoogle = ReturnType<typeof createPretendGoogle>;
 /** Goes by everything that is in it, so a file that a test alters counts as changed too. Google counts up, which makes no difference here. */
 const versionOf = ({ name, bytes, modifiedTime, appProperties }: PretendFile) => String(parseInt(createHash('sha256').update(JSON.stringify([name, modifiedTime, appProperties])).update(bytes).digest('hex').slice(0, 12), 16));
 const describe = (file: PretendFile, hidesSums: boolean) => ({
-  id: file.id, name: file.name, size: String(file.bytes.length), createdTime: file.createdTime, modifiedTime: file.modifiedTime, appProperties: file.appProperties, trashed: file.trashed, version: versionOf(file),
+  id: file.id, name: file.name, size: String(file.bytes.length), createdTime: file.createdTime, modifiedTime: file.modifiedTime, appProperties: file.appProperties, trashed: file.trashed, ownedByMe: file.ownedByMe, version: versionOf(file),
   ...(hidesSums ? {} : { sha256Checksum: createHash('sha256').update(file.bytes).digest('hex') }),
 });

@@ -1096,4 +1096,28 @@ describe('clearing out of Google Drive', () => {
     expect(await core.drive.bringBack(ref)).toBeNull();
     expect((await contentsOf(core, ref))?.equals(contents)).toBe(true);
   });
+
+  it('never bins a file that belongs to another person', async () => {
+    const { core } = await unused();
+    dropOld();
+    await days(core, 13);
+    const [theirs] = filesThere();
+    if (!theirs) throw new Error('The file should still be there');
+    // Google's list can be behind, so the last look before it goes has to see it too.
+    vi.stubGlobal('fetch', async (address: string, options: RequestInit) => {
+      theirs.ownedByMe = new URL(address).searchParams.has('q');
+      return google.fetch(address, options);
+    });
+    await days(core, 10);
+    expect(theirs.trashed).toBe(false);
+  });
+
+  it('never offers what another person shared as a backup', async () => {
+    const core = await connected();
+    await core.real.edit(write('Mine'));
+    await wait(core);
+    const before = (await core.drive.list()).backups.length;
+    google.put({ appProperties: { app, role: 'backup', device: 'their-device', kind: 'iPhone' }, text: 'theirs', ownedByMe: false });
+    expect((await core.drive.list()).backups).toHaveLength(before);
+  });
 });

@@ -188,7 +188,8 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
   };
   const sendJson = (method: string, body: object): RequestInit => ({ method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 
-  const queryFor = (owner: string, role?: DriveRole) => `appProperties has { key='app' and value='${owner}' }${role ? ` and appProperties has { key='role' and value='${role}' }` : ''} and trashed=false`;
+  // Google also lists what another person shared, once this one has picked it here. That is never a device or a backup of theirs.
+  const queryFor = (owner: string, role?: DriveRole) => `appProperties has { key='app' and value='${owner}' }${role ? ` and appProperties has { key='role' and value='${role}' }` : ''} and trashed=false and 'me' in owners`;
   async function search(owner: string, role?: DriveRole, fields = FIELDS): Promise<unknown[]> {
     const found: unknown[] = [];
     let page: string | undefined;
@@ -205,11 +206,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     return found;
   }
 
-  /** The file as it is now, or null if it is gone, in the bin or another app's. */
+  /** The file as it is now, or null if it is gone, in the bin, another app's or another person's. */
   async function lookUpRaw(fileId: string): Promise<Record<string, unknown> | null> {
     try {
-      const file = await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=${FIELDS},trashed`);
-      return file['trashed'] !== true && ownerOf(file) === app ? file : null;
+      const file = await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=${FIELDS},trashed,ownedByMe`);
+      return file['trashed'] !== true && file['ownedByMe'] !== false && ownerOf(file) === app ? file : null;
     } catch (error) {
       if (error instanceof DriveError && error.reason === 'gone') return null;
       throw error;
@@ -385,10 +386,10 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     },
     bin,
     async unbin(fileId) {
-      const address = `${FILES}/${encodeURIComponent(fileId)}?fields=${FIELDS},trashed`;
+      const address = `${FILES}/${encodeURIComponent(fileId)}?fields=${FIELDS},trashed,ownedByMe`;
       try {
         const file = await ask(address);
-        if (ownerOf(file) !== app || toFile(file).role !== 'file') return null;
+        if (ownerOf(file) !== app || file['ownedByMe'] === false || toFile(file).role !== 'file') return null;
         if (file['trashed'] !== true) return toFile(file);
         const back = await ask(address, sendJson('PATCH', { trashed: false }));
         // Such as when its folder is in the bin.
