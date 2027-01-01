@@ -92,7 +92,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   // Asks the browser not to clear this app's data when space runs low.
   void navigator.storage?.persist?.().catch(() => false);
 
-  if (opened.stage === 'ready' && config.files) void clearUnusedFiles(fileStore, database, rollback).catch(() => undefined);
+  if (opened.stage === 'ready' && config.files) void filesInUse(database, rollback).then((used) => fileStore.clearUnused(used, Date.now())).catch(() => undefined);
 
   // While the data can't be edited, a draft would hold up the version that fixes it. It stays on the device until then.
   const canEdit = opened.stage === 'ready' || opened.stage === 'new';
@@ -120,7 +120,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     return mayGo && Date.now() >= (real.get().backup.lastChangeAt ?? 0) + UNDO_HOLDS_FOR ? null : hold;
   };
   const drive = (await plugin?.open({
-    config, kinds, settings, version, files: fileStore, real, backups, rollbackCopy,
+    config, kinds, settings, version, files: fileStore, real, backups, rollbackCopy, filesInUse: () => filesInUse(database, rollback),
     // Data that can't be read shows as none, and none must never be backed up in its place.
     mayBackUp: () => damage.get() === null && setup.get() !== 'new',
     mayLeaveNow: (isScreenFree) => mayLeave(holdNow(isScreenFree)),
@@ -175,11 +175,11 @@ export async function startCore(parts: CoreParts): Promise<Core> {
 }
 
 /** Everything on the device that could name a file counts, whatever it is. Read in the same order as things are saved. */
-async function clearUnusedFiles(fileStore: FileStore, database: Database, rollback: Rollback): Promise<void> {
+async function filesInUse(database: Database, rollback: Rollback): Promise<Set<string>> {
   const used = new Set<string>();
   const [draft, data, copy] = await Promise.all([database.get('settings', 'draft'), database.getAll('data'), rollback.get('copy', 'latest')]);
   for (const place of [draft, ...data, copy]) for (const file of possibleFilesIn(place)) used.add(file);
-  await fileStore.clearUnused(used, Date.now());
+  return used;
 }
 
 /** The same checks as when it is opened, so nothing can be saved that would then be refused. */

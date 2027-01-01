@@ -59,6 +59,6 @@ No secrets, email addresses, real people's names or real data in files, commits,
 9. `public/start-help.js` runs when the app can't, so it uses nothing of the app's and its name never changes.
 10. Workbox asks for `index.html` at its plain address, and GitHub keeps a file for up to 10 minutes whatever follows the `?`. Just after a release that can be the old page.
 11. **Muz Core shares its Google project with Portfolio and Spend Analyser, which hold real data.** Reach Drive only through `src/core/drive/googleDrive.ts`, which refuses files that aren't this app's own.
-12. **Never clear an attached file out of Drive.** The app does it nowhere, on purpose ([why](docs/big-backups.md)). A step that does needs its own review. `PIECE` in `fileStore.ts` never changes, because released backups are cut in those places.
+12. **Attached files leave Drive in one place only,** `src/core/drive/clearing.ts`, and only to the bin ([the rules](docs/big-backups.md)). A mistake there loses files, so any change to it needs its own review. `PIECE` in `fileStore.ts` never changes, because released backups are cut in those places.
 13. Browser tests that pretend to be Google need `serviceWorkers: 'block'`, or the requests never reach the test.
 14. **Storage on an iPad may never answer.** Every save goes through `createSaveLimit` in `saveLimit.ts`, which gives up after 15 seconds. Once the app is open, read a setting with `settings.read`, not `get`, which waits for ever. A save given up on can still go in later, so nothing newer may be lost to it.

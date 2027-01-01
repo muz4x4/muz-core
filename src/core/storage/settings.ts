@@ -85,6 +85,8 @@ export interface DriveRecord {
   newer?: { id: string; device: string; madeAt: Timestamp } | null;
   /** Up to when other devices' backups were made that need no telling: looked at, ignored, or the same as what was here. */
   newerSeen?: Timestamp;
+  /** When attached files that nothing needs were last looked for. */
+  clearedAt?: Timestamp;
   /** When it last looked for one. */
   lookedElsewhereAt?: Timestamp;
   /** Another device has backed up there too, which makes it worth looking. */

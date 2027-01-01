@@ -40,9 +40,21 @@ Written before building (1 January 2027), and brought up to date with 0.5.0 as b
 
 ## 4. Clearing out
 
-**The app never clears an attached file out of Drive, even one that nothing uses.** Most of the serious faults found in the three reviews of this design came from clearing too early. The cost is some room in Drive, which the Backup screen shows. The one thing it bins is an upload that arrived damaged, and not an open file, because somebody may have edited that since.
+**Once nothing needs an attached file, the app moves it to Google Drive's bin** (Muz, 1 January 2027), where Google keeps it for 30 days. Before 0.9.0 it never did, because most of the serious faults found in the three reviews of this design came from clearing too early. So whatever isn't certain counts as needed (`clearing.ts`):
 
-Clearing can come later as a step of its own, with its own review. It would need every backup of this device to be readable, the device's own storage to be working, and the file to have been unused for a long time. Each file in Drive already carries its first checksum (`was`), so that one somebody has edited can be told apart and left alone.
+1. **Only what this device sent,** that is known here, and that still has the checksum it was sent with. One that somebody has edited is their work. Files of a device that is gone stay.
+2. **Nothing on the device has used it for a week:** not an item, a draft, the rollback copy, what syncing keeps, or data that can't be read.
+3. **Then no backup or rollback copy in Drive, from any device, has named it for another week.** Both the files a backup lists and those its records mention count, so a device that never got the file is counted too.
+4. **A backup that can't be read,** such as one under an old passphrase, may need anything that was in Drive before it, and anything at all if it was still waiting for files.
+5. **It looks once a day,** only while everything here is backed up, there is a pass, and syncing is either off for good or has taken in everything the others sent.
+6. **Just before it bins,** it asks Google again. If any backup has come in meanwhile, it waits for another day.
+7. **The device keeps the key of what it has binned.** If an item uses the file again, such as after a deletion that another device's change undid, the app takes it back out of the bin. If it is gone from there too, it is sent again from the device, if it is still there.
+
+**So it can take a year.** The last backup of each month is kept for a year, and one that has the file keeps it in Drive. A big file deleted by mistake can be had back for as long.
+
+To save data, the device notes which backup still needs a file, and reads no backups again until that one is gone.
+
+The app also bins an upload that arrived damaged, but not an open file, because somebody may have edited that since.
 
 A locked file can be opened only with the key in a backup that names it. So while a backup still waits for files, the one that names the most files is kept as well as the usual ones. While one of today's files is lost, no backup that names any files goes, because an older one may be the only one with its key.
 
@@ -68,7 +80,7 @@ It holds everything, attached files too: the records on the first line, then the
 ## 8. Not in this version
 
 1. Copying files between two devices' folders inside Google, so a new phone needn't send again what it has just downloaded.
-2. Syncing attached files. That comes with syncing. Any later clearing has to count the other devices as users of a file too.
+2. Clearing out the files of a device that is gone for good.
 3. **Records alone that come to more than 4 MB once compressed** go in parts too, but start again if the app closes part way. An app with that much text would be better off with files.
 
 ## 9. How fast

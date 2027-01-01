@@ -2,6 +2,10 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.9.0
+- **Attached files no longer stay in Google Drive for ever.** Once no item, no device and no backup needs one, the app moves it to Google Drive's bin, where Google keeps it for 30 days. As one backup a month is kept for a year, that can take up to a year. If the file is needed again meanwhile, the app takes it back out.
+- **Each sync check uses less data.** While nothing has changed, the app asks Google only for the number of each sync file, which goes up with every change. Everything else about the files is asked for when a number has changed, and every 5 minutes.
+
 ## 0.8.0
 - **"Your iPad has a newer backup".** With Google Drive backups on and syncing off, the app now says when another device has backed up something you haven't seen. **Look at it** opens that backup and shows what would change. **Ignore** puts the message away until there's a newer one. It changes nothing by itself, and warns if you'd lose changes made here.
 - **A question about two values closes sooner.** Once you answered on one device, the other kept asking until its next check, up to 30 seconds or whatever you had chosen. While a question is open it now checks every 5 seconds, for up to 2 minutes.

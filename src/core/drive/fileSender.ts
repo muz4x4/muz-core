@@ -125,7 +125,8 @@ export function createFileSender({ repoName, google, store, isLocked, deviceId, 
 
   async function send(ref: FileRef, folderId: string, stop: AbortSignal, onPart: (part: number) => void, isRetry = false): Promise<void> {
     const before = await store.sent.get(ref.file);
-    const isNew = !isCurrent(before);
+    // The name of one in the bin can't be used again.
+    const isNew = !isCurrent(before) || before.binnedAt !== undefined;
     const sent = isNew ? await prepare(ref.file, ref.size, before) : before;
     if (isNew) await store.sent.set(ref.file, sent);
     try {

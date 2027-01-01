@@ -494,6 +494,12 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     sentAt = now();
   }
 
+  /** If Google won't answer the small question, the big one still works. */
+  const smallCheck = () => google.syncVersions().catch((error: unknown) => {
+    if (error instanceof DriveError && error.reason === 'refused') return null;
+    throw error;
+  });
+
   /** Gives back whether it did anything. */
   async function run(isAll = false): Promise<boolean> {
     if (!saved().isOn || saved().account !== account()) return false;
@@ -503,7 +509,7 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       return false;
     }
     if (!isAll && settled && settled.kept === saved() && settled.lock === backups.lockName() && Math.abs(now() - settled.at) < CHECK_ALL_EVERY
-      && (await google.syncVersions()) === settled.versions) return true;
+      && (await smallCheck()) === settled.versions) return true;
     settled = null;
     for (let attempt = 1; ; attempt += 1) {
       const files = await google.listSync();
@@ -626,6 +632,8 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       for (const [id, { until }] of passedOver) if (until !== Infinity) passedOver.delete(id);
     },
     repairedAt: () => repairedAt,
+    /** Everything the others have sent is here, and nothing is in doubt. */
+    isSettled: () => settled !== null && settled.kept === place(),
     /** Whether there are changes that the others can't get yet. */
     isWaiting: () => waiting() > 0,
     waiting,

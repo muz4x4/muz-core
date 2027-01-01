@@ -53,6 +53,10 @@ export interface SentFile extends Required<Pick<KeptFile, 'id' | 'sum'>> {
   /** Whose Drive it is in. */
   account: string;
   sentAt: Timestamp;
+  /** While nothing on this device uses it: since when, which backup still needs it, or since when none does. */
+  unused?: { since: Timestamp; neededBy?: string; freeSince?: Timestamp };
+  /** This app has moved it to Google Drive's bin. */
+  binnedAt?: Timestamp;
 }
 
 /** Part of a file that should be here isn't. */

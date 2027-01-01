@@ -140,10 +140,10 @@ Asked for by Muz on 31 December 2026.
 
 1. **A choice: every 3, 10 or 30 seconds, 5 minutes or 1 hour,** and 30 seconds unless changed (Muz, 31 December 2026). It also checks when the app opens or comes back, and has **Sync now**. The user's own changes go about a second after they are made, whatever the choice.
 2. **Under 30 seconds the setting says:** "Checking this often uses more battery and data while the app is open."
-3. **A check asks one small question:** the list of sync files, with the checksum of each. If none has changed, nothing is fetched. It needs no memory of the last answer, so a lost one misses nothing.
+3. **A check asks one small question:** the version number of each sync file, which Google raises with every change (Muz: "It should only check if something has been updated with a version number"). Only if one has changed, or something here has, does it ask for the whole list, with the checksum of each file. It also does that every 5 minutes, because some things come due by time alone. Nothing but a changed file is ever fetched.
 4. **While a question is open,** it checks every 5 seconds for up to 2 minutes, whatever the choice. Otherwise an answer given on one device leaves the other asking until its next check, as Muz saw on 1 January 2027.
 5. Checks stop while the app is out of sight. One never starts before the last has ended. If Google says it is busy, or doesn't answer, the wait grows up to a minute.
-6. **What it costs.** One question and its answer were about 1.7 KB when measured on 31 December 2026, with a made-up sign-in that Google refused. That leaves out the list of sync files itself: an estimated 2 KB for two devices, or 0.7 KB if Google compresses it. An hour of nothing new is then an estimated 3 to 4.5 MB at 3 seconds, and 0.3 to 0.45 MB at 30. Not measured with a real sign-in yet.
+6. **What it costs, estimated.** With two devices, the small answer is about 0.3 KB and the whole list about 2 KB (0.2 and 0.8 KB compressed), made up to look like Google's. The question and the headers around it came to about 0.7 KB when measured on 1 January 2027, with a made-up sign-in that Google refused. So a check is about 1 to 1.5 KB: 1.2 to 1.8 MB for an hour of nothing new at 3 seconds, and a tenth of that at 30. Not measured with a real sign-in, which only a real device has.
 7. What another device's changes cost is in section 3. Attached files are extra, and each is sent only once.
 
 ## 5. A device that already has data
@@ -229,7 +229,7 @@ They are stored as in the design for big backups. A record holds only a checksum
 1. Each device's sync file lists the files it sent itself, with where they are in Drive and the key.
 2. **A record can arrive before its file.** It then says that the file is still on its way, and tapping it fetches that one first.
 3. **A device that has been away** keeps its own copy of every file its records use, and sends again any that Drive no longer has.
-4. **Clearing out** isn't built, so nothing is cleared yet ([why](big-backups.md)). When it is: a device bins only files it sent, and only when no backup of its own and no device's sync file uses them. A record deleted in the last 30 days still counts, because an edit elsewhere can bring it back. If any of those can't be read, nothing is cleared.
+4. **Clearing out** ([the rules](big-backups.md)): a device bins only files it sent, and only once no backup of any device names them. Backups count the files that their records mention, so a device that hasn't fetched a file, or is offline, still keeps it. While syncing, a device clears nothing until it has taken in everything the others sent.
 
 ## 9. What is built, and what isn't
 

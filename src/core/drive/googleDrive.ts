@@ -118,6 +118,8 @@ export interface GoogleDrive {
   filesFolder(files: readonly DriveFile[], deviceId: string, device: string): Promise<string>;
   /** To the Drive bin, where Google keeps it for 30 days. */
   bin(fileId: string): Promise<void>;
+  /** Out of the bin again, if it is an attached file. Gives back the file, or null if it is gone. */
+  unbin(fileId: string): Promise<DriveFile | null>;
   email(): Promise<string>;
   /** For the whole Google account, in bytes. `limit` is null when there is none. */
   space(): Promise<{ limit: number | null; left: number | null }>;
@@ -382,6 +384,17 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
       return madeFilesFolder;
     },
     bin,
+    async unbin(fileId) {
+      const address = `${FILES}/${encodeURIComponent(fileId)}?fields=${FIELDS},trashed`;
+      try {
+        const file = await ask(address);
+        if (ownerOf(file) !== app || toFile(file).role !== 'file') return null;
+        return toFile(file['trashed'] === true ? await ask(address, sendJson('PATCH', { trashed: false })) : file);
+      } catch (error) {
+        if (error instanceof DriveError && error.reason === 'gone') return null;
+        throw error;
+      }
+    },
     async email() {
       const { user } = await ask(ABOUT);
       const address = (user as { emailAddress?: unknown } | undefined)?.emailAddress;
