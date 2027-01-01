@@ -1,4 +1,4 @@
-import { changeFormat, checkConfig, checkRecords, ConfigError, countRecords, emptyData, NEVER_CHANGED, noteChanges, openSyncPlace, possibleFilesIn, readSavedData, type CoreConfig, type RecordKinds, type Records, type SavedData, type SyncPlace, type Timestamp, withState } from '../domain';
+import { changeFormat, checkConfig, checkRecords, ConfigError, countRecords, emptyData, isRecord, NEVER_CHANGED, noteChanges, openSyncPlace, possibleFilesIn, readSavedData, type CoreConfig, type RecordKinds, type Records, type SavedData, type SyncPlace, type Timestamp, withState } from '../domain';
 import {
   createRepository, createSettings, forgetful, openDatabase, openFileStore, openRollback, openSaved, type ChangeFailure, type Database, type LastUpdate, type Opened, type Rollback, type RollbackCopy, type FileStore, type SettingsStore,
 } from '../storage';
@@ -188,7 +188,9 @@ const checkAll = (data: SavedData, kinds: RecordKinds): void => checkRecords(rea
 function openStore(opened: Opened, database: Parameters<typeof createRepository>[0], kinds: RecordKinds, version: string, isSynced: boolean): DataStore {
   const check = (data: SavedData) => checkAll(data, kinds);
   if (opened.stage === 'new' || opened.stage === 'damaged') {
-    return createDataStore(createRepository(database, version, 0, opened.stage === 'damaged'), { data: emptyData(kinds), backup: NEVER_CHANGED }, { kinds, check });
+    // Syncing has to be turned on again once the data is back, and the user is told so.
+    const wasSynced = isSynced && opened.stage === 'damaged' && isRecord(opened.document) && Boolean(opened.document['sync']);
+    return createDataStore(createRepository(database, version, 0, opened.stage === 'damaged'), { data: emptyData(kinds), backup: NEVER_CHANGED, ...(wasSynced ? { sync: 'lost' as const } : {}) }, { kinds, check });
   }
   const { formats, records, revision, backup, savedBy, sync } = opened.document;
   // While view-only the data stays marked with the version whose format it is in.

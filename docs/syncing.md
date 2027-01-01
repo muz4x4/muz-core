@@ -107,7 +107,9 @@ The Drive code has to keep these. Each was found by a review that broke syncing 
 
 7. **Each file says in Google's list which whole copy it goes with.** So a whole copy whose small file never came is noticed without fetching it. It is then read alone, after a minute.
 8. **What another device sent isn't passed on at once,** because that device's own file has it. A device that has been quiet for 10 minutes sends its small file once more, to say how far it has read. Devices that don't match are noticed then at the latest, if they are open.
-9. **Syncing runs beside backups,** under a lock of its own, because sending attached files can take an hour.
+9. **A file that can't be used is fetched again only once it or the passphrase has changed,** or after 10 minutes if it is damaged. Until then the sign doesn't say Synced, because that device's changes aren't here.
+10. **A device's own damaged files from under an old name are binned.** For a device that is gone for good, the user can choose to forget it, which bins its two files. If it is ever opened again, it sends them again.
+11. **Syncing runs beside backups,** under a lock of its own, because sending attached files can take an hour.
 
 ### If syncing goes wrong, it starts again by itself
 
@@ -123,7 +125,7 @@ Asked for by Muz on 31 December 2026.
 2. Fetches the other devices' whole copies and small files, and uses a pair only if its fingerprint is right. For a gap it joins them as usual. Changes on this device that were never sent are kept, because joining never replaces what it hasn't seen.
 3. For devices that don't match it uses `repairWith`: where they differ, amounts that are asked about keep both values, other fields the later one, with a note, and an item that either still has stays. What both have is left alone. So a deleted item or label can come back.
 4. Sends a new whole copy, and checks again.
-5. If that worked, a short message says that syncing repaired itself. If the same trouble comes back within a day, syncing stops on this device and says so. The app and its backups go on working.
+5. If that worked, a short message says that syncing repaired itself. If the same trouble comes back within a day, syncing stops on this device until the user starts it again, and says so. The app and its backups go on working.
 6. **Start syncing again,** under More options, does steps 1 to 4 by hand.
 
 **What it can't do**
@@ -239,13 +241,14 @@ They are stored as in the design for big backups. A record holds only a checksum
 8. A separate review before release, then real devices with made-up items.
 
 **Known limits**
-1. A web app on an iPhone or iPad can't sync while it is closed.
-2. A deleted record's contents stay in the file, so that an edit elsewhere can bring it back whole. They could be cleared once every device has seen the deletion.
-3. A device whose clock is far ahead wins every unseen clash on a `later` field. The note says what was replaced.
-4. If a format step fails for a deleted item, only the deletion is kept. Should an edit elsewhere bring it back, an amount changed just before the deletion may not be asked about.
-5. When a device's data goes back in time, a change it hadn't sent when that copy was made, but sent later, counts twice. An item since deleted can come back, or a settled amount be asked again. Both are shown, and nothing is lost.
-6. A note from before a format change shows the value as it was then, such as dollars where the item now has cents. If two devices joined the same change on either side of the update, both values are listed.
-7. If a step makes one name of two, such as `Home` and `home`, and two devices each took out a different one, the name stays or goes depending on which came first, the update or the sync. Every device still ends the same.
+1. If a second device is turned on within seconds of the first, Google's list may not show the first one's files yet. It then thinks that Drive is empty and doesn't ask. Both sets are put together a little later, as under **Put both together**.
+2. A web app on an iPhone or iPad can't sync while it is closed.
+3. A deleted record's contents stay in the file, so that an edit elsewhere can bring it back whole. They could be cleared once every device has seen the deletion.
+4. A device whose clock is far ahead wins every unseen clash on a `later` field. The note says what was replaced.
+5. If a format step fails for a deleted item, only the deletion is kept. Should an edit elsewhere bring it back, an amount changed just before the deletion may not be asked about.
+6. When a device's data goes back in time, a change it hadn't sent when that copy was made, but sent later, counts twice. An item since deleted can come back, or a settled amount be asked again. Both are shown, and nothing is lost.
+7. A note from before a format change shows the value as it was then, such as dollars where the item now has cents. If two devices joined the same change on either side of the update, both values are listed.
+8. If a step makes one name of two, such as `Home` and `home`, and two devices each took out a different one, the name stays or goes depending on which came first, the update or the sync. Every device still ends the same.
 
 ### If something ever replaces Drive
 

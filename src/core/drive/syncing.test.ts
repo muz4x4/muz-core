@@ -92,8 +92,8 @@ class Device {
   }
 }
 
-async function device(things: Record<string, SavedRecord> = {}, passphrase: string | null = PASSPHRASE): Promise<Device> {
-  const made = await new Device().open();
+async function device(things: Record<string, SavedRecord> = {}, passphrase: string | null = PASSPHRASE, made = new Device()): Promise<Device> {
+  await made.open();
   made.core.setSetup('done');
   for (const [id, thing] of Object.entries(things)) await made.put(id, thing);
   if (passphrase) await made.core.backups.setPassphrase(passphrase);
@@ -516,6 +516,10 @@ describe('when something is wrong', () => {
     await lose();
     await a.look();
     expect(a.status).toMatchObject({ stage: 'problem', problem: expect.stringContaining('didn’t last') });
+    const before = uploads();
+    await a.put('pen', { name: 'Pen', price: 1 });
+    await a.look();
+    expect(uploads()).toBe(before);
     expect(await a.sync.startAgain()).toBeNull();
     await settleDown([a, b]);
     expect([a.status?.stage, a.things]).toEqual(['synced', b.things]);
@@ -553,6 +557,156 @@ describe('when something is wrong', () => {
     await settleDown([a, b]);
     expect([b.status?.stage, b.things]).toEqual(['synced', a.things]);
     expect(b.things['hat']).toEqual({ name: 'Hat', price: 21, colour: 'blue' });
+  });
+});
+
+describe('faults that a review found', () => {
+  it('tells a new passphrase from an old one, although the old one came from a device whose clock is ahead', async () => {
+    const real = Date.now;
+    const a = await device({ hat: { name: 'Hat', price: 10 } }, null);
+    Date.now = () => real() + 60 * MINUTE;
+    await a.core.backups.setPassphrase(PASSPHRASE);
+    Date.now = real;
+    await a.start();
+    const b = await device({});
+    await b.start({ passphrase: PASSPHRASE });
+    await b.core.backups.setPassphrase('quite new words here');
+    await b.put('hat', { price: 99 });
+    await b.look();
+    await a.look();
+    expect(a.status?.stage).toBe('passphrase');
+    expect(await a.sync.unlock('quite new words here')).toBeNull();
+    expect(a.things).toEqual(b.things);
+  });
+
+  it('never says synced while another device’s changes are under an older passphrase', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    await settleDown([a, b]);
+    await b.put('hat', { price: 12 });
+    await b.look();
+    await a.core.backups.setPassphrase('quite new words here');
+    await a.look();
+    expect(a.status).toMatchObject({ stage: 'problem', problem: expect.stringContaining('older passphrase') });
+    await b.sync.unlock('quite new words here');
+    await settleDown([a, b]);
+    expect([a.status?.stage, a.things]).toEqual(['synced', b.things]);
+  });
+
+  it('has to be turned on again after damaged data was put back, and says so', async () => {
+    const [a] = await devices() as [Device];
+    const { data } = a.core.real.get();
+    vi.stubGlobal('indexedDB', a.storage);
+    const database = await openDatabase(APP);
+    const current = await database.get('data', 'current');
+    if (!current) throw new Error('Nothing saved');
+    await database.put('data', { ...current, records: 'rubbish' as never }, 'current');
+    await a.open();
+    await a.core.real.replaceAll(data, null);
+    expect(a.status?.stage).toBe('lost');
+    await a.open();
+    expect(a.status?.stage).toBe('lost');
+  });
+
+  it('makes a new backup before it replaces anything if the last one was binned, or has another passphrase', async () => {
+    await (await device({ hat: { name: 'Hat', price: 10 } })).start();
+    const b = await device({ cup: { name: 'Cup', price: 3 } }, 'words from another device');
+    await b.core.drive.backUpNow();
+    await b.start({ passphrase: PASSPHRASE });
+    const [old] = google.in(APP, 'backup');
+    await b.start({ choice: 'drive' });
+    expect(google.in(APP, 'backup').filter(({ id }) => id !== old?.id)).toHaveLength(1);
+    const c = await device({ cup: { name: 'Cup', price: 3 } });
+    await c.start({ passphrase: PASSPHRASE });
+    await c.core.drive.backUpNow();
+    for (const file of google.in(APP, 'backup')) file.trashed = true;
+    await c.start({ choice: 'drive' });
+    expect(google.in(APP, 'backup')).toHaveLength(1);
+  });
+
+  it('keeps its name through many small changes', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    for (let i = 0; i < 40; i += 1) {
+      await a.put('hat', { price: i });
+      await a.look();
+    }
+    await b.look();
+    expect([syncFiles().length, Object.keys(b.saved.state.devices).length, b.things]).toEqual([4, 2, a.things]);
+  });
+
+  it('knows that one of the things every copy starts with was deleted', async () => {
+    const first = () => ({ food: { name: 'Food', price: 0 } });
+    const withFirst = async (things: Record<string, SavedRecord>) => {
+      const made = new Device();
+      made.kinds = { things: { ...kinds()['things'] as RecordKinds[string], first } };
+      return device(things, PASSPHRASE, made);
+    };
+    const a = await withFirst({ hat: { name: 'Hat', price: 1 } });
+    await a.remove('food');
+    expect(await a.start()).toEqual({ isDone: true });
+    const b = await withFirst({});
+    await b.start({ passphrase: PASSPHRASE });
+    expect(await b.start({ choice: 'drive' })).toEqual({ isDone: true });
+    ahead += 11 * MINUTE;
+    await settleDown([a, b]);
+    for (const one of [a, b]) expect([Object.keys(one.things), one.status?.repairedAt]).toEqual([['hat'], null]);
+  });
+
+  it('doesn’t ask over and over while something stops it', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    await a.core.backups.setPassphrase('quite new words here');
+    await a.look();
+    await b.put('hat', { price: 12 });
+    ahead += 2000;
+    await b.look();
+    google.asked.length = 0;
+    for (let i = 0; i < 10; i += 1) {
+      ahead += 500;
+      await b.core.drive.look();
+    }
+    expect(google.asked.filter((asked) => asked === 'GET /drive/v3/files').length).toBeLessThanOrEqual(1);
+    ahead += MINUTE;
+    google.asked.length = 0;
+    await b.sync.now();
+    expect(google.asked).toEqual(['GET /drive/v3/files']);
+  });
+
+  it('bins its own damaged files from under an old name, and lets the user forget a device that is gone', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    const { me } = a.saved.state;
+    await a.core.real.sync((state) => ({ ...(state.sync as SyncSaved), tried: [], arrived: [], whole: null, changes: null }));
+    await a.look();
+    expect(a.saved.former).toEqual([me]);
+    for (const file of syncFiles()) if (file.appProperties['device'] === me) Object.assign(file, { text: 'rubbish' });
+    await a.look();
+    expect(syncFiles().filter(({ appProperties }) => appProperties['device'] === me)).toHaveLength(0);
+    await b.look();
+    for (const file of syncFiles()) if (file.appProperties['device'] === a.saved.state.me) Object.assign(file, { text: 'rubbish' });
+    await b.look();
+    expect(b.status).toMatchObject({ stage: 'problem', deviceId: a.saved.state.me });
+    expect(await b.sync.forget(a.saved.state.me)).toBeNull();
+    expect(b.status?.stage).toBe('synced');
+  });
+
+  it('goes on with the others when Google refuses one file', async () => {
+    const [a, b, c] = await devices(3) as [Device, Device, Device];
+    await a.put('hat', { price: 50 });
+    await a.look();
+    await b.put('cup', { name: 'Cup', price: 1 });
+    await b.look();
+    const refused = new Set(syncFiles().filter(({ appProperties }) => appProperties['device'] === a.saved.state.me).map(({ id }) => id));
+    vi.stubGlobal('fetch', (address: string, options: RequestInit) => ([...refused].some((id) => address.includes(`/${id}?alt=media`)) ? Promise.resolve(new Response('{}', { status: 403 })) : google.fetch(address, options)));
+    await c.look();
+    expect(c.things['cup']).toEqual({ name: 'Cup', price: 1 });
+    expect(c.status?.stage).toBe('problem');
+  });
+
+  it('sends nothing with “Sync now” once it is off', async () => {
+    const [a] = await devices() as [Device];
+    await a.sync.stop();
+    await a.put('hat', { price: 12 });
+    const before = uploads();
+    await a.sync.now();
+    expect(uploads()).toBe(before);
   });
 });
 

@@ -260,7 +260,8 @@ describe('sending only what changed', () => {
   });
 
   it('tells the other device when only something from the start was missing', () => {
-    const [a, b] = [new Device('a', 1), new Device('b', 1, { things: {} })];
+    const [a, b] = [new Device('a', 1), new Device('b', 1)];
+    b.become({ ...b.state, records: { things: {} } });
     a.become(mergeCopy(a.state, plainCopy(b.state), kinds, 1));
     b.become({ ...b.state, seen: a.state.seen });
     expect(isDifferent(a.state, formats, b.state.seen, noteOf(b.state))).toBe(true);
@@ -333,7 +334,8 @@ describe('sending only what changed', () => {
   });
 
   it('sends the whole copy again if something changed that a small file wouldn’t show', () => {
-    const device = new Device('a', 1, { things: {} });
+    const device = new Device('a', 1);
+    device.become({ ...device.state, records: { things: {} } });
     device.send();
     device.edit({ main: { name: 'Main', price: 0, currency: 'AUD', labels: [] } });
     expect(needsWhole(device.sent)).toBe(true);

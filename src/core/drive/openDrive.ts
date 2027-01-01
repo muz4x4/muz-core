@@ -105,8 +105,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     google, real, backups, kinds, version: parts.version, repoName: config.repoName, device, now, account: () => (signIn.email() ?? '').toLowerCase(),
     folder: () => job(async () => google.folder(await google.list())),
     safetyCopy: () => job(async () => {
-      if (!isUpToDate() || waiting() > 0) await sendBackup();
-      await change((saved) => protect(saved, saved.newest));
+      // It looks in Drive for one that holds the same and that this passphrase opens, and only then makes no other.
+      await sendBackup();
+      await change((saved) => protect(saved, saved.newest, true));
     }),
   }) : null;
   let syncedAt: Timestamp | null = (await settings.get('syncedAt')) ?? null;
@@ -174,12 +175,14 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   };
   function isSyncDue(): boolean {
     if (!syncing || !isSyncOn() || !isRightAccount()) return false;
+    // What stops it won't be gone within a second.
+    if (syncing.stop()) return Math.abs(now() - lookedAt) >= Math.max(every.get(), SYNC_EVERY);
     return (syncing.isWaiting() && Math.abs(now() - (lastChange() ?? 0)) >= SEND_AFTER) || Math.abs(now() - lookedAt) >= every.get();
   }
   function syncStatus(): DriveState['sync'] {
     if (!syncing) return null;
     const kept = syncPlace();
-    const status = { isWaiting: false, syncedAt, device: null, problem: null, repairedAt: syncing.repairedAt() };
+    const status = { isWaiting: false, syncedAt, device: null, deviceId: null, problem: null, repairedAt: syncing.repairedAt() };
     if (kept === null) return { ...status, stage: 'ready' };
     if (kept === 'lost') return { ...status, stage: 'lost' };
     if (!isSyncOn()) return { ...status, stage: 'off' };
@@ -188,7 +191,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const isWaiting = syncing.isWaiting();
     const words = stop?.is === 'problem' ? stop.words : syncProblem;
     const stage = signIn.needsUser() ? 'sign-in' : stop && stop.is !== 'problem' ? stop.is : words ? 'problem' : isOffline ? 'offline' : isWaiting || lookedAt === 0 || !signIn.token() ? 'waiting' : 'synced';
-    return { ...status, stage, isWaiting, device: stop?.device ?? null, problem: words };
+    return { ...status, stage, isWaiting, device: stop?.device ?? null, deviceId: stop?.deviceId ?? null, problem: words };
   }
 
   function look(): DriveState {
@@ -325,6 +328,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return under as Promise<T | null>;
   }
 
+  /** For what the user asks for, which another window can't be doing already. */
+  const asked = (work: () => Promise<string | null>): Promise<string | null> =>
+    syncJob(async () => ({ refusal: await work() })).then((end) => (end ? end.refusal : 'Google Drive is busy in another window.'), textOf);
+
   /** Another window doing it is as good. */
   async function runSync(): Promise<void> {
     lookedAt = now();
@@ -362,11 +369,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   }
 
   /** Keeps a backup from before a restore. The first ones of a day stay, because the good one is most likely from before the first restore. */
-  function protect(saved: DriveRecord, id: string | null): DriveRecord {
+  function protect(saved: DriveRecord, id: string | null, isAlways = false): DriveRecord {
     // Those that are still kept stay in the list, because Restore gives the user their date.
     const kept = saved.beforeRestores.filter(({ at }) => Math.abs(now() - at) < KEPT_BEFORE_RESTORES_FOR);
     const today = kept.filter(({ at }) => localDate(at) === localDate(now()));
-    if (id === null || kept.some((one) => one.id === id) || today.length >= KEPT_BEFORE_RESTORES) return saved;
+    if (id === null || kept.some((one) => one.id === id) || (!isAlways && today.length >= KEPT_BEFORE_RESTORES)) return saved;
     return { ...saved, beforeRestores: [...kept, { id, at: now() }] };
   }
 
@@ -812,8 +819,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         return refusal;
       },
       now: () => syncJob(runSync).then(() => null, textOf),
-      unlock: (passphrase) => syncJob(() => syncing.unlock(passphrase)).catch(textOf),
-      startAgain: () => syncJob(() => syncing.startAgain()).catch(textOf),
+      unlock: (passphrase) => asked(() => syncing.unlock(passphrase)),
+      forget: (deviceId) => asked(() => syncing.forget(deviceId)),
+      startAgain: () => asked(() => syncing.startAgain()),
     },
     signIn: goToGoogle,
     async reconnect({ isAgain = false, isScreenFree = false } = {}) {

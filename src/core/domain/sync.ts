@@ -93,7 +93,13 @@ const nothingYet = (me: string, device: string): SyncState => ({ me, seen: { [me
 
 /** Begins syncing with what is on this device. `at` is when it was last changed. */
 export function beginSync(records: Records, kinds: RecordKinds, me: string, device: string, at: Timestamp): SyncState {
-  return noteChanges(nothingYet(me, device), {}, records, kinds, at);
+  return noteChanges(atStart(me, device, kinds), {}, records, kinds, at);
+}
+
+/** With what a new copy of the app starts with, so that one of those which is gone counts as deleted. */
+function atStart(me: string, device: string, kinds: RecordKinds): SyncState {
+  const records = Object.fromEntries(Object.entries(kinds).map(([name, kind]) => [name, Object.fromEntries(Object.entries(kind.first?.() ?? {}).map(([id, record]) => [id, begin(record, kind)]))]));
+  return { ...nothingYet(me, device), records };
 }
 
 /**
@@ -103,7 +109,9 @@ export function beginSync(records: Records, kinds: RecordKinds, me: string, devi
  */
 export function moveToSync(shared: Records, records: Records, kinds: RecordKinds, me: string, device: string, at: Timestamp): SyncState {
   const begun = Object.fromEntries(Object.entries(shared).map(([kind, saved]) => [kind, Object.fromEntries(Object.entries(saved).map(([id, record]) => [id, begin(record, kinds[kind])]))]));
-  return noteChanges({ ...nothingYet(me, device), records: begun }, {}, records, kinds, at);
+  const start = atStart(me, device, kinds);
+  const all = Object.fromEntries(Object.keys({ ...start.records, ...begun }).map((kind) => [kind, { ...start.records[kind], ...begun[kind] }]));
+  return noteChanges({ ...start, records: all }, {}, records, kinds, at);
 }
 
 const begin = (record: SavedRecord, kind: RecordKind | undefined): SyncedRecord => ({

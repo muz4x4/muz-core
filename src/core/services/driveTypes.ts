@@ -47,8 +47,9 @@ export interface SyncStatus {
   /** Whether this device has changes that the others can't get yet. */
   isWaiting: boolean;
   syncedAt: Timestamp | null;
-  /** For `passphrase` and `update`, the device that has a newer one, such as `iPad`. */
+  /** Which device it is about, such as `iPad`, and the name to `forget` it by. */
   device: string | null;
+  deviceId: string | null;
   problem: string | null;
   /** When syncing last put itself right. */
   repairedAt: Timestamp | null;
@@ -75,6 +76,8 @@ export interface DriveSync {
   now(): Promise<string | null>;
   /** After the passphrase was changed on another device. */
   unlock(passphrase: string): Promise<string | null>;
+  /** For a device that is no longer used, so its files can't be written again. They go to the Drive bin. */
+  forget(deviceId: string): Promise<string | null>;
   /** Reads everything again and puts right whatever differs, after a safety copy. */
   startAgain(): Promise<string | null>;
   /** How often to look for other devices' changes, in milliseconds. */

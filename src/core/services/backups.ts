@@ -103,7 +103,11 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
     isEncrypted: config.encrypt,
     hasPassphrase,
     suggestPassphrase,
-    setPassphrase: async (passphrase) => keepLock(await createLock(tidyPassphrase(passphrase))),
+    async setPassphrase(passphrase) {
+      const next = await createLock(tidyPassphrase(passphrase));
+      // Later than the one it replaces, even if that came from a device whose clock is ahead.
+      await keepLock({ ...next, madeAt: Math.max(next.madeAt, (lock?.madeAt ?? 0) + 1) });
+    },
     async prepare(store) {
       const refs = [...filesIn(store.get().data.records).values()];
       if (totalSize(refs) > MOST_IN_A_FILE) throw new TooManyFilesError();

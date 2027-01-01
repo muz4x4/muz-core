@@ -299,7 +299,7 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
         return howFar(session, bytes.length, at);
       });
     }
-    const whole = await findWhole(file.id, await sha256(bytes));
+    const whole = await findWhole(file.id, await sha256(bytes), folderId !== null);
     if (!whole) throw new DriveError('damaged');
     return whole;
   }

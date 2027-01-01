@@ -37,6 +37,10 @@ export interface SyncSaved {
   /** How far each other device's files have been read. `key` says which small file that was. */
   read: Record<string, ReadMark & { key: string }>;
   repairedAt: Timestamp | null;
+  /** Putting right didn't last, so it waits for the user. */
+  isStopped: boolean;
+  /** The names this device had before, whose files nobody writes any more. */
+  former: string[];
 }
 /** What is saved for a device that doesn't sync, or whose details couldn't be read and have to be made again. */
 export type SyncPlace = SyncSaved | 'lost' | null;
@@ -48,7 +52,7 @@ const KEPT_WHOLES = 20;
 const SHORT = 12;
 
 export const beginSaved = (state: SyncState, account: string, version: string, read: SyncSaved['read']): SyncSaved =>
-  ({ state, isOn: true, account, version, sent: null, whole: null, changes: null, lock: '', tried: [], arrived: [], told: {}, read, repairedAt: null });
+  ({ state, isOn: true, account, version, sent: null, whole: null, changes: null, lock: '', tried: [], arrived: [], told: {}, read, repairedAt: null, isStopped: false, former: [] });
 
 /** For every change to the state, whatever made it. */
 export const withState = (saved: SyncSaved, state: SyncState): SyncSaved =>
