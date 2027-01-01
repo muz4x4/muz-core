@@ -15,6 +15,10 @@ The number is the version of the app and of the core. An app takes a new core ve
   - Keep `from` in a draft, and ask with `changedMeanwhile` and `AskWhich` before saving over it, as `ItemEditor.tsx` does.
   - List `sync` in `unsavedScreens.ts`, as `safe`.
 
+## 0.6.3
+- **Update now goes straight to the newest version.** If a newer one came out while an older one was waiting, the app first switched to the older one. It now looks first, and waits up to 10 seconds for the newer one to arrive. With no connection, or if that takes longer, it switches to the one that was waiting.
+- By itself it still never cuts in: if you start something while it looks, the update waits again.
+
 ## 0.6.2
 - **Updates look again sooner.** If there's no connection when the app looks for a new version, it tries again after 10 seconds, 1 minute and 5 minutes. Before, it waited half an hour, or until you came back to the app.
 - After a download that failed, it also keeps trying if the next try gets no answer.

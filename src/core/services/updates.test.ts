@@ -155,6 +155,7 @@ it('reopens the app when the new version never takes over, as an iPhone can lose
   finish(registration.begin());
   await vi.advanceTimersByTimeAsync(5_000);
   updates.switchNow();
+  await vi.advanceTimersByTimeAsync(0);
   expect(registration.waiting?.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
   expect(reopen).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(3_000);
@@ -166,6 +167,7 @@ it('reopens once when the new version takes over', async () => {
   finish(registration.begin());
   await vi.advanceTimersByTimeAsync(5_000);
   updates.switchNow();
+  await vi.advanceTimersByTimeAsync(0);
   navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
   await vi.advanceTimersByTimeAsync(60_000);
   expect(reopen).toHaveBeenCalledTimes(1);
@@ -180,6 +182,118 @@ it('reopens the app when a download goes nowhere, but only at a quiet moment', a
   isQuiet = true;
   await vi.advanceTimersByTimeAsync(1_000);
   expect(reopen).toHaveBeenCalledTimes(1);
+});
+
+describe('when a newer version comes out while an older one waits', () => {
+  const SKIP = { type: 'SKIP_WAITING' };
+  async function startWaiting(mayReopen?: () => boolean) {
+    const updates = await start(mayReopen);
+    const older = registration.begin();
+    finish(older);
+    older.dispatchEvent(new Event('statechange'));
+    // The next look finds a newer one, which starts to download.
+    registration.update.mockImplementation(async () => void (registration.installing ?? registration.begin()));
+    return { updates, older };
+  }
+  const end = (state: 'installed' | 'redundant') => {
+    const worker = registration.installing as PretendWorker;
+    if (state === 'installed') finish(worker);
+    worker.state = state;
+    registration.installing = null;
+    worker.dispatchEvent(new Event('statechange'));
+    return worker;
+  };
+
+  it('goes straight to the newer one', async () => {
+    const { updates, older } = await startWaiting();
+    updates.switchNow();
+    await vi.advanceTimersByTimeAsync(5_000);
+    const newer = end('installed');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(newer.postMessage).toHaveBeenCalledWith(SKIP);
+    expect(older.postMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the newer one is slow', 10_000, () => undefined],
+    ['its download fails', 0, () => end('redundant')],
+    ['the browser never answers', 3_000, () => undefined],
+    ['there is no connection', 0, () => undefined],
+  ])('switches to the one that waits if %s', async (why, wait, next) => {
+    const { updates, older } = await startWaiting();
+    if (why === 'the browser never answers') registration.update.mockImplementation(() => new Promise(() => undefined));
+    if (why === 'there is no connection') registration.update.mockRejectedValue(new Error('Offline'));
+    updates.switchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    next();
+    if (wait > 0) {
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(older.postMessage).not.toHaveBeenCalled();
+    }
+    await vi.advanceTimersByTimeAsync(1);
+    expect(older.postMessage).toHaveBeenCalledWith(SKIP);
+  });
+
+  it('doesn’t cut in by itself on a user who begins something meanwhile, unless they then choose to update', async () => {
+    let isFree = true;
+    const { updates } = await startWaiting(() => isFree);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(updates.state.get().stage).toBe('downloading');
+    isFree = false;
+    const newer = end('installed');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(newer.postMessage).not.toHaveBeenCalled();
+    registration.update.mockImplementation(async () => undefined);
+    updates.switchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(newer.postMessage).toHaveBeenCalledWith(SKIP);
+  });
+
+  it('forgets that it was told once that came to nothing', async () => {
+    const updates = await startStillCutOff();
+    const online = fetchVersion.getMockImplementation() as () => Promise<Response>;
+    fetchVersion.mockRejectedValue(new Error('Offline'));
+    updates.switchNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updates.state.get().stage).toBe('current');
+    fetchVersion.mockImplementation(online);
+    sessionStorage.clear();
+    // The next version arrives, and while the app looks for a newer one the user begins something.
+    let answer = () => {};
+    registration.update.mockImplementation(() => new Promise((resolve) => { answer = () => resolve(undefined); }));
+    isHeld = false;
+    finish(registration.begin());
+    const worker = registration.waiting as unknown as PretendWorker;
+    worker.dispatchEvent(new Event('statechange'));
+    await vi.advanceTimersByTimeAsync(1_000);
+    isHeld = true;
+    answer();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(worker.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('goes ahead when told while it was already looking by itself', async () => {
+    let isFree = true;
+    const { updates } = await startWaiting(() => isFree);
+    await vi.advanceTimersByTimeAsync(1_000);
+    isFree = false;
+    updates.switchNow();
+    const newer = end('installed');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(newer.postMessage).toHaveBeenCalledWith(SKIP);
+  });
+
+  it('doesn’t cut in by itself on a touch meanwhile', async () => {
+    await startWaiting(() => true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    window.dispatchEvent(new Event('pointerdown'));
+    const newer = end('installed');
+    registration.update.mockImplementation(async () => undefined);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(newer.postMessage).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(newer.postMessage).toHaveBeenCalledWith(SKIP);
+  });
 });
 
 describe('when only the worker in use can see that the new version has arrived', () => {
@@ -299,10 +413,12 @@ it.each(['finds nothing', 'never answers', 'fails'])('says a published version i
   expect(registration.unregister).not.toHaveBeenCalled();
 });
 
+let isHeld = true;
 async function startStillCutOff() {
+  isHeld = true;
   (await start()).reopen();
   reopen.mockClear();
-  const updates = await start();
+  const updates = await start(() => !isHeld);
   await updates.check();
   expect(updates.state.get().stage).toBe('ready');
   return updates;
@@ -405,6 +521,7 @@ it('finds a download whose events were all missed', async () => {
   finish(new PretendWorker());
   expect(await updates.check()).toBe('found');
   updates.switchNow();
+  await vi.advanceTimersByTimeAsync(0);
   expect(registration.waiting?.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
 });
 

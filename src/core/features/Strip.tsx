@@ -44,6 +44,7 @@ function Messages() {
   const ready = useReadyUpdate();
 
   const ask = <Button look="dark" onClick={() => setIsAsking(true)}>Update now</Button>;
+  // In every answer below, or it would vanish and forget what was tapped once a newer version starts to arrive.
   const dialog = isAsking && <UpdateDialog onClose={() => setIsAsking(false)} />;
   if (ready && (failure || ready.ask || ready.isOverdue)) {
     return (
@@ -60,17 +61,23 @@ function Messages() {
     /** Such as `items`. */
     const what = shown.length === 1 && shown[0] ? shown[0].many.toLowerCase() : 'data';
     return (
-      <Bar tone="problem" title="The update didn’t work" buttons={<><Button look="dark" onClick={tryAgain}>Try again</Button>{screen !== 'backup' && <Button look="dark" onClick={() => go('backup')}>Back up</Button>}</>}>
-        Your data is safe, and is back as it was. You don’t need to do anything. You can look at your {what} and back up, and editing will return when a fixed version arrives.
-        <span style={{ display: 'block', marginTop: 6 }}>Why: {failure.reason}</span>
-      </Bar>
+      <>
+        <Bar tone="problem" title="The update didn’t work" buttons={<><Button look="dark" onClick={tryAgain}>Try again</Button>{screen !== 'backup' && <Button look="dark" onClick={() => go('backup')}>Back up</Button>}</>}>
+          Your data is safe, and is back as it was. You don’t need to do anything. You can look at your {what} and back up, and editing will return when a fixed version arrives.
+          <span style={{ display: 'block', marginTop: 6 }}>Why: {failure.reason}</span>
+        </Bar>
+        {dialog}
+      </>
     );
   }
   if (update.stage === 'downloading' && update.isSlow) {
     return (
-      <Bar tone="warning" title="A new version is slow to arrive" buttons={<Button look="dark" onClick={updates.reopen}>Try again now</Button>}>
-        {update.hasReopened ? 'Close the app fully, by swiping it away in the app switcher, then open it again.' : 'The app will try again by itself.'} Your data stays.
-      </Bar>
+      <>
+        <Bar tone="warning" title="A new version is slow to arrive" buttons={<Button look="dark" onClick={updates.reopen}>Try again now</Button>}>
+          {update.hasReopened ? 'Close the app fully, by swiping it away in the app switcher, then open it again.' : 'The app will try again by itself.'} Your data stays.
+        </Bar>
+        {dialog}
+      </>
     );
   }
   return <>{drive && <DriveMessages drive={drive} />}{dialog}</>;
