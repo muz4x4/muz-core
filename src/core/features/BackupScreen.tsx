@@ -29,13 +29,13 @@ export function BackupScreen() {
 }
 
 /** In place of Backup and Restore in the demo. The screen then shows the user's own. */
-export function InDemo({ what }: { what: 'Backup' | 'Restore' }) {
+export function InDemo({ what }: { what: 'Backup' | 'Restore' | 'Syncing' }) {
   const { drive, leaveDemo } = useCore();
   const isOn = drive?.state.get().isOn;
   return (
     <>
       <Message tone="plain">
-        <strong>You’re in the demo.</strong> {what} works only with your own data, so your backups don’t show here.{isOn && ' Your own data still backs up to Google Drive by itself.'}
+        <strong>You’re in the demo.</strong> {what} works only with your own data, so {what === 'Syncing' ? 'nothing here goes to your other devices' : 'your backups don’t show here'}.{isOn && ' Your own data still backs up to Google Drive by itself.'}
       </Message>
       <Button onClick={() => whenFree(leaveDemo)}>Leave the demo</Button>
     </>

@@ -9,11 +9,12 @@ import { Recovery, SaveProblem } from './Problems';
 import { RestoreScreen } from './RestoreScreen';
 import { useRoute } from './router';
 import { Strip } from './Strip';
+import { SyncScreen } from './SyncScreen';
 import { TopBar } from './TopBar';
 import { ViewOnly } from './ViewOnly';
 
 /** The core's own screens, by name. */
-const CORE_SCREENS: Record<string, () => ReactNode> = { backup: BackupScreen, restore: RestoreScreen, passphrase: PassphraseScreen };
+const CORE_SCREENS: Record<string, () => ReactNode> = { backup: BackupScreen, restore: RestoreScreen, passphrase: PassphraseScreen, sync: SyncScreen };
 
 interface Props {
   /** The names of the app's Help and Settings screens. They stay open to use while the data is view-only. */

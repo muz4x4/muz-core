@@ -17,7 +17,7 @@ export interface CoreConfig {
    * changed later. A backup file on the device follows `encrypt`.
    */
   files?: 'locked' | 'open';
-  /** Not finished yet, so it must be off. */
+  /** Offers to keep the user's devices the same, through their Google Drive. See docs/syncing.md before choosing it. */
   sync: boolean;
   /** Public. Never a client secret. */
   googleClientId?: string;
@@ -40,6 +40,5 @@ function configProblem({ repoName, appName, drive, sync, files, encrypt, googleC
   if (sync && !drive) return 'config.ts turns sync on without drive. Syncing works through Google Drive.';
   if (drive && !googleClientId) return 'config.ts turns drive on without a googleClientId.';
   if (files === 'locked' && !encrypt) return 'config.ts sets files to locked with encrypt off. The keys that open the files would then be there for anyone to read.';
-  if (sync) return 'config.ts turns sync on, but this version of the core can’t sync yet.';
   return null;
 }

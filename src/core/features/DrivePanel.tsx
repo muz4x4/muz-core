@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Drive } from '../services';
-import { Button, Card, Dialog, formatMoment, formatSize, Message, Note, Row } from '../ui';
+import { Button, Card, Dialog, formatMoment, formatSize, Message, Note, plural, Row, TickBox } from '../ui';
 import { useCore, useStore } from './hooks';
 import { go, whenFree } from './router';
+import { useSyncing } from './SyncParts';
 
 /** Shows how far a job has got, in the place of the button that started it. */
 export function DriveProgress({ drive }: { drive: Drive }) {
@@ -162,16 +163,34 @@ function NearlyFull({ drive }: { drive: Drive }) {
 /** A row at the end of the screen, away from the buttons that back up. Nothing shows until Drive is connected. */
 export function DriveDisconnect({ drive }: { drive: Drive }) {
   const { isOn, step } = useStore(drive.state);
+  const syncing = useSyncing(drive);
   const [isAsking, setIsAsking] = useState(false);
+  const [mayBin, setMayBin] = useState(false);
+  const [isWorking, setIsWorking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   if (!isOn) return null;
+
+  async function disconnect(): Promise<void> {
+    setIsWorking(true);
+    const refusal = mayBin && syncing ? await syncing.sync.leave() : null;
+    setProblem(refusal && `${refusal} Nothing was disconnected.`);
+    if (refusal === null) {
+      await drive.disconnect();
+      setIsAsking(false);
+    }
+    setIsWorking(false);
+  }
   return (
     <>
       <Row title="Disconnect Google Drive" detail="What is in your Drive stays there" onClick={() => { if (!step) setIsAsking(true); }} />
       {isAsking && (
         <Dialog label="Disconnect Google Drive?">
-          <p>This device stops backing up there. The backups already in your Drive stay.</p>
-          <Button look="danger" onClick={() => void drive.disconnect().then(() => setIsAsking(false))}>Disconnect</Button>
-          <Button look="link" onClick={() => setIsAsking(false)}>Cancel</Button>
+          <p>This device stops backing up{syncing?.isOn && ' and syncing'} there. The backups already in your Drive stay.</p>
+          {syncing?.isOn && syncing.status.waiting > 0 && <Message tone="warning"><strong>{plural(syncing.status.waiting, 'change')} here never reached your other devices.</strong> {syncing.status.waiting === 1 ? 'It stays' : 'They stay'} on this device.</Message>}
+          {syncing?.isOn && <TickBox isTicked={mayBin} onChange={setMayBin}>Also bin what this device shared for syncing. Your other devices keep their own data</TickBox>}
+          {problem && <Message tone="problem">{problem}</Message>}
+          <Button look="danger" disabled={isWorking} onClick={() => void disconnect()}>{isWorking ? 'Disconnecting…' : 'Disconnect'}</Button>
+          <Button look="link" disabled={isWorking} onClick={() => setIsAsking(false)}>Cancel</Button>
         </Dialog>
       )}
     </>

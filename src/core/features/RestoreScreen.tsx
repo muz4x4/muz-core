@@ -9,6 +9,7 @@ import { DriveCopies, sayHowLong, saySize, sayWhatIsIn } from './DriveCopies';
 import { useCore, useRollbackCopy, useStore, useWorkspace } from './hooks';
 import { PassphraseField } from './PassphraseField';
 import { go, goBack, goInstead, nameInstead, useRoute } from './router';
+import { useIsSyncOn } from './SyncParts';
 
 export function RestoreScreen() {
   const { failure } = useCore();
@@ -168,6 +169,7 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
   const lastChangeAt = chosen.from === 'file' ? chosen.opened.lastChangeAt : chosen.copy.document.backup.lastChangeAt;
   const copy = chosen.from === 'file' ? chosen.copy : undefined;
   const isEmpty = countRecords(current, kinds) === 0;
+  const isSynced = useIsSyncOn();
   const isNewerHere = backup.lastChangeAt !== null && backup.lastChangeAt > madeAt;
   const hasUnsaved = backup.firstUnsavedChangeAt !== null;
 
@@ -220,6 +222,8 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
       setIsWorking(false);
       return;
     }
+    // So that the restore knows of every change so far, and isn't mixed with them afterwards. Offline it is joined later.
+    if (isSynced) await drive?.sync?.now();
     const refusal = chosen.from === 'rollback' ? await restoreRollback(chosen.copy) : await backups.restore(real, chosen.opened, chosen.isRollback);
     if (refusal === null) return onRestored();
     real.dismissSaveProblem();
@@ -249,6 +253,7 @@ function Confirm({ chosen, onCancel, onRestored }: { chosen: Chosen; onCancel():
       {!isEmpty && <Changes here={current} backup={data} />}
       {!isEmpty && isNewerHere && <Message tone="problem"><strong>There are newer changes here.</strong> The last was {formatMoment(backup.lastChangeAt ?? 0)}. You’d lose everything since the copy was made.</Message>}
       {!isEmpty && <Message tone="warning"><strong>This replaces everything here now:</strong> {describeCounts(current, kinds)}. {hasUnsaved ? 'Some of it isn’t in any backup.' : 'What’s here is already backed up.'}</Message>}
+      {isSynced && <Message tone="warning"><strong>Your other devices change too.</strong> They sync with this one, so they get what’s in this backup.</Message>}
       {gone && gone.length > 0 && <Message tone="warning"><strong>{plural(gone.length, 'attached file')} can’t be brought back:</strong> {nameSome(gone.map(({ name }) => name))}. {gone.length === 1 ? 'It isn’t' : 'They aren’t'} whole in this backup. Everything else in it is.</Message>}
       {problem && <Message tone="problem">{problem}</Message>}
       {copy && drive && toBring.length > 0 && !isWorking && <NeedsGoogle drive={drive} />}

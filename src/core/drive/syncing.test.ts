@@ -10,9 +10,6 @@ import { takeAnswer, type SignInAnswer } from './googleSignIn';
 import { openDrive } from './openDrive';
 import { createPretendGoogle, type PretendGoogle } from './pretendGoogle';
 
-// Apps can't turn it on until it has its screens.
-vi.mock('../domain/config', async (original) => ({ ...(await original<object>()), checkConfig: () => undefined }));
-
 const APP = 'sync-app';
 const PASSPHRASE = 'made up words for tests';
 const MINUTE = 60_000;

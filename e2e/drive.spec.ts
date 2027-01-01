@@ -1,6 +1,7 @@
-import { expect, test, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
-import { createPretendGoogle, type PretendGoogle } from '../src/core/drive/pretendGoogle';
-import { addItem, backToList, choosePassphrase, PASSPHRASE, skipSetup } from './steps';
+import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
+import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
+import { connect, goThroughGoogle, light, moreOptions, pretend } from './googleSteps';
+import { addItem, backToList, PASSPHRASE } from './steps';
 
 /** A pretend Google, so this is no proof of the real one. The service worker is off, because it would hide requests from the tests. */
 test.use({ serviceWorkers: 'block' });
@@ -14,50 +15,7 @@ test.beforeEach(({ page }) => {
 });
 test.afterEach(({ page }) => expect(problems.get(page)).toEqual([]));
 
-const HEADERS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
-/** `answers` is what the sign-in page says each time, in order. The last one stays. */
-async function pretend(page: Page, google: PretendGoogle, answers: Record<string, string>[] = [{ access_token: 'good-pass', expires_in: '3600' }]) {
-  const visits: URLSearchParams[] = [];
-  await page.route('https://accounts.google.com/**', (route) => {
-    const asked = new URL(route.request().url()).searchParams;
-    visits.push(asked);
-    const answer = answers[Math.min(visits.length, answers.length) - 1];
-    const back = `${asked.get('redirect_uri')}#${new URLSearchParams({ state: asked.get('state') ?? '', scope: asked.get('scope') ?? '', ...answer })}`;
-    // A redirect given here isn't followed in every engine, so the pretend page moves on by itself.
-    return route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(back)})</script>` });
-  });
-  await page.route('https://www.googleapis.com/**', (route) => {
-    const request = route.request();
-    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: HEADERS });
-    const found = google.answer(request.url(), request.method(), request.headers()['authorization']?.replace('Bearer ', ''), request.postData() ?? '');
-    return found ? route.fulfill({ ...found, headers: HEADERS }) : route.abort();
-  });
-  return visits;
-}
-const light = (page: Page) => page.getByRole('button', { name: /^Backup: / });
-
-/**
- * Taps a button that goes to Google and straight back, and waits for the page that comes after. The screen before looks
- * the same, and moving the clock on while the page is leaving can wait for good in Safari's engine.
- */
-async function goThroughGoogle(page: Page, button: Locator): Promise<void> {
-  await page.evaluate(() => { document.documentElement.dataset['before'] = 'yes'; });
-  await button.click();
-  await expect(page.locator('html:not([data-before]) main')).toBeVisible();
-}
-
-async function connect(page: Page, passphrase = PASSPHRASE): Promise<void> {
-  await page.goto('./');
-  await skipSetup(page);
-  await addItem(page, 'Hat', '20');
-  await light(page).click();
-  await page.getByRole('button', { name: 'Set up Google Drive' }).click();
-  await choosePassphrase(page, passphrase);
-  await goThroughGoogle(page, page.getByRole('button', { name: 'Connect Google Drive' }));
-  await expect(page.getByRole('heading', { name: 'Restore', exact: true })).toBeVisible();
-}
 const backedUp = (page: Page) => page.getByText('in Google Drive. New changes go there by themselves.');
-const moreOptions = (page: Page) => page.getByRole('button', { name: 'More options' }).click();
 async function openAll(page: Page): Promise<void> {
   await moreOptions(page);
   await page.getByRole('button', { name: /^All backups/ }).click();

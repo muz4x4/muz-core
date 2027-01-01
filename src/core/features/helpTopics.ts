@@ -18,12 +18,12 @@ export interface HelpAnswer {
 }
 
 /** What this app has, and whether the user has connected Google Drive. */
-export type HelpFor = Pick<CoreConfig, 'appName' | 'encrypt' | 'drive' | 'files'> & { isDriveOn: boolean; /** Why the app wants an icon of its own. */ whyInstall: string };
+export type HelpFor = Pick<CoreConfig, 'appName' | 'encrypt' | 'drive' | 'files' | 'sync'> & { isDriveOn: boolean; /** Why the app wants an icon of its own. */ whyInstall: string };
 
 const some = (...points: (string | false | undefined)[]): string[] => points.filter((point): point is string => Boolean(point));
 
 /** The words every app shares. Say only what the core really does. */
-export function coreTopics({ encrypt, drive, files, isDriveOn, whyInstall }: HelpFor): HelpTopic[] {
+export function coreTopics({ encrypt, drive, files, sync, isDriveOn, whyInstall }: HelpFor): HelpTopic[] {
   return [
     {
       title: 'Backups',
@@ -37,7 +37,7 @@ export function coreTopics({ encrypt, drive, files, isDriveOn, whyInstall }: Hel
         encrypt && 'Keep your passphrase safe. Nobody can open your backups without it.',
       ),
       more: [
-        ...(drive ? driveHelp(files, encrypt) : []),
+        ...(drive ? driveHelp(files, encrypt, sync) : []),
         { title: 'Backing up to a file', points: some(`Tap Backup, then ${isDriveOn ? 'More options, then Back up to a file' : 'back up to a file'}. Keep the file somewhere other than this device, such as iCloud Drive.`, files && 'A file holds up to 100 MB of attached files.') },
         ...(encrypt ? [{ title: 'Passphrases', points: [
           'Each backup is locked with your passphrase before it leaves this device. A lost passphrase can’t be recovered.',
@@ -46,6 +46,7 @@ export function coreTopics({ encrypt, drive, files, isDriveOn, whyInstall }: Hel
         { title: 'An icon of its own', points: [`${whyInstall} You still need backups.`] },
       ],
     },
+    ...(drive && sync ? [syncHelp(encrypt)] : []),
     {
       title: 'Updates',
       simple: [
@@ -67,7 +68,7 @@ export function coreTopics({ encrypt, drive, files, isDriveOn, whyInstall }: Hel
   ];
 }
 
-const driveHelp = (files: CoreConfig['files'], isLocked: boolean): HelpTopic['more'] => [
+const driveHelp = (files: CoreConfig['files'], isLocked: boolean, isSynced: boolean): HelpTopic['more'] => [
   { title: 'When one is made', points: some(
     'About 20 seconds after your last change, while the app is open and online. It can’t back up while it’s closed. If nothing changed, there’s no new one.',
     files && 'Each attached file is sent once. Many or big ones take a while. If you leave the app, sending carries on when you come back. The light turns green once every file is there.',
@@ -82,9 +83,37 @@ const driveHelp = (files: CoreConfig['files'], isLocked: boolean): HelpTopic['mo
     files && `Attached files are ${files === 'open' ? 'ordinary files there' : 'locked too'}. They stay even after you delete what they belonged to, so older backups can bring them back. They take up room until you delete them there yourself, and then no backup can bring them back.`,
     'The Backup screen shows how much room your Drive has. If it fills up, backups there stop until you free some, and the app tells you.',
     'Google’s sign-in lasts about an hour. The app renews it by going to Google and straight back, so you may see a flicker. Sometimes only you can sign in, and then it asks you.',
-    'This is backup, not syncing. Each device still has its own data.',
+    isSynced ? 'Backups and syncing are separate. Syncing keeps your devices the same, mistakes too. Only a backup lets you go back.' : 'This is backup, not syncing. Each device still has its own data.',
   ) },
 ];
+
+const syncHelp = (isLocked: boolean): HelpTopic => ({
+  title: 'Syncing',
+  simple: some(
+    'Syncing keeps the app the same on all your devices. It’s your choice: open Settings, then Syncing, on each one.',
+    `Use the same Google account${isLocked ? ' and passphrase' : ''} on all of them.`,
+    'It works while the app is open and online. Changes made offline wait on that device until you open it there again.',
+    'If two devices change the same amount, the app keeps both and asks you which is right.',
+    'Syncing isn’t a backup. Something you delete on one device goes from the others too.',
+  ),
+  more: [
+    { title: 'The sign at the top', points: [
+      'Green arrows mean everything is synced. Grey ones mean it’s offline, or still sending. A yellow button means it needs you: tap it.',
+      'A change reaches another device the next time that one checks, usually within 30 seconds. You can choose how often it checks. Checking more often uses more data and battery.',
+    ] },
+    { title: 'When two devices change the same thing', points: [
+      'Different parts of it are joined. For the same part, the later change wins, except for amounts, which you’re asked about.',
+      'Syncing, under More options, lists what was replaced.',
+      'If one device deletes something that another has changed, it stays.',
+      'Undo stops at a change that came from another device.',
+    ] },
+    { title: 'If something goes wrong', points: some(
+      'The app compares your devices by itself. If they don’t match, it makes a backup, reads everything again and puts it right.',
+      'If that doesn’t last, it stops and says so. Open Syncing, then tap Start syncing again.',
+      isLocked && 'After you change the passphrase on one device, the others ask for the new one.',
+    ) },
+  ],
+});
 
 export function coreAnswers({ appName, encrypt, drive, isDriveOn }: HelpFor): HelpAnswer[] {
   const backup = { label: 'Open Backup', screen: 'backup' };

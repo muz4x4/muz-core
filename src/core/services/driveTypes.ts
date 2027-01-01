@@ -46,6 +46,8 @@ export interface SyncStatus {
   stage: SyncStage;
   /** Whether this device has changes that the others can't get yet. */
   isWaiting: boolean;
+  /** How many. */
+  waiting: number;
   syncedAt: Timestamp | null;
   /** Which device it is about, such as `iPad`, and the name to `forget` it by. */
   device: string | null;
@@ -78,6 +80,8 @@ export interface DriveSync {
   unlock(passphrase: string): Promise<string | null>;
   /** For a device that is no longer used, so its files can't be written again. They go to the Drive bin. */
   forget(deviceId: string): Promise<string | null>;
+  /** For a user who is leaving Google Drive. Turns syncing off here, and bins this device's own files there. */
+  leave(): Promise<string | null>;
   /** Reads everything again and puts right whatever differs, after a safety copy. */
   startAgain(): Promise<string | null>;
   /** How often to look for other devices' changes, in milliseconds. */

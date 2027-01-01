@@ -183,7 +183,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   function syncStatus(): DriveState['sync'] {
     if (!syncing) return null;
     const kept = syncPlace();
-    const status = { isWaiting: false, syncedAt, device: null, deviceId: null, problem: null, repairedAt: syncing.repairedAt() };
+    const status = { isWaiting: false, waiting: 0, syncedAt, device: null, deviceId: null, problem: null, repairedAt: syncing.repairedAt() };
     if (kept === null) return { ...status, stage: 'ready' };
     if (kept === 'lost') return { ...status, stage: 'lost' };
     if (!isSyncOn()) return { ...status, stage: 'off' };
@@ -192,7 +192,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     const isWaiting = syncing.isWaiting();
     const words = stop?.is === 'problem' ? stop.words : syncProblem;
     const stage = signIn.needsUser() ? 'sign-in' : stop && stop.is !== 'problem' ? stop.is : words ? 'problem' : isOffline ? 'offline' : isWaiting || lookedAt === 0 || !signIn.token() ? 'waiting' : 'synced';
-    return { ...status, stage, isWaiting, device: stop?.device ?? null, deviceId: stop?.deviceId ?? null, problem: words };
+    return { ...status, stage, isWaiting, waiting: syncing.waiting(), device: stop?.device ?? null, deviceId: stop?.deviceId ?? null, problem: words };
   }
 
   function look(): DriveState {
@@ -825,6 +825,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
       }).then(() => null, textOf),
       unlock: (passphrase) => asked(() => syncing.unlock(passphrase)),
       forget: (deviceId) => asked(() => syncing.forget(deviceId)),
+      leave: () => asked(() => syncing.leave()),
       startAgain: () => asked(() => syncing.startAgain()),
     },
     signIn: goToGoogle,

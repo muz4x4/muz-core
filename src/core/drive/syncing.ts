@@ -587,6 +587,11 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     return { isDone: true };
   }
 
+  function waiting(): number {
+    const kept = place();
+    return kept === null || kept === 'lost' ? 0 : Math.max(0, (kept.state.seen[kept.state.me] ?? 0) - (kept.sent?.confirmed ?? 0));
+  }
+
   return {
     run: () => run(),
     stop: () => stop,
@@ -598,10 +603,8 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     },
     repairedAt: () => repairedAt,
     /** Whether there are changes that the others can't get yet. */
-    isWaiting(): boolean {
-      const kept = place();
-      return kept !== null && kept !== 'lost' && (kept.state.seen[kept.state.me] ?? 0) > (kept.sent?.confirmed ?? 0);
-    },
+    isWaiting: () => waiting() > 0,
+    waiting,
     async start(answers: StartAnswers): Promise<StartAnswer> {
       try {
         return await begin(answers);
@@ -632,6 +635,12 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       if (pair && deviceId !== saved().state.me) await binFiles(pair);
       passedOver.delete(deviceId);
       await run();
+      return null;
+    },
+    async leave(): Promise<string | null> {
+      await save((kept) => ({ ...kept, isOn: false }));
+      const pair = pairsIn(await google.listSync()).get(saved().state.me);
+      if (pair) await binFiles(pair);
       return null;
     },
     /** What the app does by itself for devices that don't match, but asked for by the user, so whatever happened before. */

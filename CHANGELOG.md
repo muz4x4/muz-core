@@ -2,6 +2,17 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.7.0
+- **Syncing, to try out.** The same list on your iPad and iPhone, through your own Google Drive. It's off until you turn it on: open Settings, then **Syncing**, on each device. A change goes within a few seconds, and the other device picks it up when it next checks, every 30 seconds unless you choose otherwise.
+- **A sign at the top** shows once syncing is on. Green arrows mean synced, grey ones offline or still sending, and a yellow button means it needs you.
+- **Two different amounts are never guessed at.** If both devices changed one before seeing the other's change, the app keeps both and asks.
+- **If your devices stop matching,** the app notices, makes a backup, reads everything again and puts it right.
+- **A new backup passphrase** always counts as newer than the one before, even if a device's clock is wrong.
+- For apps:
+  - `sync: true` in `config.ts` now works. Every field needs a joining rule. New apps start with it off.
+  - `fields` on a kind of data says what each field is called, and how to write its value, in the questions about two values.
+  - List `sync` in `unsavedScreens.ts`, as `safe`.
+
 ## 0.6.2
 - **Updates look again sooner.** If there's no connection when the app looks for a new version, it tries again after 10 seconds, 1 minute and 5 minutes. Before, it waited half an hour, or until you came back to the app.
 - After a download that failed, it also keeps trying if the next try gets no answer.

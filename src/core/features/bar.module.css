@@ -4,8 +4,13 @@
 .logo span { display: none; }
 .pill { flex: none; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border-radius: 22px; background: var(--card); font-size: 15px; font-weight: 600; white-space: nowrap; }
 .pill[data-ready='true'] { background: var(--warn); color: var(--ink-dark); }
+.sync { min-width: 44px; justify-content: center; }
+.sync span { display: none; }
+.sync[data-look='good'] svg { color: var(--up); }
+.sync[data-look='busy'] svg { color: var(--muted); }
+.sync[data-look='problem'] { background: var(--warn); color: var(--ink-dark); }
 .gear { margin-left: auto; }
-@media (min-width: 600px) { .logo span { display: inline; } }
+@media (min-width: 600px) { .logo span { display: inline; } .sync span { display: inline; } }
 @media (max-width: 359px) { .bar { gap: 6px; padding: 8px; } .pill { padding: 0 9px; font-size: 14px; } }
 
 .strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.35; }

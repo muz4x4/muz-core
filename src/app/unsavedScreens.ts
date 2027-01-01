@@ -15,6 +15,8 @@ export const SCREENS = {
   backup: 'holds',
   restore: 'holds',
   passphrase: 'holds',
+  // Its questions hold an update by themselves while they are open.
+  sync: 'safe',
 } as const satisfies Record<string, 'safe' | 'holds'>;
 
 export type ScreenName = keyof typeof SCREENS;
