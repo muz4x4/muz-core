@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { backupStatus } from '../domain';
-import type { Drive } from '../services';
+import type { Drive, DriveLooking } from '../services';
 import { Button, Dialog, Icon, IconButton, Light } from '../ui';
 import styles from './bar.module.css';
 import { useCore, useNow, useStore, useWorkspace } from './hooks';
@@ -15,7 +15,8 @@ const open = (screen: string) => {
 /** On every screen, always in the same order. The gear is always far right. */
 export function TopBar({ about, settings }: { /** The names of the app's screens. */ about: string; settings: string }) {
   const { config, drive } = useCore();
-  const isReal = useWorkspace().mode === 'real';
+  const { mode, whose } = useWorkspace();
+  const isReal = mode === 'real';
   return (
     <div className={styles.bar}>
       <button type="button" className={styles.logo} aria-label={`About ${config.appName}, and Help`} onClick={() => open(about)}>
@@ -24,6 +25,7 @@ export function TopBar({ about, settings }: { /** The names of the app's screens
       <VersionButton />
       {isReal && <BackupLight />}
       {isReal && drive?.sync && <SyncSign drive={drive} />}
+      {mode === 'looking' && whose && drive?.looking && <LookedSign key={whose} id={whose} drive={drive} looking={drive.looking} />}
       <span className={styles.gear}><IconButton icon="settings" label="Settings" onClick={() => open(settings)} /></span>
     </div>
   );
@@ -51,6 +53,29 @@ function SyncSign({ drive }: { drive: Drive }) {
   if (!syncing || (screen === 'setup' && syncing.status.stage === 'ready' && !syncing.status.isStarting)) return null;
   const sign = saySync(syncing);
   return <button type="button" className={`${styles.pill} ${styles.sync}`} data-look={sign.look} aria-label={sign.look === 'off' ? 'Syncing: off' : `Syncing: ${sign.words.toLowerCase()}`} onClick={() => open('sync')}><Icon name={sign.look === 'off' ? 'sync-off' : 'sync'} size={18} weight={2.5} /><span>{sign.words}</span></button>;
+}
+
+/** Long enough for a check that is only slow. */
+const STALE_AFTER = 90_000;
+
+/**
+ * In place of the user's own signs while another person's data is open. An eye and the colour of their bar, so that it
+ * isn't taken for the user's own syncing. A tap checks now.
+ */
+function LookedSign({ id, drive, looking }: { id: string; drive: Drive; looking: DriveLooking }) {
+  const { owner, checkedAt, isOffline, problem } = useStore(looking.state);
+  const { needsUser, hasPass } = useStore(drive.state);
+  const now = useNow(10_000);
+  const [isAsking, setIsAsking] = useState(false);
+  // What is on the device opens before it has been checked, so that can't say it is up to date.
+  const isStale = checkedAt === null || now - checkedAt > Math.max(STALE_AFTER, 2 * (drive.sync?.every.get() ?? 0));
+  const [look, words] = isAsking ? ['busy', 'Checking…'] : problem || needsUser ? ['problem', 'Can’t check'] : isOffline || (isStale && !hasPass) ? ['busy', 'Not connected'] : isStale ? ['busy', 'Checking…'] : ['good', 'Up to date'];
+  async function ask(): Promise<void> {
+    setIsAsking(true);
+    await Promise.all([looking.check(id), new Promise((resolve) => setTimeout(resolve, SHOW_FOR))]);
+    setIsAsking(false);
+  }
+  return <button type="button" className={`${styles.pill} ${styles.looked}`} data-look={look} aria-label={`${owner ? `${owner}’s` : 'Their'} data: ${words.toLowerCase()}. Check now`} onClick={() => { if (!isAsking) void ask(); }}><Icon name="eye" size={18} weight={2.5} /><span>{words}</span></button>;
 }
 
 /** Always in view, because tapping it is the way out of a stuck update. */

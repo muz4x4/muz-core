@@ -2,6 +2,12 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.15.1
+- **Inviting somebody is clearer.** The whole message shows on the screen, with the steps in Google's own list. Copy it, or choose an app to send it. It is copied either way, because Messages can open without it.
+- **Before Google's list opens,** the app shows each step there: say yes, Shared with me, the file, Insert.
+- **A sign with an eye** at the top says whether the other person's data is up to date. Tap it to check now.
+- **Leaving the demo goes back to the person's data you were looking at.** It went to your own.
+
 ## 0.15.0
 - **The app warns you if this device's clock is wrong,** by 2 minutes or more. When two devices change the same thing, the later change wins, so a wrong clock could pick the wrong one. Setup and the Syncing screen say how to fix it, and other screens do once syncing is on. Nobody with a right clock sees anything new.
 - **Help, under Syncing, explains the clock** and where to set it on an iPhone, iPad or laptop.

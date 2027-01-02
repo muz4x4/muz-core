@@ -45,7 +45,7 @@ export function NotYours({ what }: { what: 'Backup' | 'Restore' | 'Syncing' | 'S
       <Message tone="plain">
         <strong>You’re in the demo.</strong> {what} works only with your own data, so {what === 'Syncing' ? 'nothing here goes to your other devices' : what === 'Showing it to others' ? 'nobody sees what is here' : 'your backups don’t show here'}.{isOn && ' Your own data still backs up to Google Drive by itself.'}
       </Message>
-      <Button onClick={() => whenFree(leaveDemo)}>Leave the demo</Button>
+      <Button onClick={() => whenFree(() => { leaveDemo(); leaveLooking(); })}>Leave the demo</Button>
     </>
   );
 }

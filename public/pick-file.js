@@ -33,7 +33,7 @@
     const all = new picker.DocsView(picker.ViewId.DOCS).setLabel('Everything shown to you').setOwnedByMe(false).setMode(picker.DocsViewMode.LIST);
     const open = () => {
       again.hidden = true;
-      says.textContent = given.file ? 'Tap the file, then Select.' : 'Tap the file with their name, then Select.';
+      says.textContent = given.file ? 'Tap the file, then Select or Insert.' : 'Tap the file with their name, then Select or Insert.';
       new picker.PickerBuilder().addView(one).addView(all)
       .setOAuthToken(given.token).setDeveloperKey(given.key).setAppId(given.project)
       .setTitle('Choose the file')

@@ -35,14 +35,15 @@ One person changes things, on any of their own devices. Anyone they let in can l
 2. **Block keeps them on the owner's list,** and **Let back in** is one tap. Remove takes them off the list.
 3. Who is blocked, and since when anybody could look or was blocked, is in a file of its own, of role `people`. It is locked with the shown copy's key and shared with nobody, and all the owner's devices use it. If it is lost, only those two things are forgotten.
 4. **Once nobody can look, the copy is emptied but stays** (`isPaused`). A new file would mean a new link, and everybody picking it again. The data goes back in before anybody is let in.
-5. **What the owner can't see:** whether somebody has opened the link, or when they last looked. Whoever looks writes nothing to the owner's Drive.
+5. **Telling them** (`Invitation` in `PeopleScreen.tsx`). The screen shows the whole message, with Copy first. On a real iPad, Messages opened from the share sheet without the text (2 January 2027). Why isn't known, so sharing copies it too.
+6. **What the owner can't see:** whether somebody has opened the link, or when they last looked. Whoever looks writes nothing to the owner's Drive.
 
 ## 5. Looking
 **First, the icon.** On a phone or tablet where the app isn't open from its own icon, the steps for that come first, because an iPhone's or iPad's browser shares nothing with the icon (`besideTheApp`). Restore does the same before setup, and all of them warn that the icon would open empty (`IconFirst.tsx`). The user can carry on in the browser. Inside another app's own browser, such as Messenger's, they can't, because Google lets nobody sign in there.
 
 **Then the account.** Before anything is chosen, the screen names the Google account that is signed in and asks whether it is the one that was invited (Muz, 2 January 2027). Google can't say who the owner invited until the file opens. So the steps the owner sends name that email.
 
-**With `'open'`, without a link:** the app asks Google for the files of the shown copy's type that others own and that it may open. One picked on another device should be there already. If there is none, the user picks one in Google's list, limited to that type with `setMimeTypes` or `mimetypes`. Google's pages don't say whether a made-up type works there, so a second button shows every file, and the owner can still send a link. A locked copy found this way asks for the link.
+**With `'open'`, without a link:** the app asks Google for the files of the shown copy's type that others own and that it may open. One picked on another device should be there already. If there is none, the user picks one in Google's list, limited to that type with `setMimeTypes` or `mimetypes`. Google's pages don't say whether a made-up type works there, so a second button shows every file, and the owner can still send a link. On Google's sign-in pages the list opens on the user's own files, and nothing can be asked of it to change that: Muz had to approve, open **Shared with me**, tap the file and tap **Insert** (a real iPad, 2 January 2027). So the app shows those steps first. With `googlePickerKey`, the app's own page asks for shared files only (`setOwnedByMe(false)`), which should need no tab. That isn't tried with a real key yet. A locked copy found this way asks for the link.
 
 **With a link:**
 1. The app signs in, and asks Google for the file. Under the `drive.file` permission an app sees a file only once its user has picked it, so the first time, each person picks it in Google's own list. There are two ways, and both can be told to show only the file that the link is for:
@@ -57,8 +58,8 @@ One person changes things, on any of their own devices. Anyone they let in can l
 ## 6. Several people's data on one device
 1. Each person's data is in a place of its own, `lookedData:<id>`, apart from the others' and from the user's own. `lookedLists` says who they are. Only the one that is open is in memory.
 2. **The switcher** is under the top bar on every screen once somebody has let the user look, and not before. It has the name of whoever's data is open. A tap opens the list, My data first. Another person's also has its own colour, the words "View only" and a **My data** button (Muz, 2 January 2027).
-3. What is on the device opens at once, offline too, and is then checked.
-4. **The app opens on whatever was open last** (`lookingAt`).
+3. What is on the device opens at once, offline too, and is then checked. In place of the user's own backup and sync signs, one with an eye says **Up to date**, **Checking…**, **Not connected** or **Can't check**, and checks when tapped (Muz, 2 January 2027). It says up to date only if a check got through in the last minute and a half, or within two of the user's own checking times.
+4. **The app opens on whatever was open last** (`lookingAt`). Leaving the demo goes back there too, also if the app was closed or updated meanwhile, and to the user's own data if that person has stopped showing it (Muz, 2 January 2027).
 5. The one list that 0.10 could keep, `lookedAt`, is moved to the new places when 0.11 first opens. It is taken out only once it is safe there.
 
 ## 7. In the app's screens
@@ -67,6 +68,6 @@ One person changes things, on any of their own devices. Anyone they let in can l
 3. Backup, Restore, Syncing and People who can look work only with the user's own data.
 
 ## 8. Still to do
-1. A trial with two real Google accounts, on a real iPhone and iPad. Limiting Google's list to the app's own type, finding the file on a second device, and letting somebody back in can't be tested without them.
+1. The rest of the trial with two real Google accounts. On 2 January 2027 a real iPad chose another person's file in Google's list and showed their data. Limiting Google's list to the app's own type, finding the file on a second device, and letting somebody back in are still to be seen.
 2. Attached files. They are shown by name only. Sharing them must change the clean-up in `clearing.ts` first ([big-backups.md](big-backups.md), section 4).
 3. Choosing what each person sees. Everyone sees everything.

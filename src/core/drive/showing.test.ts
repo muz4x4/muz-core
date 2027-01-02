@@ -122,6 +122,49 @@ it('shows a friend everything, view only, and then each change', async () => {
   expect(friend.core.real.get().data.records['things']).toEqual({});
 });
 
+it('comes back from the demo to the person who was open, also once the app has opened afresh', async () => {
+  const from = await owner('Hat');
+  const friend = await friendOf(from);
+  friend.core.setSetup('done');
+  const open = () => { const { mode, data } = friend.core.workspace.get(); return [mode, ...Object.keys(data.get().data.records['things'] ?? {})]; };
+  friend.core.enterDemo();
+  // As its Reset button does.
+  friend.core.enterDemo();
+  await from.put('Scarf');
+  await from.wait();
+  await friend.wait();
+  expect(open()).toEqual(['demo']);
+  friend.core.leaveDemo();
+  await friend.wait();
+  expect(open()).toEqual(['looking', 'Hat', 'Scarf']);
+
+  // An update opens the app afresh in the demo.
+  friend.core.enterDemo();
+  await friend.wait(1);
+  vi.spyOn(Storage.prototype, 'clear').mockImplementationOnce(() => undefined);
+  await friend.open();
+  expect(open()).toEqual(['demo']);
+  friend.core.leaveDemo();
+  expect(open()).toEqual(['looking', 'Hat', 'Scarf']);
+
+  // Closing the app ends the demo.
+  friend.core.enterDemo();
+  await friend.wait(1);
+  await friend.open();
+  expect(open()).toEqual(['looking', 'Hat', 'Scarf']);
+
+  // From the user's own data, and once the other person's has gone, it goes to their own.
+  friend.core.leaveLooking();
+  friend.core.enterDemo();
+  friend.core.leaveDemo();
+  expect(open()).toEqual(['real']);
+  friend.core.enterLooking();
+  friend.core.enterDemo();
+  await friend.core.drive.looking.end(views()[0]?.id ?? '');
+  friend.core.leaveDemo();
+  expect(open()).toEqual(['real']);
+});
+
 it('asks only for the fingerprint, and fetches the file only when it has changed', async () => {
   const from = await owner('Hat');
   const friend = await friendOf(from);

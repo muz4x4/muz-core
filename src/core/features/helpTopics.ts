@@ -94,8 +94,8 @@ const showingHelp = (files: CoreConfig['files'], isOpen: boolean): HelpTopic => 
   title: 'Letting others look',
   simple: [
     'You can let other people see everything you have here. They can’t change any of it.',
-    `Open Settings, then People who can look. Type the email of their Google account${isOpen ? ', then tell them it’s ready' : ', then send them the link'}.`,
-    `They open this app, tap Look at someone’s data, ${isOpen ? 'sign in with that account, and choose the file with your name' : 'and paste the link'}.`,
+    `Open Settings, then People who can look. Type the email of their Google account. Then send them the message it shows, which has every step.`,
+    `They open this app, tap Look at someone’s data, ${isOpen ? 'sign in with that account, and choose the file with your name' : 'and paste the message'}.`,
   ],
   more: [
     { title: 'If you show yours', points: some(
@@ -107,8 +107,9 @@ const showingHelp = (files: CoreConfig['files'], isOpen: boolean): HelpTopic => 
       files && 'They see the names of attached files, but can’t open them.',
     ) },
     { title: 'If you look at someone else’s', points: [
-      'The first time, Google asks you to choose the file, so that the app may open it.',
+      'The first time, Google asks you to choose the file, so that the app may open it. Say yes if it asks for permission. Then tap the Shared with me tab, tap the file with their name, and tap Insert or Select.',
       'The app checks for changes every 30 seconds while it’s open, and downloads only when something has changed. Offline, you see the last copy.',
+      'The sign with an eye at the top says whether their data is up to date. Tap it to check now.',
       'The bar at the top says whose it is, when it last changed and when it was last checked. Your own data stays apart: tap My data to go to it.',
     ] },
   ],

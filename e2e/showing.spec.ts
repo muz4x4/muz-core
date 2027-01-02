@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from '@playwright/test';
 import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
 import { connect, goThroughGoogle, pretend } from './googleSteps';
 import { addItem, backToList, skipSetup } from './steps';
@@ -25,9 +25,27 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   await page.getByRole('button', { name: 'Invite' }).click();
   await expect(page.getByRole('heading', { name: `${FRIEND} can look now` })).toBeVisible();
   await expect(page.getByText('The copy they see isn’t locked with your passphrase.')).toBeVisible();
-  await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: (what: { text: string }) => { document.title = what.text; return Promise.resolve(); } }); });
-  await page.getByRole('button', { name: 'Send them these steps' }).click();
-  await expect.poll(() => page.title()).toContain(`sign in to Google as ${FRIEND}.`);
+  const message = page.getByRole('group', { name: 'The message' });
+  await expect(message).toContainText(`3. Sign in to Google as ${FRIEND}.`);
+  await expect(message).toContainText('then the “Shared with me” tab, then the file with my name, then Insert.');
+  // Messages on a real iPad opened empty, so sharing copies it as well.
+  await page.evaluate(() => {
+    const sent: string[] = [];
+    Object.assign(window, { sent });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => { sent.push(text); return Promise.resolve(); } } });
+    Object.defineProperty(navigator, 'share', { value: ({ text }: { text: string }) => { sent.push(text); return Promise.resolve(); } });
+  });
+  const sent = () => page.evaluate(() => (window as unknown as { sent: string[] }).sent);
+  await page.getByRole('button', { name: 'Copy the message' }).click();
+  await expect(page.getByText(/^Now open Messages/)).toBeVisible();
+  const shareIt = page.getByRole('button', { name: 'Choose an app to send it' });
+  // The button is there only where the browser can share, so the card is opened afresh.
+  await page.getByRole('button', { name: 'Show invitation' }).click();
+  await shareIt.click();
+  await expect(page.getByText(/^It’s copied too/)).toBeVisible();
+  const [first, ...others] = await sent();
+  expect(others).toEqual([first, first]);
+  expect(first).toBe(await message.innerText());
   const [view] = google.in('muz-core', 'view');
 
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
@@ -37,6 +55,9 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   await pastTheIcon(other);
   await goThroughGoogle(other, other.getByRole('button', { name: 'Sign in with Google' }));
   const choose = other.getByRole('button', { name: 'Choose their data' });
+  // Google opens on the user's own files, so without these steps the file seems to be missing.
+  await expect(other.getByRole('listitem').filter({ hasText: 'Shared with me' })).toBeVisible();
+  await expect(other.getByRole('listitem').filter({ hasText: 'Tap Insert. It may say Select.' })).toBeVisible();
   // The wrong account is easy to miss, so it is named before anything is chosen.
   await expect(other.getByText(`You’re signed in as ${FRIEND}.`)).toBeVisible();
   await other.getByRole('button', { name: 'No, use another Google account' }).click();
@@ -54,6 +75,17 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   await expect(other.getByText('View only.')).toBeVisible();
   await expect(other.getByRole('button', { name: 'Add item' })).toHaveCount(0);
   await expect(other.getByRole('button', { name: /^Backup: / })).toHaveCount(0);
+  // Their data has a sign of its own, in place of the user's.
+  const sign = (state: string) => other.getByRole('button', { name: `Made-up Owner’s data: ${state}. Check now` });
+  await expect(sign('up to date')).toBeVisible();
+  const cutOff = (route: Route) => route.abort();
+  await other.route('https://www.googleapis.com/**', cutOff);
+  await sign('up to date').click();
+  await expect(sign('checking…')).toBeVisible();
+  await expect(sign('not connected')).toBeVisible();
+  await other.unroute('https://www.googleapis.com/**', cutOff);
+  await sign('not connected').click();
+  await expect(sign('up to date')).toBeVisible();
   await hat.click();
   await expect(other.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
   await backToList(other);
@@ -107,12 +139,11 @@ async function lookingAtTwo(browser: Browser, page: Page, use: BrowserContextOpt
   await connect(page);
   await page.evaluate(() => { location.hash = '#/people'; });
   await page.getByLabel('Their Google account’s email').fill(FRIEND);
-  await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: (what: { text: string }) => { document.title = what.text; return Promise.resolve(); } }); });
   await page.getByRole('button', { name: 'Invite' }).click();
-  await page.getByRole('button', { name: 'They can’t find it. Send a link instead' }).click();
-  await page.getByRole('button', { name: 'Send the link' }).click();
-  await expect.poll(() => page.title()).toContain('#/look/');
-  const code = decodeURIComponent((await page.title()).split('#/look/')[1] ?? '');
+  await page.getByRole('button', { name: 'They can’t find my file. Put a link in the message' }).click();
+  const message = page.getByRole('group', { name: 'The message' });
+  await expect(message).toContainText('#/look/');
+  const code = decodeURIComponent((await message.innerText()).split('#/look/')[1] ?? '').trim();
   const [view] = google.in('muz-core', 'view');
   if (!view) throw new Error('No copy was made.');
   const second = google.put({ ...view, id: 'second', ownerName: 'Kim Made-up', ownerEmail: 'kim' });
@@ -189,7 +220,7 @@ test('Google’s file list gets what it needs, and goes back to the app', async 
   await page.goto('./');
   await page.evaluate(() => sessionStorage.setItem('muz-core:pick', JSON.stringify({ token: 'good-pass', key: 'made-up', project: '123', file: 'file-1', code: `file-1.${'A'.repeat(43)}` })));
   await page.goto('pick-file.html');
-  await expect(page.getByText('Tap the file, then Select.')).toBeVisible();
+  await expect(page.getByText('Tap the file, then Select or Insert.')).toBeVisible();
   const calls = await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
   for (const call of [['setFileIds', 'file-1'], ['setOAuthToken', 'good-pass'], ['setDeveloperKey', 'made-up'], ['setAppId', '123']]) expect(calls).toContainEqual(call);
   expect(await page.evaluate(() => sessionStorage.getItem('muz-core:pick'))).toBeNull();
@@ -206,7 +237,7 @@ test('Google’s file list gets what it needs, and goes back to the app', async 
   // Without a link it can't know which file, so it asks for the app's own type.
   await page.evaluate(() => sessionStorage.setItem('muz-core:pick', JSON.stringify({ token: 'good-pass', key: 'made-up', project: '123', file: null, type: 'application/vnd.muz-core.shown', code: 'add' })));
   await page.goto('pick-file.html');
-  await expect(page.getByText('Tap the file with their name, then Select.')).toBeVisible();
+  await expect(page.getByText('Tap the file with their name, then Select or Insert.')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls)).toContainEqual(['setMimeTypes', 'application/vnd.muz-core.shown']);
   await pick('file-3');
   await expect(page).toHaveURL(/#\/look\/add$/);

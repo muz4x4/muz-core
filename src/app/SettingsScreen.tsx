@@ -21,7 +21,7 @@ export function SettingsScreen() {
           {!isDemo && drive?.looking && <Row title="Look at someone’s data" detail="A list that somebody shows you" onClick={() => go('look')} />}
           {isReal && !failure && <Row title={isSetUp ? 'Setup' : 'Finish setup'} detail={drive ? 'An icon, a passphrase and Google Drive' : 'An icon and a passphrase'} onClick={() => go('setup')} />}
           {!failure && (isDemo
-            ? <Row title="Leave the demo" detail="Go back to your own list" onClick={() => { leaveDemo(); go(''); }} />
+            ? <Row title="Leave the demo" detail="Go back to what was open before" onClick={() => { leaveDemo(); go(''); }} />
             : <Row title="Try the demo" detail="Made-up data, kept apart from yours" onClick={() => { enterDemo(); go(''); }} />)}
           <Row title="Help" detail="How it works, and where your data is" onClick={() => go('help')} />
           <Row title={`Version ${version}`} detail="Check for a new version" onClick={() => setIsAskingUpdate(true)} />
