@@ -2,6 +2,9 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.12.1
+- **The version number is on the first screen too,** before anything is set up, and on Look at someone's data and Restore when they are opened from there. Tap it to check for a new version. Updates already arrived there by themselves, and now a test checks it.
+
 ## 0.12.0
 - **Nothing to send when you let somebody look.** Type their Google account's email and tell them it's ready. They open the app, tap **Look at someone's data**, sign in, and choose the file with your name, once. On their other devices the app should find it by itself.
 - **The copy they look at is now protected by Google's sharing only,** not by a lock of its own, and the screen says so. Your own data, syncing and backups stay locked with your passphrase.

@@ -52,7 +52,7 @@ function SyncSign({ drive }: { drive: Drive }) {
 }
 
 /** Always in view, because tapping it is the way out of a stuck update. */
-function VersionButton() {
+export function VersionButton() {
   const { version, updates } = useCore();
   const [isOpen, setIsOpen] = useState(false);
   const isReady = useStore(updates.state).stage === 'ready';
