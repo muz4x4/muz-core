@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from '@playwright/test';
 import { createPretendGoogle, type PretendGoogle } from '../src/core/drive/pretendGoogle';
-import { connect, goThroughGoogle, moreOptions, pretend } from './googleSteps';
+import { connect, goThroughGoogle, LOCKED_APP, moreOptions, pretend } from './googleSteps';
 import { addItem, backToList, choosePassphrase, PASSPHRASE, skipSetup } from './steps';
 
 /** Two devices and a pretend Google, so this is no proof of the real one. */
-test.use({ serviceWorkers: 'block' });
+test.use({ baseURL: LOCKED_APP, serviceWorkers: 'block' });
 
 const sign = (page: Page) => page.getByRole('button', { name: /^Syncing: / });
 const openSync = (page: Page) => page.evaluate(() => { location.hash = '#/sync'; });
@@ -54,7 +54,7 @@ async function pair(page: Page, browser: Browser, use: object, google: PretendGo
 
 /** A second device, signed in, with a passphrase of its own. */
 async function another(browser: Browser, use: object, google: PretendGoogle): Promise<Page> {
-  const page = await (await browser.newContext({ ...use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
+  const page = await (await browser.newContext({ ...use as BrowserContextOptions, serviceWorkers: 'block', baseURL: LOCKED_APP })).newPage();
   await pretend(page, google);
   await page.goto('./');
   await skipSetup(page);

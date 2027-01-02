@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
-import { connect, pretend } from './googleSteps';
+import { connect, LOCKED_APP, pretend } from './googleSteps';
 import { pastTheIcon } from './steps';
 
 /** A clock changed inside the page, so this is no proof of a real device's settings. The time it is compared with comes from the test's own server. */
-test.use({ serviceWorkers: 'block' });
+test.use({ baseURL: LOCKED_APP, serviceWorkers: 'block' });
 
 const HOUR = 3_600_000;
 const putAhead = (page: Page, by: number) => page.addInitScript((ahead) => {

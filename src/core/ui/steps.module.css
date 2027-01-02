@@ -1,0 +1,11 @@
+.steps { display: flex; margin: 0; padding: 0; list-style: none; }
+.steps li { position: relative; flex: 1; min-width: 0; display: grid; justify-items: center; gap: 6px; font-size: 14px; font-weight: 600; text-align: center; color: var(--muted); }
+/* The line to the step before. */
+.steps li + li::before { content: ''; position: absolute; top: 24px; right: calc(50% + 31px); width: calc(100% - 62px); height: 4px; background: var(--field-line); }
+.steps li + li[data-state='done']::before, .steps li + li[data-state='now']::before { background: var(--up); }
+.picture { display: grid; place-items: center; width: 40px; height: 40px; margin: 6px 0; border-radius: 50%; border: 2px solid var(--muted); background: var(--card); }
+.steps li[aria-current] .picture { width: 52px; height: 52px; margin: 0; }
+.steps li[data-state='now'] { color: var(--ink); font-weight: 700; }
+.steps li[data-state='now'] .picture { border-color: var(--accent); background: var(--brand); }
+.steps li[data-state='done'] { color: var(--ink); }
+.steps li[data-state='done'] .picture { border-color: var(--up); background: var(--up); color: var(--ink-dark); }

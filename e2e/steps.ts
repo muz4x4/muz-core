@@ -5,8 +5,11 @@ export const PASSPHRASE = 'made up words for tests';
 
 export async function skipSetup(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Set up/ }).click();
-  await startNew(page);
-  await page.getByRole('button', { name: 'Not now', exact: true }).click();
+  await pastTheIcon(page);
+  const isNew = page.getByRole('button', { name: /^No, start new/ });
+  if (await isNew.isVisible()) await isNew.click();
+  // The first is where the app has a passphrase, and the second where it has none.
+  await page.getByRole('button', { name: /^(Not now|Keep data on this device only)$/ }).click();
   await expect(page.getByText('Nothing here yet')).toBeVisible();
 }
 
@@ -18,7 +21,7 @@ export async function startNew(page: Page): Promise<void> {
 /** The step for the icon isn't there once the app is open from it. */
 export async function pastTheIcon(page: Page): Promise<void> {
   const skip = page.getByRole('button', { name: 'Skip this and carry on here' });
-  const question = page.getByRole('heading', { name: /^Have you used/ });
+  const question = page.getByRole('heading', { name: /^(Have you used|Set up your own data)/ });
   await expect(skip.or(question)).toBeVisible();
   if (await skip.isVisible()) await skip.click();
 }

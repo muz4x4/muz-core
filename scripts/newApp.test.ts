@@ -24,6 +24,10 @@ describe('an app started from Muz Core', () => {
     expect(read('src/app/config.ts')).not.toContain('Muz Core');
     expect(packageVersion(app)).toBe('0.1.0');
   });
+  it('starts with a passphrase, which Muz Core itself goes without', () => {
+    expect(read('src/app/config.ts')).toMatch(/encrypt: true,[^]*files: 'locked'/);
+    expect(read('package.json')).not.toContain('build:locked');
+  });
   it('starts without Google Drive, and gets that part once it is turned on', () => {
     expect(existsSync(join(app, 'src/core/drive'))).toBe(false);
     const settings = read('src/app/config.ts');

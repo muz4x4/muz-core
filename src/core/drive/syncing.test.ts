@@ -53,11 +53,13 @@ class Device {
   core!: Core & { drive: Drive };
   version = '1.0.0';
   kinds = kinds();
+  /** Off in an app that has stopped locking what it sends. */
+  encrypt = true;
 
   async open(): Promise<this> {
     vi.stubGlobal('indexedDB', this.storage);
     const core = await startCore({
-      config: { ...TEST_CONFIG, repoName: APP, drive: true, googleClientId: 'made-up', sync: true, files: 'locked' }, kinds: this.kinds, version: this.version, drivePlugin: plugin,
+      config: { ...TEST_CONFIG, repoName: APP, drive: true, googleClientId: 'made-up', sync: true, encrypt: this.encrypt, files: this.encrypt ? 'locked' : 'open' }, kinds: this.kinds, version: this.version, drivePlugin: plugin,
       demo: () => ({}), isUnsavedScreen: () => false, updates: createUpdates(APP, this.version, () => false),
     });
     this.core = core as Core & { drive: Drive };
@@ -141,7 +143,7 @@ describe('turning it on', () => {
     expect(b.things).toEqual(a.things);
     expect(b.status).toMatchObject({ stage: 'synced', isWaiting: false });
     expect(syncFiles().map(({ appProperties }) => appProperties['part']).sort()).toEqual(['changes', 'changes', 'whole', 'whole']);
-    expect(syncFiles().some(({ text }) => text.includes('Hat'))).toBe(false);
+    expect(syncFiles().some(({ text }) => text.includes('"Hat"'))).toBe(false);
   });
 
   it('says that it is being turned on until it is on, or has something to ask', async () => {
@@ -153,6 +155,28 @@ describe('turning it on', () => {
     const b = await device({}, 'words from another device');
     await b.start();
     expect(b.status).toMatchObject({ stage: 'ready', isStarting: false });
+  });
+
+  it('goes on between devices when one has stopped locking, and asks a new one for nothing once all have', async () => {
+    const [a, b] = await devices() as [Device, Device];
+    a.encrypt = false;
+    await a.open();
+    await a.put('scarf', { name: 'Scarf', price: 5 });
+    await settleDown([a, b]);
+    await b.put('glove', { name: 'Glove', price: 7 });
+    await settleDown([a, b]);
+    for (const one of [a, b]) {
+      expect(Object.keys(one.things).sort()).toEqual(['glove', 'hat', 'scarf']);
+      expect(one.status).toMatchObject({ stage: 'synced', isWaiting: false });
+    }
+    b.encrypt = false;
+    await b.open();
+    await settleDown([b, a]);
+    const fresh = new Device();
+    fresh.encrypt = false;
+    const c = await device({}, null, fresh);
+    expect(await c.start()).toEqual({ isDone: true });
+    expect(c.things).toEqual(a.things);
   });
 
   it('asks for the passphrase of the other device, and refuses a wrong one', async () => {

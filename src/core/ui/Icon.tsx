@@ -11,6 +11,8 @@ const PATHS = {
   add: 'M12 5v14M5 12h14',
   /** As on an iPhone or iPad. */
   share: 'M12 15V3M8 6.500L12 2.500L16 6.500M8.500 10H6v11.500h12V10h-2.500',
+  user: 'M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8M4 21c0-5 3.500-7 8-7s8 2 8 7',
+  flag: 'M6 21V4h12l-3 4 3 4H6',
   mark: 'M12 6v7M12 18h.01',
 } as const;
 

@@ -101,6 +101,8 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
   if (!hasPassphrase && !setup) return <><WhatItDoes /><Note>{config.appName} locks everything it sends. If another device syncs already, use the same passphrase here.</Note><Button onClick={() => go('passphrase')}>Choose a passphrase</Button><HasOne /></>;
   if (asked?.needs === 'passphrase') {
     const whose = asked.device ? `your ${asked.device}` : 'your other device';
+    /** Only from before the app stopped locking what it sends. That device unlocks its data once it has this version. */
+    const isOld = !backups.isEncrypted && <Message tone="plain"><strong>Or open {config.appName} on {whose} first.</strong> Once it has the newest version and has synced, this device needs no passphrase. Then tap Try again.<Button look="link" disabled={isWorking} onClick={() => void start()}>Try again</Button></Message>;
     const lock = <WhoseLock drive={drive} whose={whose} locked={asked.locked} isWorking={isWorking} />;
     const others = <><NoPassphrase whose={whose} locked={asked.locked} isWorking={isWorking} onLeaveOut={() => start({ leaveOutLocked: true })} />{cancel}</>;
     // One thing to do in setup. Anything beside the box was read as a choice, so the other ways on are folded away.
@@ -108,6 +110,7 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
       <>
         {setup ? <><h2 style={{ fontSize: 24 }}>Type the passphrase you chose on {whose}</h2><p><strong>Your data is in this Google Drive, and that passphrase unlocks it.</strong> It’s the four words, or your own, that you saved when you set up {config.appName} there. It isn’t your Google password.</p></> : lock}
         <Unlock button={setup && 'Get my data'} label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}>{!setup && others}</Unlock>
+        {isOld}
         {setup && <More name="stuck" label="I can’t find it, or it doesn’t work" openLabel="Hide the other ways">{lock}{others}</More>}
       </>
     );
@@ -251,7 +254,7 @@ function IsOn({ syncing, hasPass }: { syncing: Syncing; hasPass: boolean }) {
         <h2 style={{ fontSize: 19 }}>{title}</h2>
         <p role="status" style={{ marginTop: 8, color: 'var(--muted)' }}>{detail}</p>
       </Card>
-      {isAlone && stage === 'synced' && <Message tone="plain"><strong>This device is ready. Next is your other one.</strong> Open the app there, tap Set up, then Yes, get my data back. If it’s set up already, open Settings, then Syncing. Use the same Google account{email && `, ${email},`}{backups.isEncrypted && ' and the same passphrase'}.</Message>}
+      {isAlone && stage === 'synced' && <Message tone="plain"><strong>This device is ready. Next is your other one.</strong> Open the app there and tap Set up{backups.isEncrypted && ', then Yes, get my data back'}. If it’s set up already, open Settings, then Syncing. Use the same Google account{email && `, ${email},`}{backups.isEncrypted && ' and the same passphrase'}.</Message>}
       {stage === 'passphrase' && (
         <>
           <Message tone="warning"><strong>{device ? `Your ${device}` : 'Another device'} has a new passphrase.</strong> Type it here to go on syncing.</Message>

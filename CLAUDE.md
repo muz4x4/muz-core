@@ -26,7 +26,7 @@ The parts every Muz app shares, and a tiny list app that shows and tests them. M
 Lint enforces this. The core never uses `src/app`, or it couldn't be copied.
 
 ## Commands
-1. `npm run check`: everything but the browser tests. `npm run e2e`: the fast browser tests, after `npm run build`.
+1. `npm run check`: everything but the browser tests. `npm run e2e`: the fast browser tests, after `npm run build` and `npm run build:locked`. The second is Muz Core with a passphrase, for the tests of one. It is never published.
 2. `FULL_TESTS=yes npm run e2e`: every size, both engines, and updates between real builds. Safari's engine needs `npx playwright install webkit`.
 3. `node scripts/new-app.ts ../muz-some-app muz-some-app "Muz Some App"`: starts a new app.
 4. `node scripts/copy-core.ts ../muz-some-app`: gives an app this core.

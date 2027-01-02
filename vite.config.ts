@@ -52,6 +52,17 @@ function releaseFiles(): Plugin {
   };
 }
 
+/**
+ * Muz Core itself locks nothing, and most apps with private data do. So the browser tests of passphrases run on a build of
+ * its own, which is never published.
+ */
+const withPassphrase = (): Plugin => ({
+  name: 'with-passphrase',
+  // Before the compiler, which changes the quotes.
+  enforce: 'pre',
+  transform: (code, id) => (process.env['WITH_PASSPHRASE'] === 'yes' && id.endsWith('/src/app/config.ts') ? code.replace('encrypt: false', 'encrypt: true').replace("files: 'open'", "files: 'locked'") : undefined),
+});
+
 let outDir = 'dist';
 const rememberOutDir = (): Plugin => ({ name: 'remember-out-dir', configResolved(found) { outDir = found.build.outDir; } });
 
@@ -72,6 +83,7 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version), __BUILD_EXTRA__: JSON.stringify(extra) },
   plugins: [
     react(),
+    withPassphrase(),
     page(),
     securityPolicy(),
     releaseFiles(),

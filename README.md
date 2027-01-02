@@ -6,7 +6,7 @@ The parts every Muz app shares: saved data, backup, restore, updates and the top
 
 ## Your data
 - It stays on your device. There is no server. If you connect Google Drive, backups also go to your own Drive.
-- Backups are encrypted with your passphrase before they leave the device. Nobody can recover a lost one.
+- An app with private data encrypts its backups with your passphrase before they leave the device. Nobody can recover a lost one. Muz Core itself has none, because it is a test app.
 
 ## For programmers
 Needs Node 22.18 or newer.

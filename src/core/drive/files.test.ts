@@ -71,12 +71,12 @@ async function connected(files: 'locked' | 'open' = 'locked'): Promise<Ready> {
   return start(files);
 }
 /** Another device: the same app and the same Drive, with nothing saved. */
-async function otherDevice(files: 'locked' | 'open' = 'locked'): Promise<Ready> {
+async function otherDevice(files: 'locked' | 'open' = 'locked', encrypt = true): Promise<Ready> {
   for (const { name } of await indexedDB.databases()) if (name?.startsWith(app)) indexedDB.deleteDatabase(name);
-  const core = await start(files);
+  const core = await start(files, encrypt);
   core.setSetup('started');
   await signIn(core);
-  return start(files);
+  return start(files, encrypt);
 }
 
 const fileOf = (contents: Uint8Array | string, name: string, type = 'application/pdf') =>
@@ -116,6 +116,31 @@ const contentsOf = async (core: Core, ref: FileRef) => {
   const blob = await core.files.read(ref);
   return blob && Buffer.from(await blob.arrayBuffer());
 };
+
+describe('an app that stops locking what it sends', () => {
+  it('still says what is in its old backups and restores them, files too, with the passphrase only on a new device', async () => {
+    const before = await connected();
+    const file = await attach(before, 'Hat', 'made-up contents');
+    await wait(before);
+    expect(backupsThere()).toHaveLength(1);
+
+    const after = await start('open', false);
+    await wait(after);
+    const old = (await after.drive.list()).backups.at(-1);
+    expect(old?.counts).toEqual({ notes: 1 });
+    await after.real.edit(remove('Hat'));
+    await restore(after, (await after.drive.list()).backups.length - 1);
+    expect(after.real.get().data.records['notes']).toHaveProperty('Hat');
+
+    const fresh = await otherDevice('open', false);
+    const { backups } = await fresh.drive.list();
+    const locked = backups.at(-1);
+    if (!locked) throw new Error('Nothing there');
+    expect(await fresh.backups.open(await fresh.drive.read(locked))).toBeNull();
+    expect(await restore(fresh, backups.length - 1)).toEqual({ gone: [], broken: [] });
+    expect((await contentsOf(fresh, file))?.toString()).toBe('made-up contents');
+  });
+});
 
 describe('attached files in Google Drive', () => {
   it('sends each one once, a big one in parts, and a new device gets them all back', async () => {

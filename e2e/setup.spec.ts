@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import { createPretendGoogle, type PretendGoogle } from '../src/core/drive/pretendGoogle';
-import { connect, goThroughGoogle, light, pretend } from './googleSteps';
+import { connect, goThroughGoogle, light, LOCKED_APP, pretend } from './googleSteps';
 import { addItem, choosePassphrase, PASSPHRASE, pastTheIcon, startNew } from './steps';
 
 /** A pretend Google, so this is no proof of the real one. */
-test.use({ serviceWorkers: 'block' });
+test.use({ baseURL: LOCKED_APP, serviceWorkers: 'block' });
 
 const sign = (page: Page) => page.getByRole('button', { name: /^Syncing: / });
 const allSet = (page: Page) => expect(page.getByRole('heading', { name: 'You’re all set' })).toBeVisible();
@@ -12,7 +12,7 @@ const finish = (page: Page) => page.getByRole('button', { name: 'Finish' }).clic
 
 /** As after the app was removed: nothing on the device, and everything still in Drive. */
 async function addAgain(browser: Browser, use: object, google: PretendGoogle): Promise<Page> {
-  const page = await (await browser.newContext({ ...use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
+  const page = await (await browser.newContext({ ...use as BrowserContextOptions, serviceWorkers: 'block', baseURL: LOCKED_APP })).newPage();
   await pretend(page, google);
   await page.goto('./');
   await page.getByRole('button', { name: /^Set up/ }).click();

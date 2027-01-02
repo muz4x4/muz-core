@@ -132,7 +132,7 @@ function Invitation({ text }: { text: string }) {
 type Sent = { email: string; why: 'new' | 'back' | 'again' } | null;
 
 function People({ showing }: { showing: DriveShowing }) {
-  const { config, real, kinds, drive } = useCore();
+  const { config, backups, real, kinds, drive } = useCore();
   const unfinished = useStore(showing.unfinished);
   const { data } = useStore(real);
   const isOpen = config.showing === 'open';
@@ -231,7 +231,7 @@ function People({ showing }: { showing: DriveShowing }) {
           </Card>
         </div>
       )}
-      {isOpen && <Note><strong>The copy they see isn’t locked with your passphrase.</strong> Google’s sharing protects it, as with any file you share in Google Drive. So Google could read it, and so could anyone who gets into their Google account. Your own data, syncing and backups stay locked.</Note>}
+      {isOpen && <Note><strong>The copy they see isn’t locked{backups.isEncrypted && ' with your passphrase'}.</strong> Google’s sharing protects it, as with any file you share in Google Drive. So Google could read it, and so could anyone who gets into their Google account.{backups.isEncrypted && ' Your own data, syncing and backups stay locked.'}</Note>}
       {shown && (shown.canOpen || shown.people.length === 0) && (
         <form onSubmit={invite} style={{ display: 'grid', gap: 14 }}>
           <Field label="Their Google account’s email" type="email" autoComplete="off" autoCapitalize="none" value={email} onChange={(event) => setEmail(event.target.value)} />
@@ -259,7 +259,7 @@ function People({ showing }: { showing: DriveShowing }) {
           <Note>Blocking and removing both make Google refuse them, and the app takes your data off their device when it’s next online. Neither can undo what they’ve already seen or saved. The app can’t tell you whether somebody has started looking, or when they last did.</Note>
         </>
       )}
-      <Note>Your changes reach them while the app is open here and online, usually within 30 seconds. They don’t get attached files. Your passphrase stays yours.</Note>
+      <Note>Your changes reach them while the app is open here and online, usually within 30 seconds. They don’t get attached files.{backups.isEncrypted && ' Your passphrase stays yours.'}</Note>
       {isTaking && (
         <Dialog label="Show what’s on this device?">
           {countRecords(data, kinds) === 0 ? <p><strong>There’s nothing here yet,</strong> so they’d see an empty list. To get your own data back first, turn on syncing or restore a backup.</p>

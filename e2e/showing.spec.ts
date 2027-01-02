@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from '@playwright/test';
 import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
-import { connect, goThroughGoogle, pretend } from './googleSteps';
+import { connect, goThroughGoogle, LOCKED_APP, pretend } from './googleSteps';
 import { addItem, backToList, skipSetup } from './steps';
 
 /** Two people with an account each, and a pretend Google. So this is no proof that the real one lets the file be picked. */
-test.use({ serviceWorkers: 'block' });
+test.use({ baseURL: LOCKED_APP, serviceWorkers: 'block' });
 /** A phone or tablet is told about the icon first. */
 async function pastTheIcon(page: Page): Promise<void> {
   const first = page.getByRole('heading', { name: 'First, give Muz Core its own icon' });
@@ -48,7 +48,7 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   expect(first).toBe(await message.innerText());
   const [view] = google.in('muz-core', 'view');
 
-  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
+  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block', baseURL: LOCKED_APP })).newPage();
   const visits = await pretend(other, google, [{ access_token: 'friend-pass', expires_in: '3600' }]);
   await other.goto('./');
   await other.getByRole('button', { name: /^Look at someone’s data/ }).click();
@@ -182,7 +182,7 @@ async function lookingAtTwo(browser: Browser, page: Page, use: BrowserContextOpt
   const second = google.put({ ...view, id: 'second', ownerName: 'Kim Made-up', ownerEmail: 'kim' });
   picked.add(view.id).add(second.id);
 
-  const other = await (await browser.newContext({ ...use, serviceWorkers: 'block' })).newPage();
+  const other = await (await browser.newContext({ ...use, serviceWorkers: 'block', baseURL: LOCKED_APP })).newPage();
   await pretend(other, google, [{ access_token: 'friend-pass', expires_in: '3600' }]);
   await other.goto('./');
   await skipSetup(other);

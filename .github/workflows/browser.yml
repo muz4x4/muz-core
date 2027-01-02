@@ -32,7 +32,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run build && npm run build:locked --if-present
       - run: npm run e2e -- --shard=${{ matrix.part }}
       # What the screen showed when a test failed. The tests hold made-up data only.
       - if: failure()

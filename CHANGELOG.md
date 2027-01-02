@@ -2,6 +2,13 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.16.0
+- **Setup needs only Google, and no passphrase,** in Muz Core. Tap **Set up my own data**, then **Continue with Google**. If you have used the app before, your data comes back by itself.
+- **Each setup screen shows how far you are,** as pictures: Icon, Google, Done. Before Google opens, it says what you'll do, what happens after, and what is good to know.
+- **Nothing in Muz Core is locked from now on,** so Google could read it. Attached files are ordinary files in your Google Drive, under their own names. It is a test app, so never keep anything private in it.
+- **Devices that are set up already carry on.** Backups from before still need the passphrase you had then. Until your other devices have this version, a new one may ask for it too, and says what to do.
+- For apps: `encrypt` stays on for anything private, and a new app starts with it on. Setup with Google only comes with `drive` on and `encrypt` off. An app that turns `encrypt` off can still open what it locked before.
+
 ## 0.15.3
 - **A page to try on an iPhone:** does a new icon remember the invitation that the page was for? It is at `icon-test.html`, isn't part of the app, and goes once that is known.
 
