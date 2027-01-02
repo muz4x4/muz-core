@@ -6,7 +6,7 @@ import { createAttachedFiles, type AttachedFiles } from './attachedFiles';
 import { createBackups, type Backups } from './backups';
 import { createDataStore, type DataStore } from './dataStore';
 import { createDrafts, type DraftStore } from './drafts';
-import type { Drive, DrivePlugin } from './driveTypes';
+import type { Drive, DriveLooking, DrivePlugin } from './driveTypes';
 import { lastTouch, UNDO_HOLDS_FOR, watchUser, whatHolds, type Hold } from './holding';
 import { QUIET_FOR } from './quietMoment';
 import { createStore, type Store } from './store';
@@ -32,6 +32,8 @@ export interface CoreParts {
 export interface Workspace {
   /** `looking` is at what another person shows, which can't be changed. */
   mode: 'real' | 'demo' | 'looking';
+  /** Which person's, while looking. */
+  whose?: string | null;
   data: DataStore;
   draft: DraftStore;
 }
@@ -102,8 +104,9 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   const canEdit = opened.stage === 'ready' || opened.stage === 'new';
   const realWorkspace: Workspace = { mode: 'real', data: real, draft: createDrafts(canEdit ? (await settings.get('draft')) ?? null : null, (draft) => (draft ? settings.set('draft', draft) : settings.remove('draft'))) };
   const workspace = createStore(realWorkspace);
+  let looking: DriveLooking | null = null;
   const enterDemo = () => {
-    session.take('looking');
+    looking?.setOpen(false);
     session.put('demo');
     const data = { ...emptyData(kinds), records: { ...emptyData(kinds).records, ...parts.demo() } };
     workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { kinds, check: (next) => checkAll(next, kinds) }), draft: createDrafts() });
@@ -131,30 +134,30 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     mayLeaveNow: (isScreenFree) => mayLeave(holdNow(isScreenFree)),
     mayLeave: () => mayLeave() && Date.now() >= lastTouch() + QUIET_FOR,
   }, answer)) ?? null;
-  const looking = drive?.looking ?? null;
-  const showLooking = (data: SavedData) => workspace.set({ mode: 'looking', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { isViewOnly: true, kinds, check: (next) => checkAll(next, kinds) }), draft: createDrafts() });
+  looking = drive?.looking ?? null;
+  const showLooking = (data: SavedData) => workspace.set({ mode: 'looking', whose: looking?.state.get().id ?? null, data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { isViewOnly: true, kinds, check: (next) => checkAll(next, kinds) }), draft: createDrafts() });
   const enterLooking = () => {
     const data = looking?.state.get().data;
     if (!data) return;
     session.take('demo');
-    session.put('looking');
-    looking.setOpen(true);
+    looking?.setOpen(true);
     showLooking(data);
   };
   const leaveLooking = () => {
-    session.take('looking');
     looking?.setOpen(false);
     if (workspace.get().mode === 'looking') workspace.set(realWorkspace);
   };
   looking?.state.subscribe(() => {
     const now = workspace.get();
-    const { data } = looking.state.get();
+    const data = looking?.state.get().data;
     if (now.mode !== 'looking' || now.data.get().data === data) return;
     if (data) showLooking(data);
     else leaveLooking();
   });
+  // 0.10 kept word of it only until the app closed.
+  const wasLooking = session.take('looking') || looking?.wasOpen === true;
   // Somebody with no data of their own here came only to look.
-  if (damage.get() === null && workspace.get().mode === 'real' && (session.has('looking') || setup.get() === 'new')) enterLooking();
+  if (damage.get() === null && workspace.get().mode === 'real' && (wasLooking || setup.get() === 'new')) enterLooking();
   const hold = () => inTheWay() ?? (drive?.isBusy() ? 'moment' : null);
 
   return {

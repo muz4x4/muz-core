@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import type { Drive, DriveLooking } from '../services';
+import type { Drive } from '../services';
 import { Button, formatMoment } from '../ui';
 import styles from './bar.module.css';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { HeldUpdate, useReadyUpdate } from './HeldUpdate';
-import { DriveSignIn } from './DrivePanel';
-import { sayWhen } from './LookScreen';
+import { NoLonger, SwapBar } from './Swap';
 import { go, useRoute, whenFree } from './router';
 import { useSyncing } from './SyncParts';
 import { UpdateDialog } from './TopBar';
@@ -16,9 +15,9 @@ export function Strip() {
   const { drive } = useCore();
   return (
     <>
+
       {mode === 'demo' && <DemoBar />}
-      {mode === 'looking' && drive?.looking && <LookingBar drive={drive} looking={drive.looking} />}
-      {mode !== 'looking' && drive?.looking && <NoLonger looking={drive.looking} />}
+      {drive?.looking && <><SwapBar drive={drive} looking={drive.looking} /><NoLonger looking={drive.looking} /></>}
       <Messages />
       <HeldUpdate />
       <Reconnecting />
@@ -132,24 +131,6 @@ function DriveMessages({ drive }: { drive: Drive }) {
     );
   }
   return null;
-}
-
-/** On every screen while the user looks at another person's data, so nobody takes it for their own. */
-function LookingBar({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
-  const { leaveLooking } = useCore();
-  const { needsUser } = useStore(drive.state);
-  const { owner, changedAt, checkedAt, isOffline, problem } = useStore(looking.state);
-  return (
-    <Bar tone="demo" title={`${owner}: view only`} buttons={<>{needsUser && <DriveSignIn drive={drive} label="Reconnect" look="dark" saysWhy={false} />}<Button look="dark" onClick={() => whenFree(() => { leaveLooking(); go(''); })}>Your own</Button></>}>
-      {problem ?? `${isOffline || needsUser ? 'Not connected. ' : ''}${sayWhen(changedAt, checkedAt)}`}
-    </Bar>
-  );
-}
-
-/** Why what the user was looking at has gone. Also on the app's first screen, for somebody with nothing of their own. */
-export function NoLonger({ looking }: { looking: DriveLooking }) {
-  const { owner, problem } = useStore(looking.state);
-  return owner === null && problem !== null && <Bar tone="plain" title="You can’t look any more" buttons={<Button look="dark" onClick={() => void looking.end()}>OK</Button>}>{problem}</Bar>;
 }
 
 function DemoBar() {

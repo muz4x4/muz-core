@@ -27,3 +27,19 @@
 
 .notice { position: fixed; z-index: 30; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: grid; gap: 4px; width: min(420px, calc(100% - 28px)); padding: 14px 16px; border-radius: 14px; background: var(--card-raised); border: 1px solid var(--line); box-shadow: 0 8px 30px rgb(0 0 0 / 45%); font-size: 14px; line-height: 1.35; }
 .notice strong { font-size: 15px; }
+
+.swap { position: relative; padding-top: 4px; padding-bottom: 4px; }
+.swap[data-tone='demo'] { padding-bottom: 8px; }
+.name { display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; font-size: 17px; font-weight: 700; }
+.name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name svg { flex: none; }
+/* Over the screen, just under the name. */
+.choices { position: absolute; z-index: 20; top: 100%; left: 8px; right: 8px; max-width: 420px; max-height: 60vh; overflow-y: auto; border-radius: 0 0 16px 16px; background: var(--card-raised); color: #fff; border: 1px solid var(--line); box-shadow: 0 12px 30px rgb(0 0 0 / 50%); }
+.choices button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 16px; text-align: left; font-size: 15px; }
+.choices button + button { border-top: 1px solid var(--line); }
+.choices strong { font-size: 17px; }
+.choices strong + span { display: block; color: var(--muted); }
+.choices button > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.choices button > span + span { color: var(--up); font-size: 20px; }
+/* On the app's first screen it stands among the other choices. */
+main .swap { border-radius: 20px; }

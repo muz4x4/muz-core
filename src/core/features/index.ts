@@ -1,13 +1,13 @@
 export * from './AttachedFileBox';
 export * from './BareScreen';
-export { DrivePassNeeded, DriveProblem, DriveSignIn, useDrivePass } from './DrivePanel';
+export { DrivePassNeeded, DriveProblem, useDrivePass } from './DrivePanel';
 export { useDriveList } from './DriveCopies';
 export * from './Frame';
 export * from './Help';
 export type { HelpTopic } from './helpTopics';
 export * from './hooks';
 export { LookSteps } from './LookScreen';
-export { NoLonger } from './Strip';
+export { NoLonger, SwapBar } from './Swap';
 export * from './OwnRiskLine';
 export * from './Problems';
 export * from './RestoreScreen';

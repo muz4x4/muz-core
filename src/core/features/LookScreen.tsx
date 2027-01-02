@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { Drive, DriveLooking } from '../services';
-import { Button, Card, Dialog, Field, formatMoment, Message, Note, Page, ScreenHeader } from '../ui';
+import type { Drive, DriveLooking, LookedPerson } from '../services';
+import { Button, Card, Dialog, Field, formatMoment, Message, Note, Page, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
 import { DriveProblem, DriveSignIn, useDrivePass } from './DrivePanel';
 import { useCore, useStore } from './hooks';
-import { go, goBack, goInstead, nameInstead, useRoute } from './router';
+import { goBack, goInstead, nameInstead, useRoute } from './router';
 
 export function LookScreen() {
   return <><ScreenHeader title="Look at someone’s data" onBack={goBack} /><Page><LookSteps /></Page></>;
@@ -18,7 +18,9 @@ export function LookSteps() {
 function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
   const { enterLooking, config } = useCore();
   const { id } = useRoute();
-  const shown = useStore(looking.state);
+  const lists = useStore(looking.lists);
+  /** The one whose details are open. */
+  const [picked, setPicked] = useState<string | null>(null);
   const [code, setCode] = useState(() => (id === null ? null : looking.codeIn(id)));
   const [pasted, setPasted] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -27,40 +29,59 @@ function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
     goInstead('');
   }, [enterLooking]);
 
-  function read(event: FormEvent): void {
-    event.preventDefault();
-    const found = looking.codeIn(pasted);
+  function read(text: string): void {
+    const found = looking.codeIn(text);
     if (!found) return setProblem('There’s no link in that. Copy the whole message they sent you, then paste it here.');
     setProblem(null);
     setPasted('');
     nameInstead('look', found);
     setCode(found);
   }
-  if (code && !(shown.id !== null && code.startsWith(`${shown.id}.`) && shown.data)) {
-    return <Open key={code} drive={drive} looking={looking} code={code} onOpen={open} onCancel={() => { nameInstead('look'); setCode(null); }} />;
-  }
-  if (shown.owner !== null) return <Looking looking={looking} onOpen={open} />;
-  return (
-    <form onSubmit={read} style={{ display: 'grid', gap: 14 }}>
+  const byCode = lists.find((one) => one.code === code);
+  const close = () => { nameInstead('look'); setCode(null); setPicked(null); };
+  if (code && !byCode?.isHere) return <Open key={code} drive={drive} looking={looking} code={code} known={byCode} onOpen={open} onCancel={close} />;
+  const person = byCode ?? lists.find((one) => one.id === picked);
+  if (person?.isHere) return <Looking key={person.id} looking={looking} person={person} onOpen={open} onClose={close} />;
+  const tap = ({ id: of, isHere, code: theirs }: LookedPerson) => {
+    if (isHere) return setPicked(of);
+    nameInstead('look', theirs);
+    setCode(theirs);
+  };
+  const form = (
+    <form onSubmit={(event: FormEvent) => { event.preventDefault(); read(pasted); }} style={{ display: 'grid', gap: 14 }}>
       <Note>Somebody who uses {config.appName} can let you see theirs. They send you a link. You can look, but not change anything.</Note>
-      <Field label="Paste their link or message" autoComplete="off" autoCapitalize="none" value={pasted} problem={problem ?? undefined} onChange={(event) => { setPasted(event.target.value); setProblem(null); }} />
+      {'readText' in (navigator.clipboard ?? {}) && <Button look="raised" onClick={() => void navigator.clipboard.readText().then(read, () => setProblem('The browser didn’t let the app paste. Hold your finger on the box, then tap Paste.'))}>Paste the invitation</Button>}
+      <Field label="Or paste their link or message here" autoComplete="off" autoCapitalize="none" value={pasted} problem={problem ?? undefined} onChange={(event) => { setPasted(event.target.value); setProblem(null); }} />
       <Button type="submit" disabled={pasted.trim() === ''}>Next</Button>
     </form>
   );
+  if (lists.length === 0) return form;
+  return (
+    <>
+      <SectionTitle>They let you look</SectionTitle>
+      <Rows>{lists.map((one) => <Row key={one.id} title={<span style={{ overflowWrap: 'anywhere' }}>{one.owner}</span>} detail={sayPerson(one)} onClick={() => tap(one)} />)}</Rows>
+      <SectionTitle>Add someone else’s</SectionTitle>
+      {form}
+    </>
+  );
 }
 
+/** Their address as well, because two people can have the same name. */
+export const sayPerson = ({ email, isHere, isGone, changedAt }: LookedPerson): string =>
+  [email, isGone ? 'No longer shown to you' : !isHere ? 'Not on this device yet' : changedAt === null ? 'Nothing in it yet' : `Changed ${formatMoment(changedAt)}`].filter(Boolean).join(' · ');
+
 /** One thing at a time: sign in, then choose the file if Google asks for that. */
-function Open({ drive, looking, code, onOpen, onCancel }: { drive: Drive; looking: DriveLooking; code: string; onOpen(): void; onCancel(): void }) {
+function Open({ drive, looking, code, known, onOpen, onCancel }: { drive: Drive; looking: DriveLooking; code: string; known: LookedPerson | undefined; onOpen(): void; onCancel(): void }) {
   const { config, setup } = useCore();
   const { isOn, email } = useStore(drive.state);
   const onlyLooks = useStore(setup) === 'new';
   const pass = useDrivePass(drive, true);
   const isReady = isOn && pass === 'ready';
-  const [answer, setAnswer] = useState<'pick' | { problem: string } | null>(null);
+  const [answer, setAnswer] = useState<{ isAgain: boolean } | { problem: string } | null>(null);
   const [isLeaving, setIsLeaving] = useState(false);
   const attempt = useCallback(() => looking.add(code).then((next) => {
     if ('isDone' in next) onOpen();
-    else setAnswer('needs' in next ? 'pick' : next);
+    else setAnswer(next);
   }), [looking, code, onOpen]);
   useEffect(() => { if (isReady) void attempt(); }, [isReady, attempt]);
 
@@ -71,7 +92,7 @@ function Open({ drive, looking, code, onOpen, onCancel }: { drive: Drive; lookin
     setIsLeaving(false);
     setAnswer({ problem: refusal });
   }
-  const cancel = <Button look="link" onClick={onCancel}>Use another link</Button>;
+  const cancel = <><Button look="link" onClick={onCancel}>{known ? 'Back to the list' : 'Use another link'}</Button>{known && <Button look="link" onClick={() => void looking.end(known.id).then((said) => (said === null ? onCancel() : setAnswer({ problem: said })))}>Take {known.owner} off the list</Button>}</>;
   if (!isOn || pass === 'ask') {
     return (
       <>
@@ -94,11 +115,13 @@ function Open({ drive, looking, code, onOpen, onCancel }: { drive: Drive; lookin
   return (
     <>
       <DriveProblem drive={drive} />
-      {answer === 'pick' ? (
+      {'isAgain' in answer ? (
         <>
+          {answer.isAgain ? <Message tone="problem">Their data still can’t be opened. Either another file was chosen, or this Google account isn’t the one they let in.</Message>
+            : known?.isGone && <Message tone="plain">{known.owner} doesn’t show it to you just now. If they’ve let you in again, choose the file once more.</Message>}
           <Card>
             <h2 style={{ fontSize: 19 }}>Choose the file, once</h2>
-            <p style={{ marginTop: 8, color: 'var(--muted)' }}>Google asks you which file the app may open. Tap the one called “{config.appName} for others to look at”, then tap Select.</p>
+            <p style={{ marginTop: 8, color: 'var(--muted)' }}>Google asks you which file the app may open. Tap the one with their name, such as “Kim’s data ({config.appName})”, then tap Select.</p>
           </Card>
           <Button disabled={isLeaving} onClick={() => void pick(false)}>{isLeaving ? 'Opening Google…' : 'Choose the file'}</Button>
           <Button look="link" disabled={isLeaving} onClick={() => void pick(true)}>It’s not there, or that didn’t work</Button>
@@ -111,24 +134,24 @@ function Open({ drive, looking, code, onOpen, onCancel }: { drive: Drive; lookin
   );
 }
 
-function Looking({ looking, onOpen }: { looking: DriveLooking; onOpen(): void }) {
-  const { leaveLooking } = useCore();
-  const { owner, data, problem, changedAt, checkedAt } = useStore(looking.state);
+function Looking({ looking, person: { id, owner, email, changedAt, checkedAt }, onOpen, onClose }: { looking: DriveLooking; person: LookedPerson; onOpen(): void; onClose(): void }) {
   const [isAsking, setIsAsking] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   return (
     <>
       <Card>
         <h2 style={{ fontSize: 19 }}>{owner} shows you theirs</h2>
-        <p style={{ marginTop: 8, color: 'var(--muted)' }}>{sayWhen(changedAt, checkedAt)}</p>
+        <p style={{ marginTop: 8, color: 'var(--muted)', overflowWrap: 'anywhere' }}>{email && <>{email}<br /></>}{sayWhen(changedAt, checkedAt)}</p>
       </Card>
-      {(problem ?? refusal) && <Message tone="problem">{problem ?? refusal}</Message>}
-      {data ? <Button onClick={onOpen}>Look at it</Button> : <Button onClick={() => void looking.check()}>Look again</Button>}
+      {refusal && <Message tone="problem">{refusal}</Message>}
+      <Button onClick={() => void looking.choose(id).then((said) => (said === null ? onOpen() : setRefusal(said)))}>Look at it</Button>
+      {refusal && <Button look="raised" onClick={() => void looking.check(id).then(setRefusal)}>Look again</Button>}
+      <Button look="link" onClick={onClose}>Back to the list</Button>
       <Button look="link" onClick={() => setIsAsking(true)}>Stop looking</Button>
       {isAsking && (
         <Dialog label={`Stop looking at what ${owner} shows?`}>
           <p>It goes from this device. To see it again, you need their link.</p>
-          <Button look="danger" onClick={() => void looking.end().then((said) => { setIsAsking(false); setRefusal(said); if (said === null) { leaveLooking(); go('look'); } })}>Stop looking</Button>
+          <Button look="danger" onClick={() => void looking.end(id).then((said) => { setIsAsking(false); setRefusal(said); if (said === null) onClose(); })}>Stop looking</Button>
           <Button look="link" onClick={() => setIsAsking(false)}>Cancel</Button>
         </Dialog>
       )}

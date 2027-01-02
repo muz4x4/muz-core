@@ -25,7 +25,7 @@ export function SettingsScreen() {
             : <Row title="Try the demo" detail="Made-up data, kept apart from yours" onClick={() => { enterDemo(); go(''); }} />)}
           <Row title="Help" detail="How it works, and where your data is" onClick={() => go('help')} />
           <Row title={`Version ${version}`} detail="Check for a new version" onClick={() => setIsAskingUpdate(true)} />
-          {extras.map(({ screen, title, detail }) => <Row key={screen} title={title} detail={detail} onClick={() => go(screen)} />)}
+          {extras.map(({ screen, title }) => <Row key={screen} title={title} detail="What this build should have done" onClick={() => go(screen)} />)}
         </Rows>
       </Page>
       {isAskingUpdate && <UpdateDialog onClose={() => setIsAskingUpdate(false)} />}

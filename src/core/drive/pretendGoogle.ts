@@ -13,7 +13,10 @@ export interface PretendFile {
   /** False for what another person shared. */
   ownedByMe: boolean;
   /** Who else may look at it. `id` is the permission's. */
-  viewers: { id: string; email: string; role?: string }[];
+  viewers: { id: string; email: string }[];
+  /** For another person's file. */
+  ownerName?: string;
+  ownerEmail?: string;
   text: string;
   /** What is in it. `text` is the same, read as words. */
   bytes: Buffer;
@@ -113,10 +116,10 @@ export function createPretendGoogle(email = 'made-up') {
       const session = url.searchParams.get('upload_id');
       if (session) return google.takePart(session, headers['content-range'] ?? '', bytes);
       const other = others.get(token);
-      if (other) return google.answerOther(other, url, method, bytes);
+      if (other) return google.answerOther(other, url, method);
       if (!tokens.has(token)) return { status: 401, body: '{}' };
       const reply = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
-      if (url.pathname === '/drive/v3/about') return reply({ user: { emailAddress: google.email }, storageQuota: google.quota });
+      if (url.pathname === '/drive/v3/about') return reply({ user: { displayName: 'Made-up Owner', emailAddress: google.email }, storageQuota: google.quota });
       const [, isUpload, id] = /^\/(upload\/)?drive\/v3\/files(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
       const [, shownFile, viewer] = /^\/drive\/v3\/files\/([^/]+)\/permissions(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
       if (shownFile) {
@@ -124,20 +127,15 @@ export function createPretendGoogle(email = 'made-up') {
         if (!file) return { status: 404, body: '{}' };
         if (method === 'POST') {
           const { emailAddress, role } = JSON.parse(body) as { emailAddress: string; role: string };
-          if (!(role === 'reader' || (role === 'writer' && file.appProperties['role'] === 'test')) || emailAddress.startsWith('nobody')) return { status: 400, body: '{"error":{"errors":[{"reason":"invalidSharingRequest"}]}}' };
-          file.viewers = [...file.viewers.filter(({ email }) => email !== emailAddress), { id: `viewer-${(given += 1)}`, email: emailAddress, role }];
+          if (role !== 'reader' || emailAddress.startsWith('nobody')) return { status: 400, body: '{"error":{"errors":[{"reason":"invalidSharingRequest"}]}}' };
+          file.viewers = [...file.viewers.filter(({ email }) => email !== emailAddress), { id: `viewer-${(given += 1)}`, email: emailAddress }];
           return reply({ id: file.viewers.at(-1)?.id });
-        }
-        if (method === 'PATCH') {
-          const { role } = JSON.parse(body) as { role: string };
-          file.viewers = file.viewers.map((one) => (one.id === viewer ? { ...one, role } : one));
-          return reply({ id: viewer });
         }
         if (method === 'DELETE') {
           file.viewers = file.viewers.filter(({ id }) => id !== viewer);
           return { status: 204, body: '' };
         }
-        const all = [{ id: 'own', emailAddress: google.email, role: 'owner' }, ...file.viewers.map(({ id, email, role = 'reader' }) => ({ id, emailAddress: email, role }))];
+        const all = [{ id: 'own', emailAddress: google.email, role: 'owner' }, ...file.viewers.map(({ id, email }) => ({ id, emailAddress: email, role: 'reader' }))];
         const from = Number(url.searchParams.get('pageToken'));
         return reply({ permissions: all.slice(from, from + 100), ...(all.length > from + 100 ? { nextPageToken: String(from + 100) } : {}) });
       }
@@ -182,19 +180,17 @@ export function createPretendGoogle(email = 'made-up') {
       const [owner, role] = [...(url.searchParams.get('q') ?? '').matchAll(/value='([^']+)'/g)].map(([, value]) => value);
       return reply({ files: [...files.values()].filter((file) => !file.trashed && (file.ownedByMe || !(url.searchParams.get('q') ?? '').includes("'me' in owners")) && file.appProperties['app'] === owner && (!role || file.appProperties['role'] === role) && (google.listsAfter === 0 || clock - Date.parse(file.createdTime) >= google.listsAfter)).map(url.searchParams.get('fields') === 'files(id,version)' ? (file) => ({ id: file.id, version: versionOf(file) }) : show) });
     },
-    /** As another person. They can only look, unless they were let in as a writer. */
-    answerOther({ email, picked }: { email: string; picked: Set<string> }, url: URL, method: string, bytes: Buffer): PretendAnswer {
+    /** As another person. They can only ever look. */
+    answerOther({ email, picked }: { email: string; picked: Set<string> }, url: URL, method: string): PretendAnswer {
       const reply = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
       if (url.pathname === '/drive/v3/about') return reply({ user: { emailAddress: email }, storageQuota: google.quota });
-      const [, isUpload, id = ''] = /^\/(upload\/)?drive\/v3\/files\/([^/]+)$/.exec(url.pathname) ?? [];
+      const [, id = ''] = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname) ?? [];
       if (id === '') return reply({ files: [] });
       const file = files.get(id);
       if (!file || !picked.has(id) || !file.viewers.some((one) => one.email === email)) return { status: 404, body: '{}' };
-      const isWriter = file.viewers.some((one) => one.email === email && one.role === 'writer');
-      if (method === 'PATCH' && isUpload && isWriter) return reply({ id: google.change(file, {}, bytes).id });
-      if (method !== 'GET') return { status: 403, body: '{"error":{"errors":[{"reason":"insufficientFilePermissions"}]}}' };
+      if (method !== 'GET') return { status: 403, body: '{}' };
       if (url.searchParams.get('alt') === 'media') return { status: 200, body: file.bytes };
-      return reply({ ...describe(file, google.hidesSums), ownedByMe: false, owners: [{ displayName: 'Made-up Owner', emailAddress: google.email }] });
+      return reply({ ...describe(file, google.hidesSums), ownedByMe: false, owners: [{ displayName: file.ownerName ?? 'Made-up Owner', emailAddress: file.ownerEmail ?? google.email }] });
     },
     spoil: (data: Buffer): Buffer => {
       const text = data.toString('latin1');

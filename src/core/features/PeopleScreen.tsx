@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import type { Drive, DriveShowing, ShownTo, Viewer } from '../services';
-import { Button, Card, Dialog, Field, Message, Note, Page, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Drive, DriveShowing, Person, ShownTo } from '../services';
+import { Button, Card, Dialog, Field, formatMoment, Message, Note, Page, ScreenHeader, SectionTitle } from '../ui';
 import { NotYours } from './BackupScreen';
 import { DriveConnect, DrivePassNeeded, useDrivePass } from './DrivePanel';
 import { useCore, useStore, useWorkspace } from './hooks';
@@ -42,15 +42,21 @@ function WithDrive({ drive, showing }: { drive: Drive; showing: DriveShowing }) 
 
 const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : 'Something went wrong. Try again.');
 
+/** What the card with the link is about. */
+type Sent = { email: string; why: 'new' | 'back' | 'again' } | null;
+
 function People({ showing }: { showing: DriveShowing }) {
   const { config } = useCore();
   const [shown, setShown] = useState<ShownTo | null>(null);
   const [email, setEmail] = useState('');
-  const [invited, setInvited] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<Viewer | null>(null);
+  const [sending, setSending] = useState<Sent>(null);
+  const [removing, setRemoving] = useState<Person | null>(null);
   const [isWorking, setIsWorking] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  // The button that opened it can be far down the list.
+  useEffect(() => { if (sending) card.current?.scrollIntoView({ block: 'center' }); }, [sending]);
 
   async function work(job: () => Promise<ShownTo>): Promise<boolean> {
     setIsWorking(true);
@@ -67,14 +73,18 @@ function People({ showing }: { showing: DriveShowing }) {
   }
   useEffect(() => void showing.shownTo().then(setShown, (error: unknown) => setProblem(wordsOf(error))).finally(() => setIsWorking(false)), [showing]);
 
-  async function invite(event: FormEvent): Promise<void> {
-    event.preventDefault();
-    const who = email.trim();
+  const send = (next: Sent) => { setIsCopied(false); setSending(next); };
+  async function letIn(who: string, why: 'new' | 'back'): Promise<void> {
     if (!(await work(() => showing.invite(who)))) return;
     setEmail('');
-    setIsCopied(false);
-    setInvited(who);
+    send({ email: who, why });
   }
+  function invite(event: FormEvent): void {
+    event.preventDefault();
+    const who = email.trim();
+    void letIn(who, shown?.people.some((one) => one.viewerId === null && one.email.toLowerCase() === who.toLowerCase()) ? 'back' : 'new');
+  }
+  const block = (person: Person) => work(() => showing.block(person)).then(() => setSending(null));
   const link = shown?.link ?? '';
   const words = `You can look at my data in ${config.appName}. Open ${config.appName}, tap “Look at someone’s data”, and paste this whole message. Sign in with the Google account I invited.\n\n${link}`;
   async function copy(): Promise<void> {
@@ -89,33 +99,50 @@ function People({ showing }: { showing: DriveShowing }) {
       {!shown && !problem && <Note>Asking Google who can look…</Note>}
       {!shown && problem && <Button look="raised" disabled={isWorking} onClick={() => void work(showing.shownTo)}>Try again</Button>}
       {shown && !shown.isFromHere && <Message tone="warning"><strong>Changes made here don’t reach them.</strong> Another of your devices made the copy they see. Turn on syncing on both, and they see changes from either.</Message>}
-      {link && (
-        <Card>
-          <div style={{ display: 'grid', gap: 12 }}>
-            <h2 style={{ fontSize: 19 }}>{invited ? `Now send the link to ${invited}` : 'The link they need'}</h2>
-            <p style={{ color: 'var(--muted)' }}>It’s the same for everyone. It opens nothing without a Google account that you let in.</p>
-            <Button look={invited ? 'primary' : 'raised'} onClick={() => void sendLink()}>Send the link</Button>
-            <Button look="link" onClick={() => void copy()}>{isCopied ? 'Copied' : 'Copy it'}</Button>
-          </div>
-        </Card>
+      {sending && link && (
+        <div ref={card}>
+          <Card>
+            <div style={{ display: 'grid', gap: 12 }}>
+              <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{sending.why === 'back' ? `${sending.email} can look again` : `Now send the link to ${sending.email}`}</h2>
+              <p style={{ color: 'var(--muted)' }}>{sending.why === 'back' ? 'Their app finds it again when they open it. If it doesn’t, send the link once more.' : 'It’s the same link for everyone.'} It opens nothing without a Google account that you let in.</p>
+              <Button look={sending.why === 'back' ? 'raised' : 'primary'} onClick={() => void sendLink()}>Send the link</Button>
+              <Button look="link" onClick={() => void copy()}>{isCopied ? 'Copied' : 'Copy it'}</Button>
+            </div>
+          </Card>
+        </div>
       )}
       {shown && (
-        <form onSubmit={(event) => void invite(event)} style={{ display: 'grid', gap: 14 }}>
+        <form onSubmit={invite} style={{ display: 'grid', gap: 14 }}>
           <Field label="Their Google account’s email" type="email" autoComplete="off" autoCapitalize="none" value={email} onChange={(event) => setEmail(event.target.value)} />
-          <Button type="submit" look={link ? 'raised' : 'primary'} disabled={isWorking || email.trim() === ''}>{isWorking ? 'Working…' : 'Let them look'}</Button>
+          <Button type="submit" look={sending ? 'raised' : 'primary'} disabled={isWorking || email.trim() === ''}>{isWorking ? 'Working…' : 'Invite'}</Button>
         </form>
       )}
-      {shown && shown.viewers.length > 0 && (
+      {shown && shown.people.length > 0 && (
         <>
-          <SectionTitle>They can look</SectionTitle>
-          <Rows>{shown.viewers.map((viewer) => <Row key={viewer.id} title={<span style={{ overflowWrap: 'anywhere' }}>{viewer.email}</span>} detail="Tap to remove" onClick={() => setRemoving(viewer)} />)}</Rows>
+          <SectionTitle>People</SectionTitle>
+          {shown.people.map((person) => (
+            <section key={person.email} aria-label={person.email} style={{ display: 'grid', gap: 12, padding: 16, borderRadius: 16, background: 'var(--card)' }}>
+              <div style={{ overflowWrap: 'anywhere' }}>
+                <strong>{person.name ?? person.email}</strong>
+                {person.name !== null && person.name !== person.email && <div style={{ color: 'var(--muted)', fontSize: 15 }}>{person.email}</div>}
+                <div style={{ color: person.viewerId === null ? 'var(--warn)' : 'var(--up)', fontSize: 15 }}>{person.viewerId === null ? 'Blocked' : 'Can look'}{person.since !== null && ` since ${formatMoment(person.since)}`}</div>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {person.viewerId === null
+                  ? <Button look="raised" disabled={isWorking} onClick={() => void letIn(person.email, 'back')}>Let back in</Button>
+                  : <><Button look="raised" disabled={isWorking} onClick={() => send({ email: person.email, why: 'again' })}>Send link</Button><Button look="raised" disabled={isWorking} onClick={() => void block(person)}>Block</Button></>}
+                <Button look="raised" disabled={isWorking} onClick={() => setRemoving(person)}>Remove</Button>
+              </div>
+            </section>
+          ))}
+          <Note>Blocking and removing both make Google refuse them, and the app takes your data off their device when it’s next online. Neither can undo what they’ve already seen or saved. The app can’t tell you whether somebody has opened the link, or when they last looked.</Note>
         </>
       )}
       <Note>Your changes reach them while the app is open here and online, usually within 30 seconds. They don’t get attached files. Your passphrase stays yours.</Note>
       {removing && (
-        <Dialog label={`Stop ${removing.email} looking?`}>
-          <p>They get no more changes, and the app takes your data off their device when it’s next online. It can’t undo what they’ve already seen or saved.</p>
-          <Button look="danger" disabled={isWorking} onClick={() => void work(() => showing.remove(removing)).then(() => { setRemoving(null); setInvited(null); })}>{isWorking ? 'Working…' : 'Remove'}</Button>
+        <Dialog label={`Remove ${removing.email}?`}>
+          <p>{removing.viewerId === null ? 'They leave this list. They can’t look now, and that stays so.' : 'They can’t look any more, and they leave this list. To stop them for a while, use Block instead.'}</p>
+          <Button look="danger" disabled={isWorking} onClick={() => void work(() => showing.remove(removing)).then(() => { setRemoving(null); setSending(null); })}>{isWorking ? 'Working…' : 'Remove'}</Button>
           <Button look="link" disabled={isWorking} onClick={() => setRemoving(null)}>Cancel</Button>
         </Dialog>
       )}

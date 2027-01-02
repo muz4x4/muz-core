@@ -95,13 +95,25 @@ export interface DriveSync {
   setEvery(every: number): Promise<string | null>;
 }
 
-/** Somebody who may look at this user's data. */
+/** Somebody that Google lets look at a file. */
 export interface Viewer {
   id: string;
   email: string;
+  /** As Google names them, if it does. */
+  name: string | null;
+}
+/** Somebody the user has let look at their data, now or before. */
+export interface Person {
+  email: string;
+  name: string | null;
+  /** What Google goes by. Null while they're blocked. */
+  viewerId: string | null;
+  /** When they were let in, or blocked. Null if it isn't known. */
+  since: Timestamp | null;
 }
 export interface ShownTo {
-  viewers: Viewer[];
+  /** Those who can look come first. */
+  people: Person[];
   /** What a viewer needs besides their Google account. Null while nobody may look. */
   link: string | null;
   /** False if another device keeps the copy up to date, and this one's changes don't reach it. */
@@ -110,9 +122,12 @@ export interface ShownTo {
 /** Lets other people look at this user's data. Each job throws an error with words for the user. */
 export interface DriveShowing {
   shownTo(): Promise<ShownTo>;
+  /** Also for somebody who was blocked. */
   invite(email: string): Promise<ShownTo>;
-  /** With the last one, the copy goes to the Drive bin. */
-  remove(viewer: Viewer): Promise<ShownTo>;
+  /** Google refuses them from then on, and they stay on the list. With the last one, the copy is emptied. It stays in Drive, so that the same link works for whoever is let back in. */
+  block(person: Person): Promise<ShownTo>;
+  /** The same, and they leave the list. */
+  remove(person: Person): Promise<ShownTo>;
 }
 
 export interface LookingState {
@@ -127,47 +142,46 @@ export interface LookingState {
   isOffline: boolean;
   problem: string | null;
 }
+/** Somebody who shows this user their data. */
+export interface LookedPerson {
+  id: string;
+  owner: string;
+  email: string | null;
+  /** Opens it again, as `add` takes it. */
+  code: string;
+  /** Whether their data is on this device. */
+  isHere: boolean;
+  /** They have stopped showing it. */
+  isGone: boolean;
+  /** And the user hasn't been told yet. */
+  isNews: boolean;
+  changedAt: Timestamp | null;
+  checkedAt: Timestamp | null;
+}
 /** `pick`: Google has to be told by the user that this app may open the file. */
-export type LookAnswer = { isDone: true } | { needs: 'pick' } | { problem: string };
-/** Looks at what another person shows. */
+export type LookAnswer = { isDone: true } | { needs: 'pick'; /** They have just been to Google's list, and it still can't be opened. */ isAgain: boolean } | { problem: string };
+/** Looks at what other people show, one at a time. */
 export interface DriveLooking {
+  /** The one that is open, or that `enterLooking` would open. */
   state: Store<LookingState>;
+  /** Everyone, in the order they were added. */
+  lists: Store<LookedPerson[]>;
+  /** Takes another one in place of it. */
+  choose(id: string): Promise<string | null>;
   /** Takes the code out of what was pasted. Null if there is none. */
   codeIn(text: string): string | null;
   add(code: string): Promise<LookAnswer>;
   /** Leaves for Google's list of files, and comes back to the screen that is open now. `isOtherWay`: on Google's sign-in pages. */
   pick(code: string, isOtherWay?: boolean): Promise<string | null>;
-  check(): Promise<string | null>;
-  /** Checks run only while it is open in front of the user. */
+  check(id: string): Promise<string | null>;
+  /** The user has read that somebody has stopped showing it. */
+  dismiss(id: string): Promise<void>;
+  /** Whether it was in front of the user when the app closed. */
+  wasOpen: boolean;
+  /** Checks run often only while it is open in front of the user. */
   setOpen(isOpen: boolean): void;
-  /** Takes it off this device. */
-  end(): Promise<string | null>;
-}
-
-/** How one file of the test went. */
-export interface SharingTestPart {
-  /** Whether Google should have let this account change it. */
-  mayChange: boolean;
-  /** What Google said if it refused, or null if it took the change. */
-  refusal: string | null;
-  /** Whether the new words were there when it was read again. */
-  isThere: boolean;
-  isRight: boolean;
-}
-/** Only for trying what stage two of docs/showing.md needs from Google. It uses files of its own, with made-up words. */
-export interface SharingTest {
-  codeIn(text: string): string | null;
-  /** On the owner's device: what is in the two files now. Null if there are none. */
-  look(): Promise<{ link: string; parts: { mayChange: boolean; words: string }[] } | null>;
-  make(email: string): Promise<void>;
-  /** Lets the other person change the second file as well. */
-  allow(): Promise<void>;
-  /** Both files to the bin. */
-  end(): Promise<void>;
-  /** Leaves for Google's list of files. */
-  pick(code: string): Promise<string | null>;
-  /** On the other person's device. `pick`: Google has to be told by the user that this app may open the files. */
-  tryIt(code: string): Promise<SharingTestPart[] | 'pick'>;
+  /** Takes one off this device, and off the list. */
+  end(id: string): Promise<string | null>;
 }
 
 export interface DriveSpace {
@@ -210,10 +224,9 @@ export interface Drive {
   state: Store<DriveState>;
   /** Null in an app that doesn't sync. */
   sync: DriveSync | null;
-  /** All three null in an app with `showing` off. */
+  /** Both null in an app with `showing` off. */
   showing: DriveShowing | null;
   looking: DriveLooking | null;
-  sharingTest: SharingTest | null;
   /** Whether something is under way that closing the app would spoil. Sending attached files only goes on later. */
   isBusy(): boolean;
   /** Leaves for Google's page, and comes back to the screen that is open now. */
