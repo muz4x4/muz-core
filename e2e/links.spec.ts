@@ -49,11 +49,14 @@ test('a person gets a link, looks without signing in, is blocked, and is let bac
   await expect(other.getByText('View only.')).toBeVisible();
   await expect(other.getByRole('button', { name: 'Add item' })).toHaveCount(0);
   await expect(other.getByRole('button', { name: 'Made-up Owner’s data: up to date. Check now' })).toBeVisible();
-  // The icon is for afterwards, and the link goes along.
-  await other.getByRole('button', { name: 'Add an icon' }).click();
-  await other.getByRole('button', { name: 'Copy the link' }).click();
-  expect(await other.evaluate(() => (window as unknown as { sent: string[] }).sent)).toEqual([link]);
-  await other.getByRole('button', { name: 'Not now' }).click();
+  // On a phone or tablet, the icon is for afterwards, and the link goes along. A computer keeps the data in its browser.
+  const addIcon = other.getByRole('button', { name: 'Add an icon' });
+  if (project.use.isMobile) {
+    await addIcon.click();
+    await other.getByRole('button', { name: 'Copy the link' }).click();
+    expect(await other.evaluate(() => (window as unknown as { sent: string[] }).sent)).toEqual([link]);
+    await other.getByRole('button', { name: 'Not now' }).click();
+  } else await expect(addIcon).toHaveCount(0);
 
   await page.getByRole('button', { name: /^Sam Can look/ }).click();
   await page.getByRole('button', { name: 'Block' }).click();
