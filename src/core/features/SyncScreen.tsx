@@ -46,6 +46,8 @@ const WhatItDoes = () => (
 
 /** During setup it starts by itself, and the other steps are its way out. */
 interface InSetup {
+  /** Above it, until it has a question with a heading of its own. */
+  title: string;
   onDone(): void;
   /** Drive has nothing from another device, and this one has no passphrase yet. */
   onNothing(): void;
@@ -91,12 +93,21 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
   if (asked?.needs === 'passphrase') {
     const whose = asked.device ? `your ${asked.device}` : 'your other device';
     const lock = <WhoseLock drive={drive} whose={whose} locked={asked.locked} isWorking={isWorking} />;
-    // In setup the box comes first, and what it belongs to is for somebody whose passphrase doesn't work.
-    return <>{setup ? <Message tone="good"><strong>Your data is in this Google Drive.</strong> Type the passphrase that {whose} uses to get it.</Message> : lock}<Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} locked={asked.locked} isWorking={isWorking} onLeaveOut={() => start({ leaveOutLocked: true })} />{cancel}</Unlock>{setup && <><SectionTitle>Whose passphrase is it?</SectionTitle>{lock}</>}</>;
+    const others = <><NoPassphrase whose={whose} locked={asked.locked} isWorking={isWorking} onLeaveOut={() => start({ leaveOutLocked: true })} />{cancel}</>;
+    // One thing to do in setup. Anything beside the box was read as a choice, so the other ways on are folded away.
+    return (
+      <>
+        {setup ? <><h2 style={{ fontSize: 24 }}>Type the passphrase you chose on {whose}</h2><p><strong>Your data is in this Google Drive, and that passphrase unlocks it.</strong> It’s the four words, or your own, that you saved when you set up {config.appName} there. It isn’t your Google password.</p></> : lock}
+        <Unlock button={setup && 'Get my data'} label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}>{!setup && others}</Unlock>
+        {setup && <More name="stuck" label="I can’t find it, or it doesn’t work" openLabel="Hide the other ways">{lock}{others}</More>}
+      </>
+    );
   }
+  const title = setup && <h2 style={{ fontSize: 24 }}>{setup.title}</h2>;
   if (asked?.needs === 'choice') {
     return (
       <div aria-busy={isWorking} style={{ display: 'grid', gap: 14 }}>
+        {title}
         <Card>
           <h2 style={{ fontSize: 19 }}>Both have data</h2>
           <p style={{ marginTop: 8, color: 'var(--muted)' }}>This device has {sayCounts(countsIn(here, kinds), kinds)}. Your other devices have {sayCounts(asked.counts, kinds)}. A backup of this device is made first, whichever you choose.{given.passphrase !== undefined && ' It uses your other device’s passphrase from now on.'}</p>
@@ -113,6 +124,7 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
   if (asked?.needs === 'account') {
     return (
       <div aria-busy={isWorking} style={{ display: 'grid', gap: 14 }}>
+        {title}
         <Message tone="warning"><strong>This is another Google account.</strong> This device synced through {asked.was} before.</Message>
         {said}
         <Button look="raised" disabled={isWorking} onClick={() => void start({ isNewAccount: true })}>{isWorking ? 'Working…' : 'Sync through this account instead'}</Button>
@@ -122,8 +134,9 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
     );
   }
   if (setup) {
-    return problem === undefined ? <Message tone="plain">Looking for your data in Google Drive…</Message> : (
+    return problem === undefined ? <>{title}<Message tone="plain">Looking for your data in Google Drive…</Message></> : (
       <>
+        {title}
         {said}
         <Button disabled={isWorking} onClick={() => void start()}>{isWorking ? 'Looking…' : 'Try again'}</Button>
         {cancel}
@@ -163,12 +176,12 @@ function WhoseLock({ drive, whose, locked, isWorking }: { drive: Drive | null; w
   );
 }
 
-function Unlock({ label, passphrase, problem, isWorking, onChange, onDone, children }: { label: string; passphrase: string; problem: string | undefined; isWorking: boolean; onChange(passphrase: string): void; onDone(): void; children?: ReactNode }) {
+function Unlock({ button, label, passphrase, problem, isWorking, onChange, onDone, children }: { button?: string | undefined; label: string; passphrase: string; problem: string | undefined; isWorking: boolean; onChange(passphrase: string): void; onDone(): void; children?: ReactNode }) {
   return (
     <form aria-busy={isWorking} onSubmit={(event: FormEvent) => { event.preventDefault(); onDone(); }} style={{ display: 'grid', gap: 14 }}>
       <PassphraseField data-may-go label={label} value={passphrase} problem={problem} onChange={(event) => onChange(event.target.value)} />
-      <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : 'Unlock and sync'}</Button>
-      <Note>This device then uses it too, also for new backups. Backups made before still need the old one.</Note>
+      <Button type="submit" disabled={isWorking || passphrase === ''}>{isWorking ? 'Unlocking…' : (button ?? 'Unlock and sync')}</Button>
+      {button === undefined && <Note>This device then uses it too, also for new backups. Backups made before still need the old one.</Note>}
       {children}
     </form>
   );

@@ -8,6 +8,7 @@ The number is the version of the app and of the core. An app takes a new core ve
 - **A new passphrase has no box to paste it into.** On an iPad, tapping that box offered the old saved passphrase, which could never match. Now you save the four words and tick one box.
 - **Use one I already have** is a choice of its own. Your device can fill it in, and then there is nothing to type again or to tick. Only one typed by hand is asked for twice.
 - **Going back from the first question of setup** finds the first screen again, and not an empty list.
+- **On a second device, there is one thing to do:** type the passphrase you chose on the first. It says which one it is, and that it isn't your Google password. The other ways on are folded away under **I can't find it, or it doesn't work**.
 - **While syncing is being turned on, the top says Turning on…** It said Sync off, also if you had already gone on. Once it's on, Syncing no longer looks like a warning, and says what to tap on your other device.
 - It hasn't been tried on a real iPhone or iPad yet, so it isn't known whether they offer to save the four new words.
 

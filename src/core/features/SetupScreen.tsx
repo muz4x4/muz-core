@@ -153,9 +153,9 @@ function FromDrive({ drive }: { drive: Drive }) {
   }
   return (
     <>
-      <Title>Your data in Google Drive</Title>
+      {!(isReady && mayJoin) && <Title>Your data in Google Drive</Title>}
       <DrivePassNeeded drive={drive} pass={pass} why="Reconnect to get your data." />
-      {isReady && mayJoin && <TurnOn syncing={syncing} setup={{ onDone: () => goInstead('setup', 'drive'), onNothing: () => goInstead('setup', 'backups'), skip: 'See the backups instead', onSkip: () => next('backups') }} />}
+      {isReady && mayJoin && <TurnOn syncing={syncing} setup={{ title: 'Your data in Google Drive', onDone: () => goInstead('setup', 'drive'), onNothing: () => goInstead('setup', 'backups'), skip: 'See the backups instead', onSkip: () => next('backups') }} />}
     </>
   );
 }
@@ -223,7 +223,7 @@ function WithDrive({ drive }: { drive: Drive }) {
     );
   }
   if (pass !== 'ready') return <><Title>Connect Google Drive</Title><DrivePassNeeded drive={drive} pass={pass} why="Reconnect to go on." /><Button look="link" onClick={finish}>Not now</Button></>;
-  if (syncing?.status.isOffered && !isSkipped) return <><Title>Google Drive is connected</Title><TurnOn syncing={syncing} setup={{ onDone: () => undefined, onNothing: () => next('passphrase'), skip: 'Carry on without syncing', onSkip: () => setIsSkipped(true) }} /></>;
+  if (syncing?.status.isOffered && !isSkipped) return <TurnOn syncing={syncing} setup={{ title: 'Google Drive is connected', onDone: () => undefined, onNothing: () => next('passphrase'), skip: 'Carry on without syncing', onSkip: () => setIsSkipped(true) }} />;
   return <Connected drive={drive} isSynced={syncing?.isOn ?? false} />;
 }
 

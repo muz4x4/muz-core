@@ -50,13 +50,15 @@ test('the app added again gets its data from what the others sync', async ({ pag
 
   const again = await addAgain(browser, project.use, google);
   await getMyData(again);
-  await expect(again.getByText('Your data is in this Google Drive.')).toBeVisible();
+  await expect(again.getByRole('heading', { name: /^Type the passphrase you chose on/ })).toBeVisible();
   // In the wrong account, or from a device that is long gone, the passphrase would never be right.
+  await expect(again.getByText(/last shared/)).toHaveCount(0);
+  await again.getByRole('button', { name: /^I can’t find it/ }).click();
   await expect(again.getByText(/last shared/)).toBeVisible();
   await again.getByRole('button', { name: 'Use another Google account' }).click();
   await goThroughGoogle(again, again.getByRole('button', { name: 'Sign in to Google' }));
   await again.getByLabel(/^The passphrase .* uses$/).fill(PASSPHRASE);
-  await again.getByRole('button', { name: 'Unlock and sync' }).click();
+  await again.getByRole('button', { name: 'Get my data', exact: true }).click();
   await allSet(again);
   await expect(again.getByText('1 item')).toBeVisible();
   await finish(again);
@@ -67,9 +69,10 @@ test('the app added again gets its data from what the others sync', async ({ pag
   await startNew(mistaken);
   await choosePassphrase(mistaken, 'words from another device');
   await goThroughGoogle(mistaken, mistaken.getByRole('button', { name: 'Connect Google Drive' }));
-  await expect(mistaken.getByText('Your data is in this Google Drive.')).toBeVisible();
+  await expect(mistaken.getByRole('heading', { name: /^Type the passphrase you chose on/ })).toBeVisible();
 
   // The passphrase is lost, and two old installs have files there.
+  await mistaken.getByRole('button', { name: /^I can’t find it/ }).click();
   await mistaken.getByRole('button', { name: 'I don’t have that passphrase' }).click();
   await expect(mistaken.getByRole('alertdialog').getByRole('listitem')).toHaveCount(2);
   await mistaken.getByRole('button', { name: 'Leave them out' }).click();
