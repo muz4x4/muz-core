@@ -4,6 +4,7 @@ import {
 } from '../storage';
 import { createAttachedFiles, type AttachedFiles } from './attachedFiles';
 import { createBackups, type Backups } from './backups';
+import { createClock, type Clock } from './clock';
 import { createDataStore, type DataStore } from './dataStore';
 import { createDrafts, type DraftStore } from './drafts';
 import type { Drive, DriveLooking, DrivePlugin } from './driveTypes';
@@ -69,6 +70,8 @@ export interface Core {
   fileStore: FileStore;
   /** Null in an app that doesn't use Google Drive. */
   drive: Drive | null;
+  /** Null in an app that doesn't sync, because nothing else depends on the clock being right. */
+  clock: Clock | null;
   /** The data as it was before the last format change. */
   rollbackCopy(): Promise<RollbackCopy | null>;
   restoreRollback(copy: RollbackCopy): Promise<string | null>;
@@ -192,6 +195,7 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     files: createAttachedFiles(fileStore),
     fileStore,
     drive,
+    clock: config.sync ? createClock(settings) : null,
     rollbackCopy,
     async restoreRollback({ document }) {
       const { formats, records } = document;

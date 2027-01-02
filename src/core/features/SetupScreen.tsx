@@ -3,6 +3,7 @@ import { besideTheAppHere, countRecords, describeCounts, installReasonHere, inst
 import type { Drive, DriveShowing } from '../services';
 import { Button, Card, Choice, Message, More, Note, Page, Row, Rows, ScreenHeader } from '../ui';
 import { BackupButton } from './BackupScreen';
+import { ClockWarning } from './ClockWarning';
 import { useDriveList } from './DriveCopies';
 import { DrivePassNeeded, DriveSignIn, useDrivePass } from './DrivePanel';
 import { useCore, useStore } from './hooks';
@@ -33,7 +34,7 @@ export function SetupScreen() {
   return (
     <>
       <ScreenHeader title="Setup" onBack={goBack} />
-      <Page><Shown key={step} /></Page>
+      <Page><ClockWarning /><Shown key={step} /></Page>
     </>
   );
 }

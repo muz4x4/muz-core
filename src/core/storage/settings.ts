@@ -165,6 +165,8 @@ interface Settings {
   syncEvery: number;
   /** When this device last had everything the others had sent, to the minute. */
   syncedAt: Timestamp;
+  /** When the user put off the message about a wrong clock, by that clock. */
+  clockHiddenAt: Timestamp;
 }
 
 export interface SettingsStore {

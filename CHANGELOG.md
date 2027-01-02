@@ -2,6 +2,12 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.15.0
+- **The app warns you if this device's clock is wrong,** by 2 minutes or more. When two devices change the same thing, the later change wins, so a wrong clock could pick the wrong one. Setup and the Syncing screen say how to fix it, and other screens do once syncing is on. Nobody with a right clock sees anything new.
+- **Help, under Syncing, explains the clock** and where to set it on an iPhone, iPad or laptop.
+- It hasn't been tried on a real iPhone or iPad yet.
+- For apps: the core has `clock`, which is null unless `sync` is on.
+
 ## 0.14.0
 - **Setup asks one question on each screen.** The first is what you'd like to do: try the demo, set up, or look at someone's data. Each choice says what it does, and **Why?** tells you more.
 - **Restore is now part of Set up.** Choose **Yes, get my data back**, then Google Drive or a backup file.
