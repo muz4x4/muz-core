@@ -117,10 +117,11 @@ const showingHelp = (files: CoreConfig['files'], isOpen: boolean): HelpTopic => 
 const syncHelp = (isLocked: boolean, files: CoreConfig['files']): HelpTopic => ({
   title: 'Syncing',
   simple: some(
-    'Syncing keeps the app the same on all your devices. It starts off, also after you connect Google Drive. To turn it on, open Settings, then Syncing, on each one.',
+    'Syncing keeps the app the same on all your devices. Setup turns it on when you connect Google Drive there. Otherwise open Settings, then Syncing, on each one.',
     `Use the same Google account${isLocked ? ' and passphrase' : ''} on all of them.`,
     'It works while the app is open and online. Changes made offline wait on that device until you open it there again.',
     'If two devices change the same amount, the app keeps both and asks you which is right.',
+    'For anything else, the later change wins. “Later” goes by each device’s clock, so let your devices set their own time.',
     'Syncing isn’t a backup. Something you delete on one device goes from the others too.',
   ),
   more: [
@@ -134,6 +135,13 @@ const syncHelp = (isLocked: boolean, files: CoreConfig['files']): HelpTopic => (
       'If one device deletes something that another has changed, it stays.',
       'If something changes elsewhere while you’re typing in it, the app asks which to keep when you save.',
       'Undo stops at a change that came from another device.',
+    ] },
+    { title: 'If a device’s clock is wrong', points: [
+      'A clock that’s ahead can make an older change win. It matters only when two devices change the same thing before either has seen the other’s change. Syncing, under More options, lists what was replaced.',
+      'The app checks the clock when it’s online, and warns you if it’s out by 2 minutes or more. Being in another time zone is fine.',
+      'On an iPhone or iPad, open Settings, then General, then Date & Time, and turn on Set Automatically. If it’s greyed out, a Screen Time passcode or a work profile can be why.',
+      'On a laptop, open Date & Time in its settings, and have the time set automatically.',
+      'Changes you made before fixing it keep the time they were given.',
     ] },
     ...(files ? [{ title: 'Attached files', points: [
       'The item arrives first. Its file goes to Google Drive with the next backup on the device where you attached it, so leave the app open there until the backup light is green.',

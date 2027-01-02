@@ -1,5 +1,6 @@
 export * from './backupStatus';
 export * from './backupsToOffer';
+export * from './clock';
 export * from './config';
 export * from './dates';
 export * from './checksum';

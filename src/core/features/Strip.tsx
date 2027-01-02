@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import type { Drive } from '../services';
+import { sayClockError } from '../domain';
 import { Button, formatMoment } from '../ui';
 import styles from './bar.module.css';
+import { useClock } from './ClockWarning';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { HeldUpdate, useReadyUpdate } from './HeldUpdate';
 import { NoLonger, SwapBar } from './Swap';
@@ -90,7 +92,9 @@ function Messages() {
 
 function DriveMessages({ drive }: { drive: Drive }) {
   const { wasInterrupted, needsUser, problem, isFull, isNearlyFull, step, newer } = useStore(drive.state);
-  const { backup } = useStore(useCore().real);
+  const { real, clock } = useCore();
+  const { backup } = useStore(real);
+  const { by, isHidden } = useClock();
   const isReal = useWorkspace().mode === 'real';
   const { screen } = useRoute();
   const syncing = useSyncing(drive);
@@ -112,6 +116,14 @@ function DriveMessages({ drive }: { drive: Drive }) {
       : stage === 'account' ? 'You’re signed in to another Google account.' : stage === 'lost' ? 'It has to be turned on again here.' : stage === 'problem' ? 'Your data is safe on this device.' : null;
     if (why) return <Bar tone="warning" title="Syncing needs you" buttons={see}>{why}</Bar>;
     if (questions.length > 0) return <Bar tone="warning" title="Two devices don’t agree" buttons={see}>{questions.length === 1 ? 'Something was changed on both. Choose which is right.' : `${questions.length} things were changed on both. Choose which is right.`}</Bar>;
+  }
+  // Setup and the Syncing screen say so themselves, with how to fix it.
+  if (isReal && syncing?.isOn && by !== 0 && !isHidden && !['sync', 'setup'].includes(screen)) {
+    return (
+      <Bar tone="warning" title={`This device’s clock is ${sayClockError(by)}`} buttons={<><Button look="dark" onClick={() => go('sync')}>How to fix it</Button><Button look="dark" onClick={() => clock?.hide()}>Not now</Button></>}>
+        When devices change the same thing, the wrong change could win.
+      </Bar>
+    );
   }
   if (wasInterrupted && !needsUser && !problem) return <Bar tone="warning" title="Your backup was interrupted" buttons={null}>The app is making it again in Google Drive by itself. The last good one is still there.</Bar>;
   if (newer && isReal && !['restore', 'sync', 'setup', 'passphrase'].includes(screen)) {

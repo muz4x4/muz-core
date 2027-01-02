@@ -252,11 +252,22 @@ They are stored as in the design for big backups. A record holds only a checksum
 2. If a device's data was copied to another, and the first one sends a change in the very moment that the second bins the files under that name, the change waits until the first one is opened again. It then sends its files again.
 3. A web app on an iPhone or iPad can't sync while it is closed.
 4. A deleted record's contents stay in the file, so that an edit elsewhere can bring it back whole. They could be cleared once every device has seen the deletion.
-5. A device whose clock is far ahead wins every unseen clash on a `later` field. The note says what was replaced.
+5. A device whose clock is far ahead wins every unseen clash on a `later` field. The note says what was replaced. The app warns about such a clock (below).
 6. If a format step fails for a deleted item, only the deletion is kept. Should an edit elsewhere bring it back, an amount changed just before the deletion may not be asked about.
 7. When a device's data goes back in time, a change it hadn't sent when that copy was made, but sent later, counts twice. An item since deleted can come back, or a settled amount be asked again. Both are shown, and nothing is lost.
 8. A note from before a format change shows the value as it was then, such as dollars where the item now has cents. If two devices joined the same change on either side of the update, both values are listed.
 9. If a step makes one name of two, such as `Home` and `home`, and two devices each took out a different one, the name stays or goes depending on which came first, the update or the sync. Every device still ends the same.
+
+### A wrong clock
+
+Asked for by Muz on 2 January 2027. `domain/clock.ts` and `services/clock.ts`.
+
+1. **The app compares the device's clock with the server it comes from,** by the `Date` of a small answer that nothing may store: when it opens, when it comes back, and every 30 minutes.
+2. **It warns from 2 minutes.** Two devices rarely change the same thing closer together than that, and a clock set by hand is often a minute out.
+3. **It never warns on a guess.** No answer says nothing. The time a slow answer took counts in the clock's favour. A wrong clock is asked about twice, 3 seconds apart, and the server's time must have moved on as well, or it was a stored answer. Moments are compared, so the time zone doesn't matter. A zone that is wrong with the time put right by hand does, because the moment is then wrong.
+4. **Where it shows:** in Setup and on the Syncing screen with how to fix it, and under the bar on other screens once syncing is on. There it can be put off for a day.
+5. **Why it doesn't correct the times itself.** Clashes come from changes made offline, when the difference can't be measured. One measured earlier would be wrong as soon as somebody put the clock right, and would then spoil a good clock without a word.
+6. Changes made before the clock was put right keep their times.
 
 ### If something ever replaces Drive
 

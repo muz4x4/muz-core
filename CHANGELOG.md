@@ -2,6 +2,12 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.15.0
+- **The app warns you if this device's clock is wrong,** by 2 minutes or more. When two devices change the same thing, the later change wins, so a wrong clock could pick the wrong one. Setup and the Syncing screen say how to fix it, and other screens do once syncing is on. Nobody with a right clock sees anything new.
+- **Help, under Syncing, explains the clock** and where to set it on an iPhone, iPad or laptop.
+- It hasn't been tried on a real iPhone or iPad yet.
+- For apps: the core has `clock`, which is null unless `sync` is on.
+
 ## 0.13.1
 - **The right Google account.** The steps you send somebody name the email you invited. On their side, Look at someone's data shows which account is signed in before they choose the file, with a button to use another.
 - **The icon comes first on an iPhone or iPad,** on Restore as well as on Setup and Look at someone's data. Each says not to start in the browser and then add the icon, because the icon would open empty. You can still carry on in the browser.

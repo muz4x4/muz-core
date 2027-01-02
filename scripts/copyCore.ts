@@ -20,7 +20,7 @@ export function copyCore(from: string, to: string): string {
 
 /** Only Muz Core has these. The rest of an app works without them. */
 const LEFT_OUT = [
-  'src/test-versions', '.github/workflows/test-version.yml', 'e2e/full/test-versions.spec.ts', 'e2e/full/builds.ts', 'e2e/drive.spec.ts', 'e2e/files.spec.ts', 'e2e/setup.spec.ts', 'e2e/sync.spec.ts', 'e2e/showing.spec.ts', 'e2e/googleSteps.ts', 'e2e/pretendServer.ts', 'e2e/pretendSignIn.ts',
+  'src/test-versions', '.github/workflows/test-version.yml', 'e2e/full/test-versions.spec.ts', 'e2e/full/builds.ts', 'e2e/drive.spec.ts', 'e2e/files.spec.ts', 'e2e/setup.spec.ts', 'e2e/clock.spec.ts', 'e2e/sync.spec.ts', 'e2e/showing.spec.ts', 'e2e/googleSteps.ts', 'e2e/pretendServer.ts', 'e2e/pretendSignIn.ts',
   'scripts/newApp.test.ts', 'scripts/copyCore.ts', 'scripts/copy-core.ts', 'scripts/new-app.ts', 'scripts/list-apps.ts', 'docs', 'CHANGELOG.md', 'README.md', 'CLAUDE.md',
   '.git', 'node_modules', 'dist', 'builds', 'test-results', 'playwright-report', '.personal-words',
 ];

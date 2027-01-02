@@ -3,6 +3,7 @@ import { countsIn, sayCounts } from '../domain';
 import type { Drive, DriveSync, StartAnswer, StartAnswers } from '../services';
 import { Button, Card, Dialog, formatMoment, Icon, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
 import { NotYours } from './BackupScreen';
+import { ClockWarning } from './ClockWarning';
 import { DriveConnect, DrivePassNeeded, HasOne, useDrivePass } from './DrivePanel';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { PassphraseField } from './PassphraseField';
@@ -20,7 +21,7 @@ export function SyncScreen() {
       <Page>
         {!isReal ? <NotYours what="Syncing" />
           : failure ? <Note>Syncing waits until a fixed version arrives.</Note>
-            : drive?.sync ? <WithDrive drive={drive} /> : <Note>This app doesn’t sync.</Note>}
+            : drive?.sync ? <><ClockWarning /><WithDrive drive={drive} /></> : <Note>This app doesn’t sync.</Note>}
       </Page>
     </>
   );
