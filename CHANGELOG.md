@@ -2,6 +2,9 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.10.1
+- **A sharing test, for two Google accounts.** Open Settings, then **Sharing test**. It finds out whether Google lets a second account change a file that the first one owns, which has to work before other people can change your list. It uses two small files of its own with made-up words, and never touches your list.
+
 ## 0.10.0
 - **Let others look, to try out.** Open Settings, then **People who can look**. Type the email of someone's Google account, and send them the link. They see your whole list in this app, and can't change it. You can let in as many people as you like, and remove anyone.
 - **Look at someone's data.** Paste the link, sign in, and choose the file once in Google's list. Changes show within about 30 seconds while both apps are open and online. Offline, you see the last copy. A bar at the top always says whose list it is and when it last changed.

@@ -66,6 +66,35 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   await expect(other.getByText('You can’t look any more')).toBeVisible();
 });
 
+test('the sharing test runs from a link, where nothing is set up', async ({ page, browser }, { project }) => {
+  const google = createPretendGoogle();
+  const second = { email: FRIEND, picked: new Set<string>() };
+  google.others.set('second-pass', second);
+  await pretend(page, google);
+  await connect(page);
+  await page.evaluate(() => { location.hash = '#/sharing-test'; });
+  await page.getByLabel('The second Google account’s email').fill(FRIEND);
+  await page.getByRole('button', { name: 'Make the test files' }).click();
+  await expect(page.getByText('File 1: Not changed yet')).toBeVisible();
+  const ids = google.in('muz-core', 'test').map(({ id }) => id);
+
+  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
+  const visits = await pretend(other, google, [{ access_token: 'second-pass', expires_in: '3600' }]);
+  await other.goto(`./#/sharing-test/${ids.join('.')}`);
+  await other.getByRole('button', { name: 'Sign in with Google' }).click();
+  await other.getByRole('button', { name: 'Run the test' }).click();
+  await other.getByRole('button', { name: 'Choose the files' }).click();
+  await expect.poll(() => visits.at(-1)?.get('file_ids')).toBe(ids.join(','));
+  expect(visits.at(-1)?.get('allow_multiple')).toBe('true');
+  for (const id of ids) second.picked.add(id);
+  await other.getByRole('button', { name: 'Run the test' }).click();
+  await expect(other.getByRole('heading', { name: 'All as it should be' })).toBeVisible();
+  await expect(other.getByText('File 2: refused')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(page.getByText(/File 1: Changed by the second account/)).toBeVisible();
+});
+
 test('Google’s file list gets what it needs, and goes back to the app', async ({ page }) => {
   // A stand-in for Google's own script. It only says that the page calls it as Google describes, and that the page's policy lets it in.
   await page.route('https://apis.google.com/js/api.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `

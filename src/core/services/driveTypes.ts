@@ -144,6 +144,32 @@ export interface DriveLooking {
   end(): Promise<string | null>;
 }
 
+/** How one file of the test went. */
+export interface SharingTestPart {
+  /** Whether Google should have let this account change it. */
+  mayChange: boolean;
+  /** What Google said if it refused, or null if it took the change. */
+  refusal: string | null;
+  /** Whether the new words were there when it was read again. */
+  isThere: boolean;
+  isRight: boolean;
+}
+/** Only for trying what stage two of docs/showing.md needs from Google. It uses files of its own, with made-up words. */
+export interface SharingTest {
+  codeIn(text: string): string | null;
+  /** On the owner's device: what is in the two files now. Null if there are none. */
+  look(): Promise<{ link: string; parts: { mayChange: boolean; words: string }[] } | null>;
+  make(email: string): Promise<void>;
+  /** Lets the other person change the second file as well. */
+  allow(): Promise<void>;
+  /** Both files to the bin. */
+  end(): Promise<void>;
+  /** Leaves for Google's list of files. */
+  pick(code: string): Promise<string | null>;
+  /** On the other person's device. `pick`: Google has to be told by the user that this app may open the files. */
+  tryIt(code: string): Promise<SharingTestPart[] | 'pick'>;
+}
+
 export interface DriveSpace {
   /** What this app's files take up, from every device. */
   own: number;
@@ -184,9 +210,10 @@ export interface Drive {
   state: Store<DriveState>;
   /** Null in an app that doesn't sync. */
   sync: DriveSync | null;
-  /** Both null in an app with `showing` off. */
+  /** All three null in an app with `showing` off. */
   showing: DriveShowing | null;
   looking: DriveLooking | null;
+  sharingTest: SharingTest | null;
   /** Whether something is under way that closing the app would spoil. Sending attached files only goes on later. */
   isBusy(): boolean;
   /** Leaves for Google's page, and comes back to the screen that is open now. */

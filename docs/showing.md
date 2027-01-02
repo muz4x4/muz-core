@@ -42,3 +42,11 @@ One person changes things, on any of their own devices. Anyone they let in can l
 1. A trial with two real Google accounts, on a real iPhone and iPad. The picking can't be tested without them.
 2. Attached files. They are shown by name only. Sharing them must change the clean-up in `clearing.ts` first ([big-backups.md](big-backups.md), section 4).
 3. Choosing what each person sees. Everyone sees everything.
+
+## 7. The sharing test
+Stage two would let a few people change the list too. It rests on something Google's pages don't say: whether a second account can change a file it picked but doesn't own. **Settings › Sharing test** finds out, with two files of made-up words.
+1. The first account makes both files, of role `test`. It lets the second account change one, and only read the other.
+2. The second opens the link, picks both files once, and runs the test. Google should take the first change and refuse the second.
+3. The first account can then let it change the other file too, which should work without picking again.
+4. It touches no other file: `shareTest` and `changeTest` in `googleDrive.ts` refuse anything else.
+5. It is there only for this question. Once it has been run on two real accounts, take it out: `sharingTest.ts`, those two functions, `SharingTest` in `driveTypes.ts` and `SharingTestScreen.tsx`.

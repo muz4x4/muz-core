@@ -17,6 +17,7 @@ export const MOST_AT_ONCE = PIECE + 1024;
 
 /** Google's own limit for one of a file's properties, its name included. */
 const LONGEST_PROPERTY = 124;
+const TEST_NAME = /^Sharing test \d\.txt$/;
 
 /** Google's answer to a part when it wants the next one. */
 const GOES_ON = 308;
@@ -24,8 +25,8 @@ const GOES_ON = 308;
 /** The one folder that all of Muz's apps share. Each has its own folder inside. */
 export const SHARED_FOLDER = 'MUZ-APPS';
 
-/** `files` is a folder with one device's attached files, and `file` is one of them. `sync` is what a device tells the others, and `view` the copy that other people look at. */
-export type DriveRole = 'folder' | 'backup' | 'rollback' | 'files' | 'file' | 'sync' | 'view';
+/** `files` is a folder with one device's attached files, and `file` is one of them. `sync` is what a device tells the others, `view` the copy that other people look at, and `test` a made-up file of the sharing test. */
+export type DriveRole = 'folder' | 'backup' | 'rollback' | 'files' | 'file' | 'sync' | 'view' | 'test';
 export interface DriveFile {
   id: string;
   name: string;
@@ -71,7 +72,7 @@ export interface NewFile {
   /** From `newId`. Known before it is sent, so a file whose answer was lost can be found again. */
   id: string;
   name: string;
-  role: 'backup' | 'rollback' | 'file' | 'sync' | 'view';
+  role: 'backup' | 'rollback' | 'file' | 'sync' | 'view' | 'test';
   deviceId: string;
   device: string;
   /** Such as `application/pdf`, so that Google Drive can show it. Left out for what only the app can open. */
@@ -134,6 +135,10 @@ export interface GoogleDrive {
   /** A file that another person shows, which is never changed from here. Null if Google doesn't let this user see it. */
   lookAtOther(fileId: string): Promise<{ sum: string | null; isMine: boolean; owner: string } | null>;
   readOther(fileId: string): Promise<string>;
+  /** Lets a person read a `test` file, or change it too. No email means the person it is shared with already. */
+  shareTest(fileId: string, email: string | null, mayChange: boolean): Promise<void>;
+  /** New words for another person's file of the sharing test, and for no other file. If Google refuses, what it said. */
+  changeTest(fileId: string, contents: string): Promise<string | null>;
   email(): Promise<string>;
   /** For the whole Google account, in bytes. `limit` is null when there is none. */
   space(): Promise<{ limit: number | null; left: number | null }>;
@@ -457,6 +462,37 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
       }
     },
     readOther: (fileId) => fetchText(fileId),
+    async shareTest(fileId, email, mayChange) {
+      const file = await lookUp(fileId);
+      if (!file) throw new DriveError('gone');
+      if (file.role !== 'test') throw new DriveError('not-ours');
+      const address = `${FILES}/${encodeURIComponent(fileId)}`;
+      const role = mayChange ? 'writer' : 'reader';
+      if (email !== null) {
+        // Or whoever may change it could let others in.
+        await ask(`${address}?fields=id`, sendJson('PATCH', { writersCanShare: false }));
+        await ask(`${address}/permissions?sendNotificationEmail=false&fields=id`, sendJson('POST', { type: 'user', role, emailAddress: email }));
+        return;
+      }
+      const { permissions } = await ask(`${address}/permissions?fields=permissions(id,role)`);
+      const other = (permissions as { id: string; role: string }[] | undefined)?.find((one) => one.role !== 'owner');
+      if (!other) throw new DriveError('refused');
+      await ask(`${address}/permissions/${encodeURIComponent(other.id)}?fields=id`, sendJson('PATCH', { role }));
+    },
+    async changeTest(fileId, contents) {
+      const file = await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=name,appProperties,ownedByMe`);
+      // Whether Google shows another account what the app noted on the file isn't known, so the name has to do without.
+      const { app: of = app, role = 'test' } = propertiesOf(file);
+      if (file['ownedByMe'] !== false || of !== app || role !== 'test' || !TEST_NAME.test(String(file['name']))) throw new DriveError('not-ours');
+      const token = getToken();
+      if (!token) throw new DriveError('signed-out');
+      const answer = await reach(`${UPLOADS}/${encodeURIComponent(fileId)}?uploadType=media&fields=id`, { method: 'PATCH', body: contents, headers: { 'Content-Type': 'text/plain', Authorization: `Bearer ${token}` } }, contents.length);
+      if (answer.ok) return null;
+      const said = /"reason":\s*"(\w+)"/.exec(await answer.clone().text())?.[1] ?? 'no reason given';
+      const problem = await problemIn(answer);
+      if (problem !== 'refused' && problem !== 'gone') throw new DriveError(problem);
+      return `${answer.status}, ${said}`;
+    },
     async email() {
       const { user } = await ask(ABOUT);
       const address = (user as { emailAddress?: unknown } | undefined)?.emailAddress;
