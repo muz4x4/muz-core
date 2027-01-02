@@ -20,6 +20,8 @@ test('a first device needs only Google, and a second one then gets the data by i
   await toTheIntro(page, google);
   const steps = page.getByRole('list', { name: 'Steps' });
   await expect(steps.locator('[aria-current]')).toHaveText('Google');
+  const isPhone = /iPhone|iPad/.test((project.use as BrowserContextOptions).userAgent ?? '');
+  await expect(page.getByText('Opened from your icon')).toHaveCount(isPhone ? 1 : 0);
   await continueWithGoogle(page);
   await expect(page.getByRole('heading', { name: 'You’re all set' })).toBeVisible();
   await expect(steps.locator('[aria-current]')).toHaveText('Done');

@@ -19,6 +19,11 @@ it('says nothing about what an app hasn’t got', () => {
   expect(all(FULL)).toMatch(/MUZ-APPS.*Letting others look/);
 });
 
+it('explains private links only in an app that has them', () => {
+  expect(all({ ...FULL, encrypt: false, googleLinkKey: 'made-up' })).toMatch(/They don’t sign in/);
+  expect(all(FULL)).not.toMatch(/They don’t sign in|Paste the link/);
+});
+
 it('says that it backs up by itself only once Google Drive is connected', () => {
   expect(simple(FULL)).toContain('The app backs up by itself');
   expect(simple({ ...FULL, isDriveOn: false })).not.toContain('The app backs up by itself');

@@ -29,6 +29,11 @@ export interface CoreConfig {
   googleClientId?: string;
   /** For Google's own list of files, when `showing` is on. Public too, and it works only from the app's address. */
   googlePickerKey?: string;
+  /**
+   * The user can then give each person a private link of their own, which needs no Google account to look. Whoever gets a
+   * link can look, so it is refused where `encrypt` is on. Needs `showing`. Public, and it works only from the app's address.
+   */
+  googleLinkKey?: string;
 }
 
 export class ConfigError extends Error {
@@ -41,13 +46,15 @@ export function checkConfig(config: CoreConfig): void {
   if (problem) throw new ConfigError(problem);
 }
 
-function configProblem({ repoName, appName, drive, sync, showing, files, encrypt, googleClientId }: CoreConfig): string | null {
+function configProblem({ repoName, appName, drive, sync, showing, files, encrypt, googleClientId, googleLinkKey }: CoreConfig): string | null {
   if (!repoName) return 'config.ts has no repoName, so the app can’t tell which saved data is its own.';
   if (!/^[a-z0-9][a-z0-9-]*$/.test(repoName)) return 'repoName in config.ts must be the repo’s name: small letters, numbers and dashes.';
   if (!appName) return 'config.ts has no appName.';
   if (sync && !drive) return 'config.ts turns sync on without drive. Syncing works through Google Drive.';
   if (showing && !drive) return 'config.ts turns showing on without drive. Showing works through Google Drive.';
   if (drive && !googleClientId) return 'config.ts turns drive on without a googleClientId.';
+  if (googleLinkKey && !showing) return 'config.ts has a googleLinkKey with showing off.';
+  if (googleLinkKey && encrypt) return 'config.ts has a googleLinkKey with encrypt on. Whoever gets a private link can look, so private data can’t have them.';
   if (files === 'locked' && !encrypt) return 'config.ts sets files to locked with encrypt off. The keys that open the files would then be there for anyone to read.';
   return null;
 }

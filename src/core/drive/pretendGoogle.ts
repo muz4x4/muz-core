@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 
+/** What Google calls the permission of whoever has the link. */
+const ANYONE = 'anyoneWithLink';
+
 /** One file in the pretend Drive. */
 export interface PretendFile {
   id: string;
@@ -118,6 +121,7 @@ export function createPretendGoogle(email = 'made-up') {
       if (session) return google.takePart(session, headers['content-range'] ?? '', bytes);
       const other = others.get(token);
       if (other) return google.answerOther(other, url, method);
+      if (token === '' && url.searchParams.get('key')) return google.answerByLink(url, method);
       if (!tokens.has(token)) return { status: 401, body: '{}' };
       const reply = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
       if (url.pathname === '/drive/v3/about') return reply({ user: { displayName: 'Made-up Owner', emailAddress: google.email }, storageQuota: google.quota });
@@ -127,7 +131,11 @@ export function createPretendGoogle(email = 'made-up') {
         const file = files.get(shownFile);
         if (!file) return { status: 404, body: '{}' };
         if (method === 'POST') {
-          const { emailAddress, role } = JSON.parse(body) as { emailAddress: string; role: string };
+          const { emailAddress = '', role, type } = JSON.parse(body) as { emailAddress?: string; role: string; type: string };
+          if (type === 'anyone' && role === 'reader') {
+            file.viewers = [...file.viewers.filter(({ id }) => id !== ANYONE), { id: ANYONE, email: '' }];
+            return reply({ id: ANYONE });
+          }
           if (role !== 'reader' || emailAddress.startsWith('nobody')) return { status: 400, body: '{"error":{"errors":[{"reason":"invalidSharingRequest"}]}}' };
           file.viewers = [...file.viewers.filter(({ email }) => email !== emailAddress), { id: `viewer-${(given += 1)}`, email: emailAddress }];
           return reply({ id: file.viewers.at(-1)?.id });
@@ -180,6 +188,15 @@ export function createPretendGoogle(email = 'made-up') {
       if (method === 'POST') return reply(show(google.put(JSON.parse(body))));
       const [owner, role] = [...(url.searchParams.get('q') ?? '').matchAll(/value='([^']+)'/g)].map(([, value]) => value);
       return reply({ files: [...files.values()].filter((file) => !file.trashed && (file.ownedByMe || !(url.searchParams.get('q') ?? '').includes("'me' in owners")) && file.appProperties['app'] === owner && (!role || file.appProperties['role'] === role) && (google.listsAfter === 0 || clock - Date.parse(file.createdTime) >= google.listsAfter)).map(url.searchParams.get('fields') === 'files(id,version)' ? (file) => ({ id: file.id, version: versionOf(file) }) : show) });
+    },
+    /** With a key and no sign-in. One in the bin can still be read. Google leaves out the SHA-256. */
+    answerByLink(url: URL, method: string): PretendAnswer {
+      const [, id = ''] = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname) ?? [];
+      const file = files.get(id);
+      if (!file?.viewers.some((one) => one.id === ANYONE)) return { status: 404, body: '{}' };
+      if (method !== 'GET') return { status: 403, body: '{}' };
+      if (url.searchParams.get('alt') === 'media') return { status: 200, body: file.bytes };
+      return { status: 200, body: JSON.stringify({ trashed: file.trashed, md5Checksum: createHash('md5').update(file.bytes).digest('hex') }) };
     },
     /** As another person. They can only ever look. */
     answerOther({ email, picked }: { email: string; picked: Set<string> }, url: URL, method: string): PretendAnswer {

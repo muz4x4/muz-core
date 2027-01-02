@@ -1,7 +1,18 @@
 import { expect, type Page } from '@playwright/test';
+import { gunzipSync } from 'node:zlib';
 
 /** Steps that several tests share. */
 export const PASSPHRASE = 'made up words for tests';
+/** All that anyone could read in a backup without its passphrase. An unlocked one is only zipped. */
+export function readableIn(backup: string): string {
+  const { data } = JSON.parse(backup) as { data: string };
+  const bytes = Buffer.from(data, 'base64');
+  try {
+    return gunzipSync(bytes).toString();
+  } catch {
+    return bytes.toString();
+  }
+}
 
 export async function skipSetup(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Set up/ }).click();
@@ -18,12 +29,30 @@ export async function startNew(page: Page): Promise<void> {
   await pastTheIcon(page);
   await page.getByRole('button', { name: /^No, start new/ }).click();
 }
-/** The step for the icon isn't there once the app is open from it. */
+/** On an iPhone or iPad setup goes on only from the icon. Elsewhere the step can be skipped. */
 export async function pastTheIcon(page: Page): Promise<void> {
   const skip = page.getByRole('button', { name: 'Skip this and carry on here' });
-  const question = page.getByRole('heading', { name: /^(Have you used|Set up your own data)/ });
-  await expect(skip.or(question)).toBeVisible();
-  if (await skip.isVisible()) await skip.click();
+  const onlyThere = page.getByText(/^Add .* from the icon to set up/);
+  const question = page.getByRole('heading', { name: /^(Have you used|Set up your own data|Keep a copy in your Google Drive)/ });
+  await expect(skip.or(onlyThere).or(question)).toBeVisible();
+  if (await onlyThere.isVisible()) {
+    await fromTheIcon(page);
+    await expect(question).toBeVisible();
+  } else if (await skip.isVisible()) await skip.click();
+}
+/**
+ * As if it were opened from its icon from now on. Here the icon has what the browser had, which a real one doesn't.
+ * The page isn't loaded again: in Playwright's WebKit, doing that while the service worker is still installing leaves
+ * every later look for an update without an answer.
+ */
+export async function fromTheIcon(page: Page): Promise<void> {
+  const isIcon = () => void Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+  await page.addInitScript(isIcon);
+  await page.evaluate(isIcon);
+  const place = new URL(page.url()).hash;
+  await page.evaluate(() => { location.hash = '#/'; });
+  await expect(page.getByRole('heading', { name: /^Welcome to/ })).toBeVisible();
+  await page.evaluate((hash) => { location.hash = hash; }, place);
 }
 
 /** The Restore screen, on a device that has nothing yet. */

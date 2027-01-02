@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { config } from '../src/app/config';
-import { addItem, backToList, choosePassphrase, PASSPHRASE, pastTheIcon, skipSetup } from './steps';
+import { addItem, backToList, choosePassphrase, PASSPHRASE, pastTheIcon, readableIn, skipSetup } from './steps';
 
 /** Fails a test if the page breaks its own security policy, asks another site for anything, or throws. */
 const problems = new WeakMap<Page, string[]>();
@@ -132,7 +132,8 @@ test('backs up to a file, and restores it over later changes', async ({ page }) 
   await question.getByRole('button', { name: 'Yes, it saved' }).click();
   await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
   const text = readFileSync(await file.path(), 'utf8');
-  if (config.encrypt) expect(text).not.toContain('Hat');
+  if (config.encrypt) expect(readableIn(text)).not.toContain('"Hat"');
+  else expect(readableIn(text)).toContain('"Hat"');
 
   await backToList(page);
   await addItem(page, 'Added later', '5');
@@ -262,7 +263,8 @@ test('the top edge has what iOS needs to leave out its blur, and nobody sees or 
     return under !== part && top === part;
   });
   expect(await isInFront()).toBe(true);
-  await skipSetup(page);
+  // Without opening the page again, which would put the rules back.
+  await page.getByRole('button', { name: /^Try the demo/ }).click();
   await page.getByRole('button', { name: /^Version/ }).click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
   expect(await isInFront()).toBe(true);

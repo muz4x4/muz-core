@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
 import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
 import { connect, goThroughGoogle, light, LOCKED_APP, moreOptions, pretend } from './googleSteps';
-import { addItem, backToList, PASSPHRASE, openRestore } from './steps';
+import { addItem, backToList, PASSPHRASE, openRestore, readableIn } from './steps';
 
 /** A pretend Google, so this is no proof of the real one. The service worker is off, because it would hide requests from the tests. */
 test.use({ baseURL: LOCKED_APP, serviceWorkers: 'block' });
@@ -33,7 +33,7 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   await expect(page.getByText('Muz Core takes up 1 KB there. Your Google Drive has 14.1 GB free of 15 GB.')).toBeVisible();
   await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
   expect(google.in('muz-core', 'backup')).toHaveLength(1);
-  expect(google.in('muz-core', 'backup')[0]?.text).not.toContain('Hat');
+  expect(readableIn(google.in('muz-core', 'backup')[0]?.text ?? '')).not.toContain('"Hat"');
 
   await page.getByRole('button', { name: /^All backups/ }).click();
   await expect(page.getByRole('heading', { name: 'From this device' })).toBeVisible();

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { createStore, type Drive, type UnfinishedPerson } from '../services';
+import { createStore, type Drive, type UnfinishedLink, type UnfinishedPerson } from '../services';
 import { sayClockError } from '../domain';
 import { Button, formatMoment } from '../ui';
 import styles from './bar.module.css';
@@ -91,8 +91,13 @@ function Messages() {
 }
 
 const NOBODY = createStore<UnfinishedPerson[]>([]);
+const NO_LINKS = createStore<UnfinishedLink[]>([]);
 /** Somebody the user blocked or removed, if Google hasn't done it yet. */
-const useShutOut = (drive: Drive) => useStore(drive.showing?.unfinished ?? NOBODY).find(({ want }) => want !== 'look');
+function useShutOut(drive: Drive): { who: string; want: 'blocked' | 'gone' } | null {
+  const all = [...useStore(drive.showing?.unfinished ?? NOBODY).map(({ email, want }) => ({ who: email, want })), ...useStore(drive.links?.unfinished ?? NO_LINKS).map(({ name, want }) => ({ who: name, want }))];
+  for (const { who, want } of all) if (want !== 'look') return { who, want };
+  return null;
+}
 
 function DriveMessages({ drive }: { drive: Drive }) {
   const { wasInterrupted, needsUser, problem, isFull, isNearlyFull, step, newer } = useStore(drive.state);
@@ -104,7 +109,7 @@ function DriveMessages({ drive }: { drive: Drive }) {
   const syncing = useSyncing(drive);
   const shutOut = useShutOut(drive);
   if (isReal && shutOut && screen !== 'people') {
-    return <Bar tone="warning" title={`${shutOut.email} may still be able to look`} buttons={<Button look="dark" onClick={() => go('people')}>See more</Button>}>{shutOut.want === 'blocked' ? 'Blocking' : 'Removing'} them isn’t finished. It carries on by itself once Google can be reached.</Bar>;
+    return <Bar tone="warning" title={`${shutOut.who} may still be able to look`} buttons={<Button look="dark" onClick={() => go('people')}>See more</Button>}>{shutOut.want === 'blocked' ? 'Blocking' : 'Removing'} them isn’t finished. It carries on by itself once Google can be reached.</Bar>;
   }
   // The Backup screen says so itself.
   if ((isFull || isNearlyFull) && screen !== 'backup') {

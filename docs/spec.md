@@ -46,10 +46,11 @@ Three files in `src/app/`. Nothing inside `src/core/` is ever edited in an app.
 | `files` | `'locked'`, `'open'` or left out | For an app whose records can have files attached. `locked`: only the app can open them in Google Drive, and `encrypt` has to be on. `open`: ordinary files there, with their own names (Muz, 1 January 2027). It can be changed later |
 | `sync` | on or off | Offers to keep the user's devices the same, through their Google Drive. Needs `drive` on. Off in a new app until Muz has tried it on real devices |
 | `showing` | `locked`, `open`, or left out | Lets the user show their data to other people, view only ([showing.md](showing.md)). Needs `drive` on |
+| `googleLinkKey` | a key, or left out | Each person who looks gets a private link, and needs no Google account ([showing.md](showing.md), section 9). Needs `showing` on and `encrypt` off |
 | `googlePickerKey` | public key | For Google's file list, where somebody picks what they were shown. Without it the app uses Google's sign-in pages. Kept to this site and the Picker API in Google's settings |
 | `googleClientId` | public ID | Needed when `drive` is on. Never a client secret |
 
-1. The core refuses to start if `repoName` is missing, `sync` or `showing` is on without `drive`, `files` is `locked` without `encrypt`, or `drive` is on without a client ID.
+1. The core refuses to start if `repoName` is missing, `sync` or `showing` is on without `drive`, `files` is `locked` without `encrypt`, `googleLinkKey` is there with `encrypt` on or `showing` off, or `drive` is on without a client ID.
 2. Turning `encrypt`, `drive` or `sync` on or off after release is a major change. Once `encrypt` is off, a device that has the old passphrase still opens what was locked with it, and a new one asks for it. Muz Core turned it off in 0.16.0, because nothing in it is private (Muz, 2 January 2027).
 3. The published version always comes from `version.json`, so it is no longer a setting.
 

@@ -17,8 +17,8 @@ const KEYS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
 
-/** The one Google key that is public by design: it only shows Google's file list, and only on this site. */
-const PUBLIC_KEY = /^(\s*googlePickerKey: ')AIza[\w-]{35}(',)$/;
+/** The two Google keys that are public by design: for Google's file list and for private links, and only on this site. A line added by a commit starts with a plus. */
+const PUBLIC_KEY = /^(\+?\s*google(?:Picker|Link)Key: ')AIza[\w-]{35}(',)$/;
 
 /** An author's address in a commit is as public as one in a file. */
 export function isPrivateAddress(address: string): boolean {

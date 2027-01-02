@@ -153,6 +153,41 @@ export interface DriveShowing {
   takeOver(): Promise<ShownTo>;
 }
 
+/** Somebody with a private link of their own. */
+export interface LinkedPerson {
+  id: string;
+  name: string;
+  link: string;
+  isBlocked: boolean;
+  /** Since when they can look, or can't. */
+  since: Timestamp | null;
+  /** False if another device keeps their copy up to date, and this one's changes don't reach it. */
+  isFromHere: boolean;
+}
+/** What the user asked for and Google hasn't done yet. It carries on by itself. */
+export interface UnfinishedLink {
+  id: string;
+  name: string;
+  want: 'look' | 'blocked' | 'gone';
+}
+/** Lets people look with a link each, and no Google account. Each job throws an error with words for the user. */
+export interface DriveLinks {
+  /** Kept on the device, so that it carries on when the app comes back or opens again. */
+  unfinished: Store<UnfinishedLink[]>;
+  list(): Promise<LinkedPerson[]>;
+  /** Gives back their ID. */
+  invite(name: string): Promise<string>;
+  /** Empties their copy. Their link stays, and works again once they are let back in. */
+  block(person: LinkedPerson): Promise<void>;
+  letBackIn(person: LinkedPerson): Promise<void>;
+  /** Their link never works again. */
+  remove(person: LinkedPerson): Promise<void>;
+  /** Puts this device's data in place of what everyone sees. */
+  takeOver(): Promise<void>;
+  /** Tries what isn't finished now. */
+  finish(): Promise<void>;
+}
+
 export interface LookingState {
   /** Null while this device looks at nobody's. */
   owner: string | null;
@@ -174,9 +209,11 @@ export interface LookedPerson {
   code: string;
   /** Whether their data is on this device. */
   isHere: boolean;
+  /** With a private link, which needs no sign-in. */
+  byLink: boolean;
   /** They have stopped showing it. */
   isGone: boolean;
-  /** And the user hasn't been told yet. */
+  /** And the user hasn't been told yet. Without `isGone`, it has come back. */
   isNews: boolean;
   changedAt: Timestamp | null;
   checkedAt: Timestamp | null;
@@ -256,6 +293,8 @@ export interface Drive {
   /** Both null in an app with `showing` off. */
   showing: DriveShowing | null;
   looking: DriveLooking | null;
+  /** Null in an app without private links. */
+  links: DriveLinks | null;
   /** Whether something is under way that closing the app would spoil. Sending attached files only goes on later. */
   isBusy(): boolean;
   /** Leaves for Google's page, and comes back to the screen that is open now. */

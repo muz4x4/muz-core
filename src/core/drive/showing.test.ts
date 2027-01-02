@@ -192,7 +192,8 @@ it('locks the copy with a key of its own, which opens nothing else', async () =>
   const { link } = await from.core.drive.showing.invite(FRIEND);
   const [view] = views();
   const all = `${view?.text} ${JSON.stringify(view?.appProperties)}`;
-  expect(all).not.toContain('Hat');
+  // With its quotes, because random letters can hold these three by chance.
+  expect(all).not.toMatch(/["\\]Hat["\\]/);
   expect(all).not.toContain(PASSPHRASE);
   const key = codeOf(link).split('.')[1] ?? '-';
   expect(all.replaceAll('+', '-').replaceAll('/', '_')).not.toContain(key);
