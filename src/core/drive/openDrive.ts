@@ -7,6 +7,7 @@ import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, type DriveFile, ty
 import { openGoogleSignIn, type Renewal, type SignInAnswer } from './googleSignIn';
 import { createLooking } from './looking';
 import { backupsToKeep } from './retention';
+import { createSharingTest } from './sharingTest';
 import { createShowing } from './showing';
 import { createSyncing } from './syncing';
 import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
@@ -156,6 +157,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   const looked = config.showing ? await createLooking({
     google, settings, kinds, repoName: config.repoName, account, run: shownJob, now,
     pick: (code, fileId, isOtherWay) => pickFile(code, fileId, isOtherWay),
+  }) : null;
+  const sharingTest = config.showing ? createSharingTest({
+    google, device, deviceId: () => record.deviceId, account, run: shownJob, folder: async () => google.folder(await google.list()),
+    pick: async (fileIds) => ((await signIn.beginPicking(fileIds)) ? null : DRIVE_WORDS.unreachable),
   }) : null;
   let isShowing = false;
   let shownAfter = 0;
@@ -965,6 +970,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     state,
     showing: shown?.showing ?? null,
     looking: looked?.looking ?? null,
+    sharingTest,
     isBusy: () => (isBusy && !sending) || (isSyncing && (syncing?.isWaiting() ?? false)),
     sync: syncing && {
       every,

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Frame, SaveProblem, useCore, useRoute, useStore, useWorkspace } from '../core';
+import { BareScreen, Frame, SaveProblem, useCore, useRoute, useStore, useWorkspace } from '../core';
 import { extras } from './extras';
 import { HelpScreen } from './HelpScreen';
 import { ItemsScreen } from './ItemsScreen';
@@ -16,11 +16,12 @@ export function App() {
   const isNew = useStore(setup) === 'new';
   const isDamaged = useStore(damage) !== null;
   const { screen, id } = useRoute();
-  if (isNew && mode === 'real' && !isDamaged) return <><Welcome /><SaveProblem /></>;
+  const extra = extras.find((one) => one.screen === screen);
+  if (isNew && mode === 'real' && !isDamaged) return <>{extra?.worksWhenNew ? <BareScreen><extra.Screen /></BareScreen> : <Welcome />}<SaveProblem /></>;
 
-  const Screen = SCREENS[screen as ScreenName] ?? extras.find((extra) => extra.screen === screen)?.Screen;
+  const Screen = SCREENS[screen as ScreenName] ?? extra?.Screen;
   return (
-    <Frame about="help" settings="settings" withoutData={extras.map((extra) => extra.screen)}>
+    <Frame about="help" settings="settings" withoutData={extras.map((one) => one.screen)}>
       {Screen ? <Screen /> : <ItemsScreen openId={screen === 'item' || screen === 'add' ? id : null} isAdding={screen === 'add'} />}
     </Frame>
   );
