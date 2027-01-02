@@ -1,7 +1,18 @@
 import { expect, type Page } from '@playwright/test';
+import { gunzipSync } from 'node:zlib';
 
 /** Steps that several tests share. */
 export const PASSPHRASE = 'made up words for tests';
+/** All that anyone could read in a backup without its passphrase. An unlocked one is only zipped. */
+export function readableIn(backup: string): string {
+  const { data } = JSON.parse(backup) as { data: string };
+  const bytes = Buffer.from(data, 'base64');
+  try {
+    return gunzipSync(bytes).toString();
+  } catch {
+    return bytes.toString();
+  }
+}
 
 export async function skipSetup(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Set up/ }).click();
