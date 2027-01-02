@@ -41,6 +41,7 @@ export function useIsSyncOn(): boolean {
 /** In a few words, for the sign at the top. */
 export function saySync({ status, isOn, needsUser, isAlone, questions }: Syncing): { look: 'good' | 'busy' | 'problem' | 'off'; words: string } {
   // Connecting Google Drive doesn't turn it on, so somebody could wait for changes that never come.
+  if (status.isStarting) return { look: 'busy', words: 'Turning on…' };
   if (!isOn) return { look: 'off', words: 'Sync off' };
   if (needsUser) return { look: 'problem', words: 'Needs you' };
   if (questions.length > 0) return { look: 'problem', words: plural(questions.length, 'question') };

@@ -90,7 +90,9 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
   if (!hasPassphrase && !setup) return <><WhatItDoes /><Note>{config.appName} locks everything it sends. If another device syncs already, use the same passphrase here.</Note><Button onClick={() => go('passphrase')}>Choose a passphrase</Button><HasOne /></>;
   if (asked?.needs === 'passphrase') {
     const whose = asked.device ? `your ${asked.device}` : 'your other device';
-    return <>{setup && <Message tone="good"><strong>Your data is in this Google Drive.</strong> Type the passphrase that {whose} uses to get it.</Message>}<WhoseLock drive={drive} whose={whose} locked={asked.locked} isWorking={isWorking} /><Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} locked={asked.locked} isWorking={isWorking} onLeaveOut={() => start({ leaveOutLocked: true })} />{cancel}</Unlock></>;
+    const lock = <WhoseLock drive={drive} whose={whose} locked={asked.locked} isWorking={isWorking} />;
+    // In setup the box comes first, and what it belongs to is for somebody whose passphrase doesn't work.
+    return <>{setup ? <Message tone="good"><strong>Your data is in this Google Drive.</strong> Type the passphrase that {whose} uses to get it.</Message> : lock}<Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} locked={asked.locked} isWorking={isWorking} onLeaveOut={() => start({ leaveOutLocked: true })} />{cancel}</Unlock>{setup && <><SectionTitle>Whose passphrase is it?</SectionTitle>{lock}</>}</>;
   }
   if (asked?.needs === 'choice') {
     return (
@@ -227,7 +229,7 @@ function IsOn({ syncing, hasPass }: { syncing: Syncing; hasPass: boolean }) {
         <h2 style={{ fontSize: 19 }}>{title}</h2>
         <p role="status" style={{ marginTop: 8, color: 'var(--muted)' }}>{detail}</p>
       </Card>
-      {isAlone && stage === 'synced' && <Message tone="warning"><strong>Now turn it on on your other device.</strong> Open the app there, then Settings, then Syncing. Use the same Google account{email && `, ${email},`}{backups.isEncrypted && ' and the same passphrase'}. Each device needs it turned on once.</Message>}
+      {isAlone && stage === 'synced' && <Message tone="plain"><strong>This device is ready. Next is your other one.</strong> Open the app there, tap Set up, then Yes, get my data back. If it’s set up already, open Settings, then Syncing. Use the same Google account{email && `, ${email},`}{backups.isEncrypted && ' and the same passphrase'}.</Message>}
       {stage === 'passphrase' && (
         <>
           <Message tone="warning"><strong>{device ? `Your ${device}` : 'Another device'} has a new passphrase.</strong> Type it here to go on syncing.</Message>

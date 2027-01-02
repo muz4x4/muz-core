@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { countRecords, describeCounts, installReasonHere, installStepsHere, isIconApartHere } from '../domain';
+import { besideTheAppHere, countRecords, describeCounts, installReasonHere, installStepsHere, isIconApartHere } from '../domain';
 import type { Drive, DriveShowing } from '../services';
-import { Button, Card, Message, Note, Page, Row, Rows, ScreenHeader } from '../ui';
+import { Button, Card, Choice, Message, More, Note, Page, Row, Rows, ScreenHeader } from '../ui';
 import { BackupButton } from './BackupScreen';
 import { useDriveList } from './DriveCopies';
 import { DrivePassNeeded, DriveSignIn, useDrivePass } from './DrivePanel';
 import { useCore, useStore } from './hooks';
 import { IconSteps } from './IconFirst';
-import { PassphraseForm } from './PassphraseForm';
+import { NewWords, OwnPassphrase, PassphraseChoice } from './PassphraseForm';
 import { RestoreSteps } from './RestoreScreen';
 import { go, goBack, goInstead, useRoute } from './router';
 import { useSyncing } from './SyncParts';
@@ -15,9 +15,10 @@ import { TurnOn } from './SyncScreen';
 
 /**
  * The steps, as `setup/<step>`. They are in the address because signing in to Google opens the app afresh. Somebody new
- * goes from `start` to `passphrase` and `drive`, and somebody who has used the app before to `back` or `file` and `drive`.
+ * goes from `start` to `passphrase`, `words` or `own`, and `drive`. Somebody who has used the app before goes to `where`, `back`
+ * or `file`, and `drive`. Each asks one thing.
  */
-const STEPS = { icon: IconStep, start: StartStep, passphrase: PassphraseStep, back: BackStep, backups: BackupsStep, file: FileStep, drive: DriveStep };
+const STEPS = { icon: IconStep, start: StartStep, where: WhereStep, passphrase: PassphraseStep, words: WordsStep, own: OwnStep, back: BackStep, backups: BackupsStep, file: FileStep, drive: DriveStep };
 type Step = keyof typeof STEPS;
 const isStep = (name: string | null): name is Step => name !== null && Object.hasOwn(STEPS, name);
 const next = (step: Step) => go('setup', step);
@@ -26,7 +27,7 @@ const next = (step: Step) => go('setup', step);
 export function SetupScreen() {
   const { id } = useRoute();
   const afterIcon = useFirstStep();
-  const [first] = useState<Step>(() => (installStepsHere().length > 0 ? 'icon' : afterIcon));
+  const [first] = useState<Step>(() => (besideTheAppHere() !== null || isIconApartHere() ? 'icon' : afterIcon));
   const step = isStep(id) ? id : first;
   const Shown = STEPS[step];
   return (
@@ -53,7 +54,9 @@ function useFinish(): () => void {
   };
 }
 
-const Title = ({ children }: { children: ReactNode }) => <h2 style={{ fontSize: 22 }}>{children}</h2>;
+const Title = ({ children }: { children: ReactNode }) => <h2 style={{ fontSize: 24 }}>{children}</h2>;
+/** What only some want to know, so that each screen stays one short question. */
+const Why = ({ children }: { children: ReactNode }) => <More name="why" label="Why?" openLabel="Hide why">{children}</More>;
 
 function IconStep() {
   const afterIcon = useFirstStep();
@@ -62,11 +65,13 @@ function IconStep() {
   if (steps.length === 0) return <><Title>The app has its own icon</Title><Message tone="good">You opened it from its icon, so this step is done.</Message><Button onClick={() => next(afterIcon)}>Next</Button></>;
   return (
     <>
-      <Title>Give the app its own icon</Title>
-      <p>{why} {intro}</p>
+      <Title>First, give the app its own icon</Title>
       <IconSteps />
-      <Note>You still need backups. An icon doesn’t keep your data safe if you lose the device or remove the app.</Note>
       <Button look={isIconApartHere() ? 'link' : 'raised'} onClick={() => next(afterIcon)}>Skip this and carry on here</Button>
+      <Why>
+        <p>{why} {intro}</p>
+        <Note>You still need backups. An icon doesn’t keep your data safe if you lose the device or remove the app.</Note>
+      </Why>
     </>
   );
 }
@@ -77,28 +82,49 @@ function StartStep() {
   return (
     <>
       <Title>Have you used {config.appName} before?</Title>
-      <Rows>
-        <Row title="No, start new" detail="This is my first time" onClick={() => next('passphrase')} />
-        {drive && <Row title="Yes, get my data" detail="It’s on another device, or I removed the app and added it again. From Google Drive" onClick={() => next('back')} />}
-        <Row title="Yes, I saved a backup file" detail="Such as in iCloud Drive" onClick={() => next('file')} />
-      </Rows>
+      <Choice title="No, start new" onClick={() => next('passphrase')}>This is your first time. You start with an empty app.</Choice>
+      <Choice title="Yes, get my data back" onClick={() => next(drive ? 'where' : 'file')}>It’s on another device, or you removed the app and added it again. Nothing has to be typed in again.</Choice>
+      <Why><p>If you have data already and start new, this device gets an empty copy with its own passphrase, and the two don’t match.</p></Why>
+    </>
+  );
+}
+
+function WhereStep() {
+  const { config } = useCore();
+  return (
+    <>
+      <Title>Where is your data?</Title>
+      <Choice title="In Google Drive" onClick={() => next('back')}>You connected {config.appName} to Google Drive before. Choose this if you aren’t sure, because it looks there and changes nothing.</Choice>
+      <Choice title="In a backup file" onClick={() => next('file')}>You saved a file yourself, such as in iCloud Drive or on a computer.</Choice>
+      <Why><p>Google Drive usually has the newest, because the app sends each change there by itself. A file has only what was there on the day you saved it.</p></Why>
     </>
   );
 }
 
 function PassphraseStep() {
-  const { backups, drive } = useCore();
+  const { backups, drive, config } = useCore();
   const finish = useFinish();
   const [hadPassphrase] = useState(() => backups.hasPassphrase.get());
   if (hadPassphrase || !backups.isEncrypted) return <><Title>Your backups</Title><Message tone="good">{backups.isEncrypted ? 'You’ve already chosen a passphrase.' : 'They need no passphrase.'}</Message><Button onClick={() => next('drive')}>Next</Button></>;
   return (
     <>
-      <Title>Choose a backup passphrase</Title>
-      <PassphraseForm onDone={() => next('drive')} />
-      <Button look="link" onClick={finish}>Skip</Button>
-      <Note>Nothing is backed up{drive?.sync && ' or synced'} until you choose one. The light at the top reminds you.</Note>
+      <Title>Which passphrase would you like?</Title>
+      <p>It locks your backups, so only you can open them.</p>
+      <PassphraseChoice onChoose={next} />
+      <Button look="link" onClick={finish}>Not now</Button>
+      <Note>Nothing is backed up{drive?.sync && ' or synced'} until you choose one.</Note>
+      <Why>
+        <p>Your backups leave this device. The passphrase locks them first, so nobody else can read them{drive && ', not even Google'}. {config.appName} doesn’t ask for it every day, only on another device or when you bring data back.</p>
+        <p>Nobody can look it up or reset it for you, so it has to be saved somewhere.</p>
+      </Why>
     </>
   );
+}
+function WordsStep() {
+  return <><Title>Save these four words</Title><NewWords onDone={() => next('drive')} /></>;
+}
+function OwnStep() {
+  return <><Title>Put in your passphrase</Title><OwnPassphrase onDone={() => next('drive')} /></>;
 }
 
 /** What the user's other devices share comes first, because it is the newest. Without any, they choose a backup. */
@@ -108,7 +134,7 @@ function BackStep() {
 }
 
 function FromDrive({ drive }: { drive: Drive }) {
-  const { config } = useCore();
+  const { config, backups } = useCore();
   const { isOn } = useStore(drive.state);
   const pass = useDrivePass(drive, true);
   const syncing = useSyncing(drive);
@@ -119,8 +145,9 @@ function FromDrive({ drive }: { drive: Drive }) {
     return (
       <>
         <Title>Get your data from Google Drive</Title>
-        <p>Sign in with the Google account that {config.appName} used before. You’ll need the passphrase you used then.</p>
+        <p>Sign in with the Google account that {config.appName} used before.{backups.isEncrypted && ' Next it asks for the passphrase you used then.'}</p>
         <DriveSignIn look="primary" drive={drive} label="Sign in to Google" />
+        <Why><p>Your data is in your own Google Drive, so only you can let the app in. It can see only the files that Muz’s apps made there. With a different Google account, it finds nothing.</p></Why>
       </>
     );
   }
@@ -185,12 +212,13 @@ function WithDrive({ drive }: { drive: Drive }) {
   if (!isOn) {
     return (
       <>
-        <Title>Connect Google Drive</Title>
-        <p>{config.appName} then backs up by itself{drive.sync && ', and keeps your other devices the same'}. {backups.isEncrypted && 'Everything is locked with your passphrase. '}It can see only the files that Muz’s apps made there.</p>
+        <Title>Keep a copy in your Google Drive?</Title>
+        <p>{config.appName} then backs up by itself{drive.sync && ', and keeps your other devices the same'}. If you lose this device, you can get everything back.</p>
         <DriveSignIn look="primary" drive={drive} label="Connect Google Drive" />
         {hasUnsaved && <BackupButton look="raised" label="Back up to a file instead" />}
-        <Button look="link" onClick={finish}>Not now</Button>
-        <Note>You can do it later. Tap the light at the top.</Note>
+        <Button look="raised" onClick={finish}>Not now</Button>
+        <Note>Your data then stays only on this device. To connect later, tap the light at the top.</Note>
+        <Why><p>It costs nothing, and uses a little of the space in your own Google Drive. {backups.isEncrypted && 'Everything is locked with your passphrase before it goes. '}The app can see only the files that Muz’s apps made there.</p></Why>
       </>
     );
   }

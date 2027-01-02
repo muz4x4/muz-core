@@ -251,10 +251,8 @@ test('on a phone or tablet, somebody invited is told about the icon first, and c
   // Anything else that would fill the browser and leave the icon empty. It was chosen for this window, so that goes first.
   await page.evaluate(() => sessionStorage.clear());
   await page.goto('about:blank');
-  await page.goto('./#/restore');
-  await expect(page.getByText(/^Don’t start here and then add the icon/)).toBeVisible();
-  await expect(page.getByLabel('Backup file')).toHaveCount(0);
   await page.goto('./#/');
   await page.getByRole('button', { name: /^Set up/ }).click();
   await expect(page.getByText(/^Don’t start here and then add the icon/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Have you used/ })).toHaveCount(0);
 });

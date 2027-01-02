@@ -70,7 +70,7 @@ describe.each([...Object.keys(SCREENS), ...extras.map((extra) => extra.screen)])
 
 it('starts with three choices, and the line about risk', async () => {
   await show(await start());
-  for (const name of [/^Try the demo/, /^Set up/, /^Restore/]) expect(screen.getByRole('button', { name })).toBeTruthy();
+  for (const name of [/^Try the demo/, /^Set up/, /^Look at someone/]) expect(screen.getByRole('button', { name })).toBeTruthy();
   expect(screen.getByText(/Free to use at your own risk/)).toBeTruthy();
 });
 
@@ -300,5 +300,5 @@ it('shows what can still be read of damaged data, and lets it be kept', async ()
   expect(screen.getByRole('button', { name: /^Camping stove/ })).toBeTruthy();
   expect(screen.getByText(/^Version 1\.0\.0\./)).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Choose a passphrase to save it to a file' }));
-  expect(screen.getByRole('checkbox')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Make me a new one/ })).toBeTruthy();
 });
