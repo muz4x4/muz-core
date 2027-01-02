@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { countRecords, describeCounts } from '../domain';
-import type { Drive, DriveShowing, Person, ShownTo } from '../services';
+import type { Drive, DriveShowing, Person, ShownTo, UnfinishedPerson } from '../services';
 import { Button, Card, Dialog, Field, formatMoment, Message, Note, Page, ScreenHeader, SectionTitle } from '../ui';
 import { NotYours } from './BackupScreen';
 import { DriveConnect, DrivePassNeeded, useDrivePass } from './DrivePanel';
@@ -32,13 +32,42 @@ const WhatItDoes = () => (
 
 function WithDrive({ drive, showing }: { drive: Drive; showing: DriveShowing }) {
   const { backups } = useCore();
-  const { isOn } = useStore(drive.state);
+  const { isOn, email } = useStore(drive.state);
+  const unfinished = useStore(showing.unfinished);
   const canLock = useStore(backups.hasPassphrase) || !backups.isEncrypted;
   const pass = useDrivePass(drive);
-  if (!isOn) return <><WhatItDoes /><DriveConnect drive={drive} /></>;
-  if (!canLock) return <><WhatItDoes /><Button onClick={() => go('passphrase')}>Choose a passphrase</Button></>;
-  if (pass !== 'ready') return <><WhatItDoes /><DrivePassNeeded drive={drive} pass={pass} why="Reconnect to see who can look." /></>;
+  const waiting = <Unfinished all={unfinished} account={email} />;
+  if (!isOn) return <>{waiting}<WhatItDoes /><DriveConnect drive={drive} /></>;
+  if (!canLock) return <>{waiting}<WhatItDoes /><Button onClick={() => go('passphrase')}>Choose a passphrase</Button></>;
+  if (pass !== 'ready') return <>{waiting}<WhatItDoes /><DrivePassNeeded drive={drive} pass={pass} why="Reconnect to see who can look." /></>;
   return <People showing={showing} />;
+}
+
+/** What they can do until Google has done what was asked. */
+const STILL: Record<UnfinishedPerson['want'], string> = { look: 'Still letting them in. They can’t look yet.', blocked: 'Still blocking. They may be able to look until this is done.', gone: 'Still removing. They may be able to look until this is done.' };
+
+/** Also shown while Google can't be reached, because the user may think that it was done. */
+function Unfinished({ all, account, children }: { all: UnfinishedPerson[]; account: string | null; children?: ReactNode }) {
+  if (all.length === 0) return null;
+  return (
+    <Message tone="warning">
+      <strong>Not finished yet</strong>
+      {all.map((one) => (
+        <div key={one.email} style={{ marginTop: 6, overflowWrap: 'anywhere' }}>{one.email}: {one.problem ?? STILL[one.want]}{account !== null && one.account !== account.toLowerCase() && ` Sign in to Google as ${one.account} to finish it.`}</div>
+      ))}
+      {all.some(({ problem }) => problem === null) && <div style={{ marginTop: 6 }}>It carries on by itself while the app is open and online. You can leave this screen, and if you leave the app, it goes on when you come back.</div>}
+      {children}
+    </Message>
+  );
+}
+
+function Standing({ person: { viewerId, since }, isEnding }: { person: Person; isEnding: boolean }) {
+  const canLook = viewerId !== null;
+  return (
+    <div style={{ color: canLook && !isEnding ? 'var(--up)' : 'var(--warn)', fontSize: 15 }}>
+      {canLook && isEnding ? 'Not shut out yet, so they may still look' : `${canLook ? 'Can look' : 'Blocked'}${since === null ? '' : ` since ${formatMoment(since)}`}`}
+    </div>
+  );
 }
 
 const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : 'Something went wrong. Try again.');
@@ -53,6 +82,20 @@ function invitationFor(appName: string, link: string, email: string, isOpen: boo
     `Tap “${withLink ? 'Choose the file' : 'Choose their data'}”. ${inGoogle}`,
   ];
   return `You can look at my data in ${appName}.\n\n${steps.map((step, place) => `${place + 1}. ${step}`).join('\n\n')}${withLink ? `\n\nThe link to paste: ${link}` : ''}`;
+}
+
+/**
+ * For somebody who was let back in. On a real iPhone their data came back only once they had chosen the file again
+ * (2 January 2027). They are still on that person's list, so they start from there.
+ */
+function backAgainFor(appName: string, email: string): string {
+  const steps = [
+    `Open ${appName} from its icon.`,
+    'Tap “My data” at the top, then my name. If it just opens, you’re done.',
+    `If it asks you to sign in to Google, use ${email}.`,
+    'Tap “Choose the file”. In Google, tap Approve if it asks, then the file with my name, then Insert. If you can’t see the file, tap the “Shared with me” tab.',
+  ];
+  return `You can look at my data in ${appName} again.\n\n${steps.map((step, place) => `${place + 1}. ${step}`).join('\n\n')}`;
 }
 
 /**
@@ -89,8 +132,11 @@ function Invitation({ text }: { text: string }) {
 type Sent = { email: string; why: 'new' | 'back' | 'again' } | null;
 
 function People({ showing }: { showing: DriveShowing }) {
-  const { config, real, kinds } = useCore();
+  const { config, real, kinds, drive } = useCore();
+  const unfinished = useStore(showing.unfinished);
   const { data } = useStore(real);
+  const isOpen = config.showing === 'open';
+  const [withLink, setWithLink] = useState(!isOpen);
   const [isTaking, setIsTaking] = useState(false);
   const [hasNewLink, setHasNewLink] = useState(false);
   const [shown, setShown] = useState<ShownTo | null>(null);
@@ -98,6 +144,9 @@ function People({ showing }: { showing: DriveShowing }) {
   const [sending, setSending] = useState<Sent>(null);
   const [removing, setRemoving] = useState<Person | null>(null);
   const [isWorking, setIsWorking] = useState(true);
+  /** Of this screen's own, so that only what ends by itself is asked about again. */
+  const isAsking = useRef(false);
+  const wanted = useRef<UnfinishedPerson[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const card = useRef<HTMLDivElement>(null);
   // The button that opened it can be far down the list.
@@ -105,6 +154,7 @@ function People({ showing }: { showing: DriveShowing }) {
 
   async function work(job: () => Promise<ShownTo>): Promise<boolean> {
     setIsWorking(true);
+    isAsking.current = true;
     setProblem(null);
     try {
       setShown(await job());
@@ -113,12 +163,29 @@ function People({ showing }: { showing: DriveShowing }) {
       setProblem(wordsOf(error));
       return false;
     } finally {
+      isAsking.current = false;
       setIsWorking(false);
     }
   }
   useEffect(() => void showing.shownTo().then(setShown, (error: unknown) => setProblem(wordsOf(error))).finally(() => setIsWorking(false)), [showing]);
 
-  const send = (next: Sent) => { setWithLink(!isOpen); setSending(next); };
+  useEffect(() => {
+    const ended = wanted.current.filter((was) => !unfinished.some(({ email: one, want }) => one === was.email && want === was.want));
+    wanted.current = unfinished;
+    if (isAsking.current || ended.length === 0) return;
+    void showing.shownTo().then((next) => {
+      const invited = ended.find((one) => one.want === 'look' && next.people.some(({ viewerId, email: who }) => viewerId !== null && who.toLowerCase() === one.email.toLowerCase()));
+      const why = invited?.isBack ? 'back' : 'new';
+      setShown(next);
+      setProblem(null);
+      if (!invited) return;
+      setEmail('');
+      setWithLink(why === 'new' && !isOpen);
+      setSending({ email: invited.email, why });
+    }, () => undefined);
+  }, [unfinished, showing, isOpen]);
+
+  const send = (next: Sent) => { setWithLink(!isOpen && next?.why !== 'back'); setSending(next); };
   async function letIn(who: string, why: 'new' | 'back'): Promise<void> {
     if (!(await work(() => showing.invite(who)))) return;
     setEmail('');
@@ -131,10 +198,16 @@ function People({ showing }: { showing: DriveShowing }) {
   }
   const block = (person: Person) => work(() => showing.block(person)).then(() => setSending(null));
   const link = shown?.link ?? '';
-  const isOpen = config.showing === 'open';
-  const [withLink, setWithLink] = useState(!isOpen);
   return (
     <div aria-busy={isWorking} style={{ display: 'grid', gap: 14 }}>
+      {!isWorking && (
+        <Unfinished all={unfinished} account={drive?.state.get().email ?? null}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            <Button look="raised" onClick={() => void work(showing.finish)}>Try again now</Button>
+            {unfinished.filter(({ want }) => want === 'look').map((one) => <Button key={one.email} look="raised" onClick={() => void work(() => showing.remove({ email: one.email, name: null, viewerId: null, since: null }))}>Don’t let in {one.email}</Button>)}
+          </div>
+        </Unfinished>
+      )}
       <WhatItDoes />
       {problem && <Message tone="problem">{problem}</Message>}
       {!shown && !problem && <Note>Asking Google who can look…</Note>}
@@ -151,9 +224,9 @@ function People({ showing }: { showing: DriveShowing }) {
           <Card>
             <div style={{ display: 'grid', gap: 12 }}>
               <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{sending.why === 'back' ? `${sending.email} can look again` : `${sending.email} can look now`}</h2>
-              <p style={{ color: 'var(--muted)' }}>{sending.why === 'back' ? 'Their app finds it again when they open it. If it doesn’t, send them this message.' : 'They don’t know yet, so send them this message. It has every step.'} Only that Google account gets in, whoever reads it.</p>
-              <Invitation key={`${sending.email} ${withLink}`} text={invitationFor(config.appName, link, sending.email, isOpen, withLink)} />
-              {!withLink && <Button look="link" onClick={() => { setWithLink(true); }}>They can’t find my file. Put a link in the message</Button>}
+              <p style={{ color: 'var(--muted)' }}>{sending.why === 'back' ? 'Their app may not show it by itself, so send them this message. They choose your file once more.' : 'They don’t know yet, so send them this message. It has every step.'} Only that Google account gets in, whoever reads it.</p>
+              <Invitation key={`${sending.email} ${withLink}`} text={sending.why === 'back' && !withLink ? backAgainFor(config.appName, sending.email) : invitationFor(config.appName, link, sending.email, isOpen, withLink)} />
+              {!withLink && <Button look="link" onClick={() => { setWithLink(true); }}>{sending.why === 'back' ? 'That didn’t work. Show every step, with a link' : 'They can’t find my file. Put a link in the message'}</Button>}
             </div>
           </Card>
         </div>
@@ -173,7 +246,7 @@ function People({ showing }: { showing: DriveShowing }) {
               <div style={{ overflowWrap: 'anywhere' }}>
                 <strong>{person.name ?? person.email}</strong>
                 {person.name !== null && person.name !== person.email && <div style={{ color: 'var(--muted)', fontSize: 15 }}>{person.email}</div>}
-                <div style={{ color: person.viewerId === null ? 'var(--warn)' : 'var(--up)', fontSize: 15 }}>{person.viewerId === null ? 'Blocked' : 'Can look'}{person.since !== null && ` since ${formatMoment(person.since)}`}</div>
+                <Standing person={person} isEnding={unfinished.some(({ email: who, want }) => want !== 'look' && who === person.email)} />
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {person.viewerId === null

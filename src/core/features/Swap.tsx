@@ -75,7 +75,7 @@ export function SwapBar({ drive, looking }: { drive: Drive; looking: DriveLookin
       {isOpen && (
         <div className={styles.choices} role="group" aria-label="Choose whose data to look at">
           {option('own', 'My data', isNew ? 'Not set up yet' : 'You can change it', !isLooking, own)}
-          {all.map((one) => option(one.id, nameOf(all, one), one.isGone ? 'You can’t look at it any more' : !one.isHere ? 'Not on this device yet' : `View only${one.checkedAt === null ? '' : `, updated ${formatMoment(one.checkedAt)}`}`, one === person, () => choose(one)))}
+          {all.map((one) => option(one.id, nameOf(all, one), one.isGone ? 'No longer shown to you. Let in again? Tap here' : !one.isHere ? 'Not on this device yet' : `View only${one.checkedAt === null ? '' : `, updated ${formatMoment(one.checkedAt)}`}`, one === person, () => choose(one)))}
           <button type="button" onClick={() => { setIsOpen(false); go('look'); }}><span>Add or remove someone’s</span></button>
         </div>
       )}
@@ -89,7 +89,7 @@ export function NoLonger({ looking }: { looking: DriveLooking }) {
   if (!ended) return null;
   return (
     <Dialog key={ended.id} label={`You can no longer look at ${ended.owner}’s data`} mayClose>
-      <p>It was taken off this device. Your own data isn’t touched. If they let you in again, it should come back by itself. If it doesn’t, open their link once more.</p>
+      <p>It was taken off this device. Your own data isn’t touched. If they let you in again, tap the bar at the top that says whose data is open, then their name, and choose their file once more.</p>
       <Button onClick={() => void looking.dismiss(ended.id)}>OK</Button>
     </Dialog>
   );

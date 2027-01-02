@@ -103,11 +103,14 @@ const showingHelp = (files: CoreConfig['files'], isOpen: boolean): HelpTopic => 
       'Your changes go a few seconds after you make them, while the app is open and online.',
       isOpen ? 'The copy they see isn’t locked with your passphrase. Google’s sharing protects it, as with any file you share in Google Drive. Your own data, syncing and backups stay locked.'
         : 'It’s locked with a key of its own, which is in the link. Your passphrase stays yours. Google lets in only the accounts you chose, so the link alone opens nothing.',
-      'If you remove someone, the app takes your data off their device when it’s next online. It can’t undo what they’ve already seen or saved.',
+      'If you block or remove someone, the app takes your data off their device when it’s next online. It can’t undo what they’ve already seen or saved.',
+      'Let back in undoes a block. They may have to choose your file once more, so send them the message it shows.',
+      'If you leave the app before Google has let someone in, blocked or removed them, it carries on when you come back. Until it’s done, People who can look says Not finished yet.',
       files && 'They see the names of attached files, but can’t open them.',
     ) },
     { title: 'If you look at someone else’s', points: [
       'The first time, Google asks you to choose the file, so that the app may open it. Say yes if it asks for permission. Then tap the Shared with me tab, tap the file with their name, and tap Insert or Select.',
+      'If they stop and then let you in again, tap the bar that says whose data is open, then their name, and choose the file once more.',
       'The app checks for changes every 30 seconds while it’s open, and downloads only when something has changed. Offline, you see the last copy.',
       'The sign with an eye at the top says whether their data is up to date. Tap it to check now.',
       'The bar at the top says whose it is, when it last changed and when it was last checked. Your own data stays apart: tap My data to go to it.',

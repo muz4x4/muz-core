@@ -1,7 +1,7 @@
 import { newShownKey, openShown, sealShown, shownCode, takeKey, withKey } from '../backup';
 import { isRecord, plainText, type Timestamp } from '../domain';
-import type { Backups, DataStore, DriveShowing, Person, ShownTo } from '../services';
-import type { SettingsStore, ShownCopy } from '../storage';
+import { createStore, type Backups, type DataStore, type DriveShowing, type Person, type ShownTo, type UnfinishedPerson } from '../services';
+import type { PersonWish, SettingsStore, ShownCopy } from '../storage';
 import { DriveError, sha256, shownType, type DriveFile, type GoogleDrive } from './googleDrive';
 
 /** After the last change made here, so one file holds a run of them, and syncing goes first. */
@@ -11,8 +11,15 @@ const BIG = 200_000;
 const SEND_BIG_AFTER = 60_000;
 /** How often a device that shows nothing looks whether another one does. Only after a change. */
 const LOOK_EVERY = 10 * 60_000;
-/** By address, in small letters. */
-type Noted = Record<string, { email: string; name: string | null; since: Timestamp; isBlocked: boolean }>;
+/** After something wasn't finished, and then twice as long each time. */
+const CARRY_ON_AFTER = 5_000;
+const CARRY_ON_LONGEST = 5 * 60_000;
+/** An invitation this old may have been forgotten, so it needs a new tap. A block never lapses. */
+const INVITE_LAPSES_AFTER = 24 * 60 * 60_000;
+/** Longer, so that no device can let in somebody whom another has removed since. */
+const REMEMBER_REMOVED_FOR = 2 * INVITE_LAPSES_AFTER;
+/** By address, in small letters. `isGone` is somebody who was removed, and isn't shown. */
+type Noted = Record<string, { email: string; name: string | null; since: Timestamp; isBlocked: boolean; isGone?: boolean; /** Of the tap, which can be well before Google did it. Missing before 0.15.2. */ askedAt?: Timestamp }>;
 const nameless = (email: string): string => email.trim().toLowerCase();
 
 interface Tools {
@@ -42,6 +49,8 @@ interface Tools {
 class ShowError extends Error {
   override name = 'ShowDataError';
 }
+/** Trying again by itself wouldn't help. */
+class FinalError extends ShowError {}
 
 /**
  * Keeps one copy of the user's data in their Drive for the people they chose, as in docs/showing.md. It is made from the
@@ -58,6 +67,15 @@ export async function createShowing({ google, real, backups, settings, version, 
   let isPaused = false;
   /** Just made here, so perhaps too new for Google's list. */
   let madePeople: string | null = null;
+  /** As the user last saw it. */
+  let lastNoted: Noted = {};
+  let isKept = true;
+  let wishes: PersonWish[] = (await settings.get('personWishes')) ?? [];
+  const unfinished = createStore<UnfinishedPerson[]>([]);
+  /** Of the wishes being carried out. */
+  let busy = 0;
+  let failures = 0;
+  let carryOnAfter = 0;
   let called: { account: string; name: string } | null = null;
 
   const mine = () => (own?.account === account() ? own : null);
@@ -159,7 +177,8 @@ export async function createShowing({ google, real, backups, settings, version, 
   }
   async function notePeople(key: string, make: (noted: Noted) => Noted): Promise<void> {
     const { file, noted } = await readPeople(key);
-    const text = await sealShown(repoName, { people: make(noted) }, key);
+    const people = Object.fromEntries(Object.entries(make(noted)).filter(([, one]) => !one.isGone || now() - one.since < REMEMBER_REMOVED_FOR));
+    const text = await sealShown(repoName, { people }, key);
     const details = { name: `People who can look (${appName})`, role: 'people' as const, deviceId: deviceId(), device };
     if (file) await google.replace({ ...details, id: file.id }, text);
     else {
@@ -167,15 +186,20 @@ export async function createShowing({ google, real, backups, settings, version, 
       madePeople = (await google.create({ ...details, id }, text, await folder())).id;
     }
   }
-  const without = (noted: Noted, email: string): Noted => Object.fromEntries(Object.entries(noted).filter(([one]) => one !== nameless(email)));
+  const about = (noted: Noted, email: string) => (Object.hasOwn(noted, nameless(email)) ? noted[nameless(email)] : undefined);
+
+  const askedFor = (noted: Noted, email: string): Timestamp | null => about(noted, email)?.askedAt ?? about(noted, email)?.since ?? null;
 
   async function tell(file: DriveFile | null): Promise<ShownTo> {
     if (!file) return { people: [], link: null, isFromHere: true, canOpen: true };
     const [viewers, key] = [await google.viewers(file.id), await keyOf(file)];
     if (!key) return { people: viewers.map(({ id, email, name }) => ({ email, name, viewerId: id, since: null })), link: null, isFromHere: false, canOpen: false };
     const { noted } = await readPeople(key);
-    const about = (email: string) => (Object.hasOwn(noted, nameless(email)) ? noted[nameless(email)] : undefined);
-    const looking = viewers.map(({ id, email, name }): Person => ({ email, name: name ?? about(email)?.name ?? null, viewerId: id, since: about(email)?.isBlocked === false ? about(email)?.since ?? null : null }));
+    lastNoted = noted;
+    const looking = viewers.map(({ id, email, name }): Person => {
+      const note = about(noted, email);
+      return { email, name: name ?? note?.name ?? null, viewerId: id, since: note && !note.isBlocked && !note.isGone ? note.since : null };
+    });
     const blocked = Object.values(noted).filter(({ isBlocked, email }) => isBlocked && !viewers.some((one) => nameless(one.email) === nameless(email)))
       .map(({ email, name, since }): Person => ({ email, name, viewerId: null, since }));
     return {
@@ -184,58 +208,142 @@ export async function createShowing({ google, real, backups, settings, version, 
     };
   }
 
-  /** Google refuses them from then on. Once nobody is left, the copy is emptied. */
-  async function shutOut(file: DriveFile, viewerId: string | null): Promise<void> {
-    if (viewerId === null) return;
-    await google.removeViewer(file.id, viewerId);
-    if ((await google.viewers(file.id)).length > 0) return;
+  /**
+   * Google refuses them from then on. Once nobody is left, the copy is emptied. It looks who is there itself, because this
+   * may be the second try, or another device's work.
+   */
+  async function shutOut(file: DriveFile, { email, viewerId }: PersonWish): Promise<void> {
+    const areThey = (one: { id: string; email: string }) => one.id === viewerId || (email.includes('@') && nameless(one.email) === nameless(email));
+    for (const one of (await google.viewers(file.id)).filter(areThey)) await google.removeViewer(file.id, one.id);
+    const left = await google.viewers(file.id);
+    if (left.some(areThey)) throw new ShowError('Google hasn’t shut them out yet.');
+    if (left.length > 0 || file.isPaused) return;
     const key = await keyOf(file);
     if (key) await pause(file, key);
   }
 
+  const isSame = (one: PersonWish, other: PersonWish) => one.email === other.email && one.askedAt === other.askedAt && one.want === other.want;
+  const isLast = (wish: PersonWish) => wishes.some((one) => isSame(one, wish));
+  async function keepWishes(next: PersonWish[]): Promise<void> {
+    wishes = next;
+    unfinished.set(next.map(({ email, want, account, isBack, problem }) => ({ email, want, account, isBack: isBack ?? false, problem: problem ?? null })));
+    // If it can't be kept, blocking somebody matters more. It then lasts only while the app is open.
+    isKept = await (next.length > 0 ? settings.set('personWishes', next) : settings.remove('personWishes')).then(() => true, () => false);
+  }
+  const forget = (wish: PersonWish) => keepWishes(wishes.filter((one) => !isSame(one, wish)));
+  await keepWishes(wishes);
+
+  /** Each step can be done twice. So whatever was cut off, and wherever, it starts again from the first. */
+  async function carryOut(wish: PersonWish, isAgain: boolean): Promise<DriveFile | null> {
+    const { email, name, want } = wish;
+    let file = await find();
+    const key = file && (await keyOf(file));
+    if (isAgain) {
+      const since = key ? askedFor((await readPeople(key)).noted, email) : null;
+      if (since !== null && since > wish.askedAt && since !== wish.seen) return file;
+      if (want === 'look' && now() - wish.askedAt > INVITE_LAPSES_AFTER) return file;
+    }
+    const note = (key: string, since: Timestamp) => notePeople(key, (noted) => ({
+      ...noted, [nameless(email)]: { email, name: name ?? about(noted, email)?.name ?? null, since, askedAt: wish.askedAt, isBlocked: want === 'blocked', ...(want === 'gone' ? { isGone: true } : {}) },
+    }));
+    if (want !== 'look') {
+      if (!file) return null;
+      // First, so that they can't drop off the list. Until Google has shut them out, it still shows that they can look.
+      if (key && want === 'blocked') await note(key, wish.askedAt);
+      await shutOut(file, wish);
+      // They could look until now.
+      if (key && (isAgain || want === 'gone')) await note(key, now());
+      return file;
+    }
+    if (!mayShow()) throw new ShowError('Your data can’t be shown to anyone just now.');
+    if (file?.isPaused) {
+      // Its data goes back in first, so nobody is let in to an empty one.
+      if (key) file = await send(file, key, file.id);
+      else {
+        // Locked with a passphrase that isn't used any more. Nobody can look at it, so nobody loses it.
+        await google.bin(file.id);
+        file = null;
+      }
+    }
+    file ??= await make();
+    const opens = await keyOf(file);
+    if (!opens) throw new FinalError('Another of your devices made the copy that others look at, with another passphrase. Use that device, or show what’s on this one instead.');
+    await google.addViewer(file.id, email).catch((error: unknown) => {
+      throw error instanceof DriveError && error.reason === 'refused' ? new FinalError('Google wouldn’t share with that address. Check that it’s right, and that it’s for a Google account.') : error;
+    });
+    await note(opens, now());
+    return file;
+  }
+
+  /** In the line of jobs. By its turn the user may have wanted something else for the same person. */
+  const carry = (wish: PersonWish, isAgain: boolean) => run(async () => {
+    if (!isLast(wish)) return tell(await find());
+    const file = await carryOut(wish, isAgain);
+    await forget(wish);
+    return tell(file);
+  });
+
+  async function ask(want: PersonWish['want'], email: string, name: string | null, viewerId: string | null): Promise<ShownTo> {
+    const before = wishes.find((one) => nameless(one.email) === nameless(email));
+    const wish: PersonWish = { email, name, want, viewerId, account: account(), askedAt: Math.max(now(), (before?.askedAt ?? 0) + 1), seen: askedFor(lastNoted, email), isBack: want === 'look' && (before?.isBack ?? about(lastNoted, email)?.isBlocked ?? false) };
+    busy += 1;
+    try {
+      // Before Google hears of it, because an iPhone stops an app that is left.
+      await keepWishes([...wishes.filter((one) => one !== before), wish]);
+      return await carry(wish, false);
+    } catch (error) {
+      // The user is looking at the answer.
+      if (error instanceof FinalError) await forget(wish);
+      else carryOnAfter = now() + CARRY_ON_AFTER;
+      throw error;
+    } finally {
+      busy -= 1;
+    }
+  }
+
+  const open = () => wishes.filter((one) => !one.problem && one.account === account());
+  /** Returns what went wrong last. Shutting people out comes first. */
+  async function carryOn(): Promise<unknown> {
+    let wrong: unknown = null;
+    busy += 1;
+    try {
+      // Another window may have finished some.
+      const kept = isKept ? await settings.read('personWishes').then((found) => found ?? [], () => null) : null;
+      if (kept) await keepWishes(kept);
+      for (const wish of open().sort((one, other) => Number(one.want === 'look') - Number(other.want === 'look'))) {
+        try {
+          await carry(wish, true);
+        } catch (error) {
+          wrong = error;
+          if (error instanceof FinalError) await keepWishes(wishes.map((one) => (isSame(one, wish) ? { ...one, problem: error.message } : one)));
+        }
+      }
+    } finally {
+      busy -= 1;
+    }
+    failures = wrong === null ? 0 : failures + 1;
+    carryOnAfter = now() + Math.min(CARRY_ON_AFTER * 2 ** failures, CARRY_ON_LONGEST);
+    return wrong;
+  }
+
   const showing: DriveShowing = {
+    unfinished,
+    async finish() {
+      await keepWishes(wishes.map(({ problem: _, ...wish }) => wish));
+      const wrong = await carryOn();
+      if (wrong) throw wrong;
+      return showing.shownTo();
+    },
     shownTo: () => run(async () => tell(await find())),
-    invite: (email) => run(async () => {
+    async invite(email) {
       if (!mayShow()) throw new ShowError('Your data can’t be shown to anyone just now.');
       const address = email.trim();
       if (!/^\S+@\S+\.\S+$/.test(address)) throw new ShowError('That isn’t an email address.');
       if (address.toLowerCase() === account()) throw new ShowError('That’s your own account. Your own devices use Syncing instead.');
-      let file = await find();
-      if (file?.isPaused) {
-        const key = await keyOf(file);
-        // Its data goes back in first, so nobody is let in to an empty one.
-        if (key) file = await send(file, key, file.id);
-        else {
-          // Locked with a passphrase that isn't used any more. Nobody can look at it, so nobody loses it.
-          await google.bin(file.id);
-          file = null;
-        }
-      }
-      file ??= await make();
-      const opens = await keyOf(file);
-      if (!opens) throw new ShowError('Another of your devices made the copy that others look at, with another passphrase. Use that device, or show what’s on this one instead.');
-      await google.addViewer(file.id, address).catch((error: unknown) => {
-        throw error instanceof DriveError && error.reason === 'refused' ? new ShowError('Google wouldn’t share with that address. Check that it’s right, and that it’s for a Google account.') : error;
-      });
-      await notePeople(opens, (noted) => ({ ...noted, [nameless(address)]: { email: address, name: noted[nameless(address)]?.name ?? null, since: now(), isBlocked: false } }));
-      return tell(file);
-    }),
-    block: (person) => run(async () => {
-      const file = await find();
-      const key = file && (await keyOf(file));
-      // First, so that they can't drop off the list. Until Google has shut them out, it still shows that they can look.
-      if (key) await notePeople(key, (noted) => ({ ...noted, [nameless(person.email)]: { email: person.email, name: person.name, since: now(), isBlocked: true } }));
-      if (file) await shutOut(file, person.viewerId);
-      return tell(file);
-    }),
-    remove: (person) => run(async () => {
-      const file = await find();
-      if (!file) return tell(null);
-      await shutOut(file, person.viewerId);
-      const key = await keyOf(file);
-      if (key) await notePeople(key, (noted) => without(noted, person.email));
-      return tell(file);
-    }),
+      return ask('look', address, null, null);
+    },
+    block: ({ email, name, viewerId }) => ask('blocked', email, name, viewerId),
+    remove: ({ email, name, viewerId }) => ask('gone', email, name, viewerId),
     takeOver: () => run(async () => {
       if (!mayShow()) throw new ShowError('Your data can’t be shown to anyone just now.');
       const file = await find();
@@ -257,6 +365,8 @@ export async function createShowing({ google, real, backups, settings, version, 
   return {
     showing,
     isDue,
+    isOwed: () => busy === 0 && now() >= carryOnAfter && open().length > 0,
+    carryOn,
     async look(): Promise<void> {
       const { data } = real.get();
       const file = await find();
@@ -268,6 +378,7 @@ export async function createShowing({ google, real, backups, settings, version, 
     lookAgain(): void {
       handled = null;
       lookedAt = -Infinity;
+      [failures, carryOnAfter] = [0, 0];
     },
   };
 }

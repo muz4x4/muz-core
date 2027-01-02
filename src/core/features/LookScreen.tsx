@@ -89,7 +89,7 @@ function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
 
 /** Their address as well, because two people can have the same name. */
 export const sayPerson = ({ email, isHere, isGone, changedAt }: LookedPerson): string =>
-  [email, isGone ? 'No longer shown to you' : !isHere ? 'Not on this device yet' : changedAt === null ? 'Nothing in it yet' : `Changed ${formatMoment(changedAt)}`].filter(Boolean).join(' · ');
+  [email, isGone ? 'No longer shown to you. Let in again? Tap here' : !isHere ? 'Not on this device yet' : changedAt === null ? 'Nothing in it yet' : `Changed ${formatMoment(changedAt)}`].filter(Boolean).join(' · ');
 
 /** The invitation goes along, because an iPhone's or iPad's browser shares nothing with the icon. */
 function CopyInvitation({ code }: { code: string }) {
@@ -245,7 +245,7 @@ function OpenOne({ drive, looking, code, known, onOpen }: { drive: Drive; lookin
           {answer.isAgain ? <Message tone="problem">Their data still can’t be opened. Either another file was chosen, or this isn’t the email they invited.</Message>
             : known?.isGone && <Message tone="plain">{known.owner} doesn’t show it to you just now. If they’ve let you in again, choose the file once more.</Message>}
           <Card>
-            <h2 style={{ fontSize: 19 }}>Choose the file, once</h2>
+            <h2 style={{ fontSize: 19 }}>Choose the file{known?.isGone ? ' again' : ', once'}</h2>
             <StepsInGoogle />
           </Card>
           <Button disabled={isLeaving} onClick={() => void pick(false)}>{isLeaving ? 'Opening Google…' : 'Choose the file'}</Button>

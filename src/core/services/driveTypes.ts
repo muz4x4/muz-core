@@ -125,8 +125,23 @@ export interface ShownTo {
   /** False if this device can't open the copy, because it was made with another passphrase. Then `takeOver` is the only way on. */
   canOpen: boolean;
 }
+/** What the user asked for and Google hasn't done yet. Until it has, whoever is to be blocked or removed can still look. */
+export interface UnfinishedPerson {
+  email: string;
+  want: 'look' | 'blocked' | 'gone';
+  /** They were blocked, and are let back in. */
+  isBack: boolean;
+  /** The Google account it is for. */
+  account: string;
+  /** Why Google won't do it. Otherwise it carries on by itself. */
+  problem: string | null;
+}
 /** Lets other people look at this user's data. Each job throws an error with words for the user. */
 export interface DriveShowing {
+  /** Kept on the device, so that it carries on when the app comes back or opens again. */
+  unfinished: Store<UnfinishedPerson[]>;
+  /** Tries those now. */
+  finish(): Promise<ShownTo>;
   shownTo(): Promise<ShownTo>;
   /** Also for somebody who was blocked. */
   invite(email: string): Promise<ShownTo>;

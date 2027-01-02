@@ -1,6 +1,6 @@
 # Letting others look
 
-One person changes things, on any of their own devices. Anyone they let in can look, in the same app, with a Google account of their own. Nobody else can change anything. Built in 0.10.0. Several people's lists on one device, blocking and letting back in came in 0.11.0. Muz asked for it on 1 January 2027, in place of several people changing one list, and chose it again on 2 January. It hasn't been tried with two real Google accounts yet.
+One person changes things, on any of their own devices. Anyone they let in can look, in the same app, with a Google account of their own. Nobody else can change anything. Built in 0.10.0. Several people's lists on one device, blocking and letting back in came in 0.11.0. Muz asked for it on 1 January 2027, in place of several people changing one list, and chose it again on 2 January. Two real Google accounts have used it since 2 January 2027 (section 8).
 
 `showing` in `config.ts` turns it on. It needs `drive`, and works with syncing on or off. New apps start without it.
 1. **`'locked'`**: the shown copy is locked, and the link that the owner sends opens it. Private data, such as money, needs this.
@@ -35,8 +35,14 @@ One person changes things, on any of their own devices. Anyone they let in can l
 2. **Block keeps them on the owner's list,** and **Let back in** is one tap. Remove takes them off the list.
 3. Who is blocked, and since when anybody could look or was blocked, is in a file of its own, of role `people`. It is locked with the shown copy's key and shared with nobody, and all the owner's devices use it. If it is lost, only those two things are forgotten.
 4. **Once nobody can look, the copy is emptied but stays** (`isPaused`). A new file would mean a new link, and everybody picking it again. The data goes back in before anybody is let in.
-5. **Telling them** (`Invitation` in `PeopleScreen.tsx`). The screen shows the whole message, with Copy first. On a real iPad, Messages opened from the share sheet without the text (2 January 2027). Why isn't known, so sharing copies it too.
-6. **What the owner can't see:** whether somebody has opened the link, or when they last looked. Whoever looks writes nothing to the owner's Drive.
+5. **What was asked for is kept on the device until Google has done it** (`personWishes`, Muz, 2 January 2027). An iPhone stops an app that is left, and a block that never arrived would leave somebody looking.
+   - It is saved before Google hears of it, and goes only once Google has answered. Blocks and removals also ask Google afterwards who can look.
+   - It carries on when the app comes back, opens again or finds a connection, blocks and removals first. Each job can be done again from its first step, wherever it was cut off.
+   - For each person only the last wish counts. One that is older than what the list says now, from any of the owner's devices, is dropped. So somebody removed stays in the list for two days, unseen.
+   - An invitation lapses after a day. A block never does. An address that Google refuses isn't tried again by itself.
+   - Until then People who can look says **Not finished yet**. For a block or removal, every other screen says that the person may still be able to look.
+6. **Telling them** (`Invitation` in `PeopleScreen.tsx`). The screen shows the whole message, with Copy first. On a real iPad, Messages opened from the share sheet without the text (2 January 2027). Why isn't known, so sharing copies it too.
+7. **What the owner can't see:** whether somebody has opened the link, or when they last looked. Whoever looks writes nothing to the owner's Drive.
 
 ## 5. Looking
 **First, the icon.** On a phone or tablet where the app isn't open from its own icon, the steps for that come first, because an iPhone's or iPad's browser shares nothing with the icon (`besideTheApp`). Restore does the same before setup, and all of them warn that the icon would open empty (`IconFirst.tsx`). The user can carry on in the browser. Inside another app's own browser, such as Messenger's, they can't, because Google lets nobody sign in there.
@@ -52,7 +58,7 @@ One person changes things, on any of their own devices. Anyone they let in can l
 2. It then asks only for what the file adds up to, and fetches the file only when that has changed. It asks about the one that is open as often as syncing does, every 30 seconds unless changed, and when the app opens or comes back. So a change shows within about 40 seconds while both are open and online.
 3. **The others are asked about once each** when the app opens or comes back, at most once a minute, and never with a trip to Google's sign-in page.
 4. If Google says twice, at least 15 seconds apart, that the file isn't there, the person's data goes from the device. A message says "You can no longer look at…" until the user taps OK, also if it ended while the app was closed. It gives no reason, because Google says the same whether they were blocked or removed or the file was deleted. No connection, a lapsed sign-in or a busy Google is a different answer, and never counts.
-5. **They stay on the list,** so if they are let in again the app finds it at its next look. Whether Google still remembers the picked file then isn't known. If it doesn't, the app asks for it to be picked once more.
+5. **They stay on the list,** so if they are let in again the app finds it at its next look. On a real iPhone it didn't come back after reopening the app and waiting about 30 seconds, and did straight after the file was picked again (2 January 2027). So Google seems to forget, though one try doesn't prove it. The message for somebody let back in therefore says to pick it again, and a tap on the name in the switcher goes there.
 6. If the owner has a newer version of the app, it says to update and shows nothing until then. An older one is brought up to date as it is read.
 
 ## 6. Several people's data on one device
@@ -68,6 +74,6 @@ One person changes things, on any of their own devices. Anyone they let in can l
 3. Backup, Restore, Syncing and People who can look work only with the user's own data.
 
 ## 8. Still to do
-1. The rest of the trial with two real Google accounts. On 2 January 2027 a real iPad chose another person's file in Google's list and showed their data. Limiting Google's list to the app's own type, finding the file on a second device, and letting somebody back in are still to be seen.
+1. The rest of the trial with two real Google accounts. On 2 January 2027 a real iPad chose another person's file in Google's list and showed their data. Limiting Google's list to the app's own type, and finding the file on a second device, are still to be seen. Blocking, swapping both ways and letting back in worked, the last once the file was picked again.
 2. Attached files. They are shown by name only. Sharing them must change the clean-up in `clearing.ts` first ([big-backups.md](big-backups.md), section 4).
 3. Choosing what each person sees. Everyone sees everything.

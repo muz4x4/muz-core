@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { Drive } from '../services';
+import { createStore, type Drive, type UnfinishedPerson } from '../services';
 import { sayClockError } from '../domain';
 import { Button, formatMoment } from '../ui';
 import styles from './bar.module.css';
@@ -90,6 +90,10 @@ function Messages() {
   return <>{drive && <DriveMessages drive={drive} />}{dialog}</>;
 }
 
+const NOBODY = createStore<UnfinishedPerson[]>([]);
+/** Somebody the user blocked or removed, if Google hasn't done it yet. */
+const useShutOut = (drive: Drive) => useStore(drive.showing?.unfinished ?? NOBODY).find(({ want }) => want !== 'look');
+
 function DriveMessages({ drive }: { drive: Drive }) {
   const { wasInterrupted, needsUser, problem, isFull, isNearlyFull, step, newer } = useStore(drive.state);
   const { real, clock } = useCore();
@@ -98,6 +102,10 @@ function DriveMessages({ drive }: { drive: Drive }) {
   const isReal = useWorkspace().mode === 'real';
   const { screen } = useRoute();
   const syncing = useSyncing(drive);
+  const shutOut = useShutOut(drive);
+  if (isReal && shutOut && screen !== 'people') {
+    return <Bar tone="warning" title={`${shutOut.email} may still be able to look`} buttons={<Button look="dark" onClick={() => go('people')}>See more</Button>}>{shutOut.want === 'blocked' ? 'Blocking' : 'Removing'} them isn’t finished. It carries on by itself once Google can be reached.</Bar>;
+  }
   // The Backup screen says so itself.
   if ((isFull || isNearlyFull) && screen !== 'backup') {
     return (

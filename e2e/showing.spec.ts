@@ -130,6 +130,39 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   expect(google.in('muz-core', 'view').map(({ id, viewers }) => [id, viewers])).toEqual([[view?.id, []]]);
 });
 
+test('what Google hasn’t heard of yet is shown, and carries on by itself', async ({ page }) => {
+  await pretend(page, createPretendGoogle());
+  await connect(page);
+  await page.evaluate(() => { location.hash = '#/people'; });
+  await page.getByLabel('Their Google account’s email').fill(FRIEND);
+  await page.getByRole('button', { name: 'Invite' }).click();
+  const person = page.getByRole('region', { name: FRIEND });
+  await person.getByRole('button', { name: 'Block' }).click();
+  await expect(person.getByText(/^Blocked since/)).toBeVisible();
+
+  // The app is left before Google has answered, and opened again.
+  const noAnswer = (route: Route) => route.abort();
+  await page.route('https://www.googleapis.com/**', noAnswer);
+  await person.getByRole('button', { name: 'Let back in' }).click();
+  await expect(page.getByText('Still letting them in. They can’t look yet.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Still letting them in. They can’t look yet.')).toBeVisible();
+  await page.unroute('https://www.googleapis.com/**', noAnswer);
+  await expect(page.getByRole('heading', { name: `${FRIEND} can look again` })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Not finished yet')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'The message' })).toContainText('then my name');
+
+  await page.route('https://www.googleapis.com/**', noAnswer);
+  await person.getByRole('button', { name: 'Block' }).click();
+  await expect(person.getByText('Not shut out yet, so they may still look')).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/'; });
+  await expect(page.getByText(`${FRIEND} may still be able to look`)).toBeVisible();
+  await page.unroute('https://www.googleapis.com/**', noAnswer);
+  await expect(page.getByText(`${FRIEND} may still be able to look`)).toHaveCount(0, { timeout: 20_000 });
+  await page.evaluate(() => { location.hash = '#/people'; });
+  await expect(person.getByText(/^Blocked since/)).toBeVisible();
+});
+
 /** Somebody with a list of their own, who two people let in. Gives back the page, on the first one's list. */
 async function lookingAtTwo(browser: Browser, page: Page, use: BrowserContextOptions) {
   const google = createPretendGoogle();

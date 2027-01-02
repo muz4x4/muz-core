@@ -105,6 +105,22 @@ export interface ShownCopy {
   /** The Google account whose Drive it is in. */
   account: string;
 }
+/** What the user last asked for somebody who may look, or may not. It is kept until Google has done it. */
+export interface PersonWish {
+  email: string;
+  name: string | null;
+  want: 'look' | 'blocked' | 'gone';
+  /** What Google goes by, if they could look when it was asked. */
+  viewerId: string | null;
+  account: string;
+  askedAt: Timestamp;
+  /** What the list said about them then. A change made since, on any device, counts instead of this one. */
+  seen: Timestamp | null;
+  /** They were blocked, and are let back in. */
+  isBack?: boolean;
+  /** Google will never do it, and why. It waits for the user. */
+  problem?: string;
+}
 /** Another person who shows their data. That is kept apart, as `lookedData:` and the ID, and this stays after they stop, so they can start again. */
 export interface LookedList {
   /** Of the file they show. */
@@ -154,6 +170,8 @@ interface Settings {
   googleSession: GoogleSession;
   drive: DriveRecord;
   shownCopy: ShownCopy;
+  /** At most one for each address. */
+  personWishes: PersonWish[];
   /** Only until it has been moved to the two below. */
   lookedAt: LookedAt;
   lookedLists: LookedList[];
