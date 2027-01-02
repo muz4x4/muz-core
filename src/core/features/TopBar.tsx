@@ -4,7 +4,7 @@ import type { Drive } from '../services';
 import { Button, Dialog, Icon, IconButton, Light } from '../ui';
 import styles from './bar.module.css';
 import { useCore, useNow, useStore, useWorkspace } from './hooks';
-import { currentRoute, go } from './router';
+import { currentRoute, go, useRoute } from './router';
 import { saySync, useSyncing } from './SyncParts';
 
 /** Opens a screen, unless it is open already. */
@@ -46,7 +46,9 @@ function BackupLight() {
 /** Nothing until the user has turned syncing on. On a phone only the sign shows, filled with yellow when it needs the user. The words are for a wider screen. */
 function SyncSign({ drive }: { drive: Drive }) {
   const syncing = useSyncing(drive);
-  if (!syncing) return null;
+  const { screen } = useRoute();
+  // Setup is about to ask, so it says nothing of being off.
+  if (!syncing || (screen === 'setup' && syncing.status.stage === 'ready' && !syncing.status.isStarting)) return null;
   const sign = saySync(syncing);
   return <button type="button" className={`${styles.pill} ${styles.sync}`} data-look={sign.look} aria-label={sign.look === 'off' ? 'Syncing: off' : `Syncing: ${sign.words.toLowerCase()}`} onClick={() => open('sync')}><Icon name={sign.look === 'off' ? 'sync-off' : 'sync'} size={18} weight={2.5} /><span>{sign.words}</span></button>;
 }

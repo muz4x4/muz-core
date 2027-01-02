@@ -2,6 +2,17 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.14.0
+- **Setup asks one question on each screen.** The first is what you'd like to do: try the demo, set up, or look at someone's data. Each choice says what it does, and **Why?** tells you more.
+- **Restore is now part of Set up.** Choose **Yes, get my data back**, then Google Drive or a backup file.
+- **A new passphrase has no box to paste it into.** On an iPad, tapping that box offered the old saved passphrase, which could never match. Now you save the four words and tick one box.
+- **Use one I already have** is a choice of its own. Your device can fill it in, and then there is nothing to type again or to tick. Only one typed by hand is asked for twice.
+- **Going back from the first question of setup** finds the first screen again, and not an empty list.
+- **On a second device, there is one thing to do:** type the passphrase you chose on the first. It says which one it is, and that it isn't your Google password. The other ways on are folded away under **I can't find it, or it doesn't work**.
+- **While syncing is being turned on, the top says Turning on…** It said Sync off, also if you had already gone on. Once it's on, Syncing no longer looks like a warning, and says what to tap on your other device.
+- **Finish stays finished.** If you tapped Finish before syncing was fully on, setup could come back by itself.
+- It hasn't been tried on a real iPhone or iPad yet, so it isn't known whether they offer to save the four new words.
+
 ## 0.13.1
 - **The right Google account.** The steps you send somebody name the email you invited. On their side, Look at someone's data shows which account is signed in before they choose the file, with a button to use another.
 - **The icon comes first on an iPhone or iPad,** on Restore as well as on Setup and Look at someone's data. Each says not to start in the browser and then add the icon, because the icon would open empty. You can still carry on in the browser.

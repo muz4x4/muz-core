@@ -21,6 +21,7 @@ async function addAgain(browser: Browser, use: object, google: PretendGoogle): P
 }
 async function getMyData(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Yes, get my data/ }).click();
+  await page.getByRole('button', { name: /^In Google Drive/ }).click();
   await goThroughGoogle(page, page.getByRole('button', { name: 'Sign in to Google' }));
 }
 
@@ -49,16 +50,22 @@ test('the app added again gets its data from what the others sync', async ({ pag
 
   const again = await addAgain(browser, project.use, google);
   await getMyData(again);
-  await expect(again.getByText('Your data is in this Google Drive.')).toBeVisible();
+  await expect(again.getByRole('heading', { name: /^Type the passphrase you chose on/ })).toBeVisible();
   // In the wrong account, or from a device that is long gone, the passphrase would never be right.
+  await expect(again.getByText(/last shared/)).toHaveCount(0);
+  await again.getByRole('button', { name: /^I can’t find it/ }).click();
   await expect(again.getByText(/last shared/)).toBeVisible();
   await again.getByRole('button', { name: 'Use another Google account' }).click();
   await goThroughGoogle(again, again.getByRole('button', { name: 'Sign in to Google' }));
   await again.getByLabel(/^The passphrase .* uses$/).fill(PASSPHRASE);
-  await again.getByRole('button', { name: 'Unlock and sync' }).click();
+  // Sending takes a while on a real connection. Somebody who finishes before it is done must not be brought back.
+  await again.route(/\/upload\//, async (route) => { await new Promise((done) => setTimeout(done, 1000)); await route.fallback(); });
+  await again.getByRole('button', { name: 'Get my data', exact: true }).click();
   await allSet(again);
   await expect(again.getByText('1 item')).toBeVisible();
   await finish(again);
+  await expect(again.getByRole('button', { name: /^Hat/ })).toBeVisible();
+  await expect(sign(again)).toHaveAccessibleName('Syncing: synced');
   await expect(again.getByRole('button', { name: /^Hat/ })).toBeVisible();
 
   // Somebody who says that they're new finds out as well.
@@ -66,9 +73,10 @@ test('the app added again gets its data from what the others sync', async ({ pag
   await startNew(mistaken);
   await choosePassphrase(mistaken, 'words from another device');
   await goThroughGoogle(mistaken, mistaken.getByRole('button', { name: 'Connect Google Drive' }));
-  await expect(mistaken.getByText('Your data is in this Google Drive.')).toBeVisible();
+  await expect(mistaken.getByRole('heading', { name: /^Type the passphrase you chose on/ })).toBeVisible();
 
   // The passphrase is lost, and two old installs have files there.
+  await mistaken.getByRole('button', { name: /^I can’t find it/ }).click();
   await mistaken.getByRole('button', { name: 'I don’t have that passphrase' }).click();
   await expect(mistaken.getByRole('alertdialog').getByRole('listitem')).toHaveCount(2);
   await mistaken.getByRole('button', { name: 'Leave them out' }).click();
@@ -104,22 +112,56 @@ test('a passphrase that the device fills in isn’t asked for twice, and a typed
   await page.goto('./');
   await page.getByRole('button', { name: /^Set up/ }).click();
   await startNew(page);
-  await page.getByRole('button', { name: 'Use my own instead' }).click();
+  await page.getByRole('button', { name: /^Use one I already have/ }).click();
   const [own, again] = [page.getByLabel('Your own passphrase'), page.getByLabel('Type it again')];
   await own.pressSequentially('typed by hand');
   await expect(again).toHaveValue('');
-  await expect(page.getByRole('button', { name: 'Type or paste it in the box above' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Type it again in the box above' })).toBeVisible();
+  await again.pressSequentially('typed by hand');
+  await expect(page.getByRole('button', { name: 'Tick the box above to go on' })).toBeVisible();
   await own.fill('');
   await own.fill(PASSPHRASE);
-  await expect(again).toHaveValue(PASSPHRASE);
-  await page.getByRole('checkbox').check();
+  // It is saved already, so there is nothing to type again or to promise.
+  await expect(again).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
   await page.getByRole('button', { name: 'Use this passphrase' }).click();
   await expect(page.getByRole('button', { name: 'Connect Google Drive' })).toBeVisible();
   // As for somebody who was part way through the setup of an older version, which had no steps in its address.
   await page.evaluate(() => { location.hash = '#/setup'; });
   await page.reload();
-  await page.getByRole('button', { name: 'Skip this and carry on here' }).click();
+  const skip = page.getByRole('button', { name: 'Skip this and carry on here' });
+  const connectButton = page.getByRole('button', { name: 'Connect Google Drive' });
+  await expect(skip.or(connectButton)).toBeVisible();
+  if (await skip.isVisible()) await skip.click();
+  await expect(connectButton).toBeVisible();
+});
+
+test('four new words are chosen with one tick, and no password box is tapped', async ({ page }) => {
+  await pretend(page, createPretendGoogle());
+  await page.goto('./');
+  await page.getByRole('button', { name: /^Set up/ }).click();
+  await startNew(page);
+  await page.getByRole('button', { name: /^Make me a new one/ }).click();
+  await expect(page.getByTestId('words')).toHaveText(/^\S+( \S+){3}$/);
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Tick the box above to go on' }).click();
+  await expect(page.getByRole('checkbox')).toBeFocused();
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Use this passphrase' }).click();
   await expect(page.getByRole('button', { name: 'Connect Google Drive' })).toBeVisible();
+});
+
+test('going back from the first question finds the first screen, and a backup file brings data back', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: /^Set up/ }).click();
+  await pastTheIcon(page);
+  const first = page.getByRole('heading', { name: 'What would you like to do?' });
+  await expect(async () => { if (!(await first.isVisible())) await page.getByRole('button', { name: 'Back', exact: true }).click(); await expect(first).toBeVisible({ timeout: 500 }); }).toPass();
+  await page.getByRole('button', { name: /^Set up/ }).click();
+  await pastTheIcon(page);
+  await page.getByRole('button', { name: /^Yes, get my data/ }).click();
+  await page.getByRole('button', { name: /^In a backup file/ }).click();
+  await expect(page.getByRole('button', { name: 'Choose a saved file' })).toBeVisible();
 });
 
 test('says so when there is nothing in that Google account', async ({ page }) => {

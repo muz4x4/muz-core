@@ -123,7 +123,7 @@ function DriveMessages({ drive }: { drive: Drive }) {
       </Bar>
     );
   }
-  if (isReal && syncing?.status.isOffered && !['sync', 'backup', 'setup', 'passphrase'].includes(screen)) {
+  if (isReal && syncing?.status.isOffered && !syncing.status.isStarting && !['sync', 'backup', 'setup', 'passphrase'].includes(screen)) {
     return (
       <Bar tone="plain" title="Syncing is off on this device" buttons={<><Button look="dark" onClick={() => go('sync')}>Turn on</Button><Button look="dark" onClick={() => void drive.hideSyncOffer()}>Not now</Button></>}>
         What you change here stays here. To share it with your other devices, turn syncing on here and on each of them.

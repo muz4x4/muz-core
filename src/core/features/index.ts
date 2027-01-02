@@ -14,7 +14,7 @@ export * from './Problems';
 export * from './RestoreScreen';
 export { SetupScreen } from './SetupScreen';
 export { BackupButton } from './BackupScreen';
-export { PassphraseForm } from './PassphraseForm';
+export { NewWords, OwnPassphrase, PassphraseChoice, PassphraseForm } from './PassphraseForm';
 export * from './router';
 export { useIsSyncOn, useSyncing } from './SyncParts';
 export * from './Unsaved';
