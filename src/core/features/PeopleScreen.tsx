@@ -92,7 +92,9 @@ function People({ showing }: { showing: DriveShowing }) {
   const link = shown?.link ?? '';
   const isOpen = config.showing === 'open';
   const [withLink, setWithLink] = useState(!isOpen);
-  const words = !withLink ? `You can look at my data in ${config.appName}: ${link.split('#')[0]}\n\nOpen it, tap “Look at someone’s data”, and sign in with the Google account I invited. Then choose the file with my name.` : `You can look at my data in ${config.appName}. Open ${config.appName}, tap “Look at someone’s data”, and paste this whole message. Sign in with the Google account I invited.\n\n${link}`;
+  const who = sending?.email ?? 'the email I invited';
+  const icon = `On an iPhone or iPad, add it to your Home Screen first, and open it from its icon.`;
+  const words = !withLink ? `You can look at my data in ${config.appName}: ${link.split('#')[0]}\n\n${icon} Then tap “Look at someone’s data” and sign in to Google as ${who}. It has to be that account. Then choose the file with my name.` : `You can look at my data in ${config.appName}. ${icon} Then tap “Look at someone’s data” and paste this whole message. Sign in to Google as ${who}. It has to be that account.\n\n${link}`;
   async function copy(): Promise<void> {
     setIsCopied(await navigator.clipboard.writeText(words).then(() => true, () => false));
   }
@@ -117,7 +119,7 @@ function People({ showing }: { showing: DriveShowing }) {
             <div style={{ display: 'grid', gap: 12 }}>
               <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{sending.why === 'back' ? `${sending.email} can look again` : isOpen ? `${sending.email} can look now` : `Now send the link to ${sending.email}`}</h2>
               <p style={{ color: 'var(--muted)' }}>{sending.why === 'back' ? `Their app finds it again when they open it. If it doesn’t, ${isOpen ? 'they choose the file with your name once more' : 'send the link once more'}.`
-                : !isOpen ? 'It’s the same link for everyone.' : withLink ? 'The link opens your data by itself, if they can’t find it in Google’s list.' : `Tell them to open ${config.appName}, tap Look at someone’s data, and sign in with that Google account. Then they choose the file with your name.`} {withLink && 'It opens nothing without a Google account that you let in.'}</p>
+                : !isOpen ? 'It’s the same link for everyone.' : withLink ? 'The link opens your data by itself, if they can’t find it in Google’s list.' : `Tell them to open ${config.appName}, tap Look at someone’s data, and sign in with exactly that email. Then they choose the file with your name.`} {withLink && 'It opens nothing without a Google account that you let in.'}</p>
               <Button look={sending.why === 'back' ? 'raised' : 'primary'} onClick={() => void sendLink()}>{withLink ? 'Send the link' : 'Send them these steps'}</Button>
               <Button look="link" onClick={() => void copy()}>{isCopied ? 'Copied' : 'Copy it'}</Button>
               {!withLink && <Button look="link" onClick={() => { setWithLink(true); setIsCopied(false); }}>They can’t find it. Send a link instead</Button>}

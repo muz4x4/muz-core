@@ -6,6 +6,7 @@ export * from './Frame';
 export * from './Help';
 export type { HelpTopic } from './helpTopics';
 export * from './hooks';
+export { IconFirst, useIconFirst } from './IconFirst';
 export { LookSteps } from './LookScreen';
 export { NoLonger, SwapBar } from './Swap';
 export * from './OwnRiskLine';

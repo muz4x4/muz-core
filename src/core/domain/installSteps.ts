@@ -60,4 +60,6 @@ export function besideTheApp(ua: string, touchPoints: number, hasOwnIcon: boolea
   if (hasOwnIcon || (place !== 'apple-home-screen' && place !== 'android-home-screen')) return null;
   return /FBAN|FBAV|Instagram|; wv\)/.test(ua) || !ua.includes('Safari/') ? 'inside' : 'browser';
 }
+/** Whether the icon starts with nothing of what was done in the browser. */
+export const isIconApartHere = (): boolean => !hasOwnIconHere() && ['apple-home-screen', 'mac-dock'].includes(placeFor(navigator.userAgent, navigator.maxTouchPoints));
 export const besideTheAppHere = () => besideTheApp(navigator.userAgent, navigator.maxTouchPoints, hasOwnIconHere());

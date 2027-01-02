@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
 import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
 import { connect, goThroughGoogle, light, moreOptions, pretend } from './googleSteps';
-import { addItem, backToList, PASSPHRASE } from './steps';
+import { addItem, backToList, PASSPHRASE, openRestore } from './steps';
 
 /** A pretend Google, so this is no proof of the real one. The service worker is off, because it would hide requests from the tests. */
 test.use({ serviceWorkers: 'block' });
@@ -53,7 +53,7 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
   await pretend(other, google);
   await other.goto('./');
-  await other.getByRole('button', { name: /^Restore/ }).click();
+  await openRestore(other);
   await other.getByRole('button', { name: 'Look in Google Drive' }).click();
   await other.getByRole('button', { name: /iPhone|iPad|Mac|Computer|Windows/ }).first().click();
   await theirPassphrase(other).fill('the wrong words here');

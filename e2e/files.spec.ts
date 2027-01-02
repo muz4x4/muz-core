@@ -4,7 +4,7 @@ import { expect, test, type BrowserContextOptions, type Page } from '@playwright
 import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
 import { pretendSignIn } from './pretendSignIn';
 import { serveGoogle } from './pretendServer';
-import { addItem, choosePassphrase, PASSPHRASE, skipSetup } from './steps';
+import { addItem, choosePassphrase, PASSPHRASE, skipSetup, openRestore } from './steps';
 
 test.use({ serviceWorkers: 'block', bypassCSP: true });
 
@@ -38,7 +38,7 @@ test('attaches a file, sends it in parts, and another device gets it back', asyn
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block', bypassCSP: true })).newPage();
   await Promise.all([server.use(other), pretendSignIn(other)]);
   await other.goto('./');
-  await other.getByRole('button', { name: /^Restore/ }).click();
+  await openRestore(other);
   await other.getByRole('button', { name: 'Look in Google Drive' }).click();
   await other.getByRole('button', { name: /1 attached file · 9 MB/ }).first().click();
   await other.getByLabel(/^The passphrase .* used then$/).fill(PASSPHRASE);
