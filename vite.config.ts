@@ -100,6 +100,8 @@ export default defineConfig({
         importScripts: ['worker-fetch.js'],
         manifestTransforms: [withChecksums],
         cleanupOutdatedCaches: true,
+        // The trial of icons has words after a `?`, which would open the app instead.
+        navigateFallbackDenylist: [/\/icon-test\.html/],
         // All of Muz's apps share one address, so keep this app's cache apart.
         cacheId: config.repoName,
       },

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8" />
+    <!-- A trial on real devices: can a new icon open on an invitation? It reads and keeps nothing of the app's. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; manifest-src data:; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#15161c" />
+    <meta name="robots" content="noindex" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Icon test" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
+    <title>Icon test</title>
+    <style>
+      body { margin: 0; background: #15161c; color: #fff; font: 400 19px/1.45 system-ui, sans-serif; }
+      main { max-width: 480px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 20px 24px; }
+      h1 { font-size: 27px; line-height: 1.15; margin: 0 0 14px; }
+      li { margin-bottom: 10px; }
+      a { color: #aab5ff; }
+      [hidden] { display: none; }
+    </style>
+    <script src="icon-test.js"></script>
+  </head>
+  <body>
+    <main>
+      <div id="choose" hidden>
+        <h1>Icon test</h1>
+        <p>Does a new icon remember what the page was for? Try both ways.</p>
+        <p><a href="icon-test.html?way=1&amp;for=Kim">Way 1</a></p>
+        <p><a href="icon-test.html?way=2&amp;for=Kim">Way 2</a></p>
+      </div>
+      <div id="add" hidden>
+        <h1>Way <span data-way></span>: add the icon</h1>
+        <ol><li>Tap Share, then Add to Home Screen, then Add.</li><li>Open the new icon. It says whether it worked.</li></ol>
+        <p>You can delete the icon afterwards.</p>
+      </div>
+      <div id="worked" hidden><h1>Way <span data-way></span> worked</h1><p>The icon remembered that the invitation is from Kim.</p></div>
+      <div id="forgot" hidden><h1>It didn’t work</h1><p>The icon forgot the invitation.</p></div>
+    </main>
+  </body>
+</html>

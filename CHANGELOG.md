@@ -2,6 +2,9 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.15.3
+- **A page to try on an iPhone:** does a new icon remember the invitation that the page was for? It is at `icon-test.html`, isn't part of the app, and goes once that is known.
+
 ## 0.15.2
 - **Inviting, blocking, letting back in and removing carry on by themselves** if you leave the app or lose the connection part way. They go on when you come back or open the app again.
 - **People who can look says Not finished yet** until Google has done it. If someone you blocked may still be able to look, every screen says so.
