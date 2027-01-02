@@ -25,6 +25,9 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   await page.getByRole('button', { name: 'Invite' }).click();
   await expect(page.getByRole('heading', { name: `${FRIEND} can look now` })).toBeVisible();
   await expect(page.getByText('The copy they see isn’t locked with your passphrase.')).toBeVisible();
+  await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: (what: { text: string }) => { document.title = what.text; return Promise.resolve(); } }); });
+  await page.getByRole('button', { name: 'Send them these steps' }).click();
+  await expect.poll(() => page.title()).toContain(`sign in to Google as ${FRIEND}.`);
   const [view] = google.in('muz-core', 'view');
 
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
@@ -34,6 +37,11 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   await pastTheIcon(other);
   await goThroughGoogle(other, other.getByRole('button', { name: 'Sign in with Google' }));
   const choose = other.getByRole('button', { name: 'Choose their data' });
+  // The wrong account is easy to miss, so it is named before anything is chosen.
+  await expect(other.getByText(`You’re signed in as ${FRIEND}.`)).toBeVisible();
+  await other.getByRole('button', { name: 'No, use another Google account' }).click();
+  await goThroughGoogle(other, other.getByRole('button', { name: 'Sign in with Google' }));
+  expect(visits.at(-1)?.get('prompt')).toBe('select_account');
   await goThroughGoogle(other, choose);
   expect(visits.at(-1)?.get('mimetypes')).toBe('application/vnd.muz-core.shown');
   await expect(other.getByText(/^That didn’t give the app anyone’s data/)).toBeVisible();
@@ -185,7 +193,7 @@ test('Google’s file list gets what it needs, and goes back to the app', async 
   const calls = await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
   for (const call of [['setFileIds', 'file-1'], ['setOAuthToken', 'good-pass'], ['setDeveloperKey', 'made-up'], ['setAppId', '123']]) expect(calls).toContainEqual(call);
   expect(await page.evaluate(() => sessionStorage.getItem('muz-core:pick'))).toBeNull();
-  await page.evaluate(() => sessionStorage.setItem('muz-core:look-here', 'yes'));
+  await page.evaluate(() => sessionStorage.setItem('muz-core:in-browser', 'yes'));
   const pick = (id: string) => page.evaluate((file) => (window as unknown as { done(what: object): void }).done({ action: 'picked', docs: [{ id: file }] }), id);
   await pick('file-2');
   await expect(page.getByText(/^That’s a different file/)).toBeVisible();
@@ -233,9 +241,20 @@ test('on a phone or tablet, somebody invited is told about the icon first, and c
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => { document.title = text; return Promise.resolve(); } } }));
   const code = `file-1.${'A'.repeat(43)}`;
   await page.goto(`./#/look/${code}`);
+  await expect(page.getByText(/^Don’t start here and then add the icon/)).toBeVisible();
   await expect(page.getByText(/^Tap Share\s*\. It may be/)).toBeVisible();
   await page.getByRole('button', { name: 'Copy the invitation' }).click();
   await expect.poll(() => page.title()).toContain(`#/look/${code}`);
   await page.getByRole('button', { name: 'Carry on in this browser' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in to Google' })).toBeVisible();
+
+  // Anything else that would fill the browser and leave the icon empty. It was chosen for this window, so that goes first.
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto('about:blank');
+  await page.goto('./#/restore');
+  await expect(page.getByText(/^Don’t start here and then add the icon/)).toBeVisible();
+  await expect(page.getByLabel('Backup file')).toHaveCount(0);
+  await page.goto('./#/');
+  await page.getByRole('button', { name: /^Set up/ }).click();
+  await expect(page.getByText(/^Don’t start here and then add the icon/)).toBeVisible();
 });

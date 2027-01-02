@@ -1,14 +1,18 @@
-import { BareScreen, DriveProblem, go, goBack, goInstead, HeldUpdate, LookSteps, nameInstead, NoLonger, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, SwapBar, useCore, useRoute, VersionButton } from '../core';
+import { BareScreen, DriveProblem, go, goBack, goInstead, HeldUpdate, IconFirst, LookSteps, nameInstead, NoLonger, OwnRiskLine, Page, RestoreSteps, Row, Rows, ScreenHeader, SwapBar, useCore, useIconFirst, useRoute, VersionButton } from '../core';
 
 /** The first thing anyone sees. The line about risk shows only here and in Help. */
 export function Welcome() {
   const { config, drive, enterDemo, setSetup } = useCore();
   // In the address, so that Google sends the user back to it after signing in.
   const { screen, id } = useRoute();
+  const icon = useIconFirst();
   // There is no bar before setup. An update arrives by itself here too, and this says what it waits for.
   const version = <><span style={{ marginLeft: 'auto' }}><VersionButton /></span><HeldUpdate /></>;
   if (screen === 'look') {
     return <BareScreen><ScreenHeader title="Look at someone’s data" onBack={goBack}>{version}</ScreenHeader><Page><LookSteps /></Page></BareScreen>;
+  }
+  if (screen === 'restore' && icon.isNeeded) {
+    return <BareScreen><ScreenHeader title="Restore" onBack={goBack}>{version}</ScreenHeader><Page><IconFirst onStay={icon.stay} last={<>Tap <strong>Restore</strong> there</>} /></Page></BareScreen>;
   }
   if (screen === 'restore') {
     return (

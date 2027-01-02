@@ -38,7 +38,9 @@ One person changes things, on any of their own devices. Anyone they let in can l
 5. **What the owner can't see:** whether somebody has opened the link, or when they last looked. Whoever looks writes nothing to the owner's Drive.
 
 ## 5. Looking
-**First, the icon.** On a phone or tablet where the app isn't open from its own icon, the steps for that come first, because an iPhone's or iPad's browser shares nothing with the icon (`besideTheApp`). The user can carry on in the browser. Inside another app's own browser, such as Messenger's, they can't, because Google lets nobody sign in there.
+**First, the icon.** On a phone or tablet where the app isn't open from its own icon, the steps for that come first, because an iPhone's or iPad's browser shares nothing with the icon (`besideTheApp`). Restore does the same before setup, and all of them warn that the icon would open empty (`IconFirst.tsx`). The user can carry on in the browser. Inside another app's own browser, such as Messenger's, they can't, because Google lets nobody sign in there.
+
+**Then the account.** Before anything is chosen, the screen names the Google account that is signed in and asks whether it is the one that was invited (Muz, 2 January 2027). Google can't say who the owner invited until the file opens. So the steps the owner sends name that email.
 
 **With `'open'`, without a link:** the app asks Google for the files of the shown copy's type that others own and that it may open. One picked on another device should be there already. If there is none, the user picks one in Google's list, limited to that type with `setMimeTypes` or `mimetypes`. Google's pages don't say whether a made-up type works there, so a second button shows every file, and the owner can still send a link. A locked copy found this way asks for the link.
 

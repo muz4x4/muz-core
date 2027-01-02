@@ -23,6 +23,14 @@ export async function pastTheIcon(page: Page): Promise<void> {
   if (await skip.isVisible()) await skip.click();
 }
 
+/** From the app's first screen. On a phone or tablet the icon comes first there. */
+export async function openRestore(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^Restore/ }).click();
+  await expect(page.getByRole('heading', { name: 'Restore', exact: true })).toBeVisible();
+  const stay = page.getByRole('button', { name: 'Carry on in this browser' });
+  if (await stay.isVisible()) await stay.click();
+}
+
 export async function addItem(page: Page, title: string, amount: string): Promise<void> {
   await page.getByRole('button', { name: 'Add item' }).click();
   await page.getByLabel('Title', { exact: true }).fill(title);

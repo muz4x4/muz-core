@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { besideTheAppHere, installReasonHere, installStepsHere } from '../domain';
 import type { Drive, DriveLooking, LookedPerson } from '../services';
-import { Button, Card, Dialog, Field, formatMoment, Icon, Message, Note, Page, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
+import { Button, Card, Dialog, Field, formatMoment, Message, Note, Page, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
 import { DriveProblem, DriveSignIn, useDrivePass } from './DrivePanel';
 import { useCore, useStore } from './hooks';
+import { IconFirst, useIconFirst } from './IconFirst';
 import { goBack, goInstead, nameInstead, useRoute } from './router';
 
 export function LookScreen() {
@@ -34,10 +34,7 @@ function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
   const isOpen = config.showing === 'open';
   const [isAdding, setIsAdding] = useState(id === ADD);
   const [hasLink, setHasLink] = useState(!isOpen);
-  // Noted for this window, because going to Google and back opens the app afresh.
-  const note = `${config.repoName}:look-here`;
-  const [isHere, setIsHere] = useState(() => sessionStorage.getItem(note) !== null || besideTheAppHere() === null);
-  const stay = () => { sessionStorage.setItem(note, 'yes'); setIsHere(true); };
+  const icon = useIconFirst();
   const open = useCallback(() => {
     enterLooking();
     goInstead('');
@@ -54,7 +51,13 @@ function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
   const byCode = lists.find((one) => one.code === code);
   const close = () => { nameInstead('look'); setCode(null); setPicked(null); setIsAdding(false); };
   // Somebody who looks at one already is where they want to be.
-  if (!isHere && lists.length === 0) return <IconFirst code={code} onStay={stay} />;
+  if (icon.isNeeded && lists.length === 0) {
+    return (
+      <IconFirst onStay={icon.stay} last={<>Tap <strong>Look at someone’s data</strong>{code ? <>{isOpen && <>, then <strong>They sent me a link</strong></>}, then <strong>Paste the invitation</strong></> : ' there, and sign in'}</>}>
+        {code && <CopyInvitation code={code} />}
+      </IconFirst>
+    );
+  }
   if (code && !byCode?.isHere) return <Open key={code} drive={drive} looking={looking} code={code} known={byCode} onOpen={open} onCancel={close} />;
   const person = byCode ?? lists.find((one) => one.id === picked);
   if (person?.isHere) return <Looking key={person.id} looking={looking} person={person} onOpen={open} onClose={close} />;
@@ -88,28 +91,14 @@ function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
 export const sayPerson = ({ email, isHere, isGone, changedAt }: LookedPerson): string =>
   [email, isGone ? 'No longer shown to you' : !isHere ? 'Not on this device yet' : changedAt === null ? 'Nothing in it yet' : `Changed ${formatMoment(changedAt)}`].filter(Boolean).join(' · ');
 
-/** An iPhone's or iPad's browser shares nothing with the icon, so whoever starts there would have to do it all again. */
-function IconFirst({ code, onStay }: { code: string | null; onStay(): void }) {
-  const { config } = useCore();
+/** The invitation goes along, because an iPhone's or iPad's browser shares nothing with the icon. */
+function CopyInvitation({ code }: { code: string }) {
   const [isCopied, setIsCopied] = useState<boolean | null>(null);
-  const { why } = installReasonHere();
-  const [first = '', ...rest] = installStepsHere();
   const link = `${location.origin}${location.pathname.replace(/index\.html$/, '')}#/look/${code}`;
   return (
     <>
-      <Card>
-        <h2 style={{ fontSize: 19 }}>First, give {config.appName} its own icon</h2>
-        <p style={{ marginTop: 8, color: 'var(--muted)' }}>{why} If you have the icon already, open the app from there.</p>
-      </Card>
-      {code && <><Button onClick={() => void navigator.clipboard.writeText(link).then(() => setIsCopied(true), () => setIsCopied(false))}>{isCopied ? 'Copied' : 'Copy the invitation'}</Button>
-        {isCopied === false && <Message tone="problem">It couldn’t be copied. Copy the message they sent you instead.</Message>}</>}
-      <ol style={{ margin: 0, paddingLeft: 24, display: 'grid', gap: 10, fontSize: 17 }}>
-        <li>{first.startsWith('Tap Share') ? <>Tap Share <span style={{ display: 'inline-block', verticalAlign: 'middle', color: 'var(--link)' }}><Icon name="share" size={24} /></span>{first.slice('Tap Share'.length)}</> : first}</li>
-        {rest.map((step) => <li key={step}>{step}</li>)}
-        <li>Tap <strong>Look at someone’s data</strong>{code ? <>{config.showing === 'open' && <>, then <strong>They sent me a link</strong></>}, then <strong>Paste the invitation</strong></> : ' there, and sign in'}</li>
-      </ol>
-      {besideTheAppHere() === 'inside' ? <Note>This page is open inside another app, where Google doesn’t let anyone sign in. To carry on without the icon, open it in your browser.</Note>
-        : <Button look="link" onClick={onStay}>Carry on in this browser</Button>}
+      <Button onClick={() => void navigator.clipboard.writeText(link).then(() => setIsCopied(true), () => setIsCopied(false))}>{isCopied ? 'Copied' : 'Copy the invitation'}</Button>
+      {isCopied === false && <Message tone="problem">It couldn’t be copied. Copy the message they sent you instead.</Message>}
     </>
   );
 }
@@ -124,7 +113,7 @@ function SignedIn({ drive, children }: { drive: Drive; children: ReactNode }) {
       <>
         <Card>
           <h2 style={{ fontSize: 19 }}>Sign in to Google</h2>
-          <p style={{ marginTop: 8, color: 'var(--muted)' }}>Use the Google account that they let in. {config.appName} sees only the files that Muz’s apps made, and the one you choose.</p>
+          <p style={{ marginTop: 8, color: 'var(--muted)' }}>Use the Google account whose email they invited. Google may offer another one first. {config.appName} sees only the files that Muz’s apps made, and the one you choose.</p>
         </Card>
         <DriveSignIn look="primary" drive={drive} label="Sign in with Google" />
       </>
@@ -133,18 +122,19 @@ function SignedIn({ drive, children }: { drive: Drive; children: ReactNode }) {
   return pass === 'ready' ? children : <Note>{pass === 'offline' ? 'There’s no connection to Google Drive. This tries again by itself.' : 'Reconnecting to Google Drive…'}</Note>;
 }
 
-/** Another account is the likeliest reason why nothing opens. */
+/** Another account is the likeliest reason why nothing opens, so it comes before anything is chosen. */
 function WhoIsSignedIn({ drive, isLeaving }: { drive: Drive; isLeaving: boolean }) {
   const { config, setup } = useCore();
   const { email } = useStore(drive.state);
   const onlyLooks = useStore(setup) === 'new';
   return (
-    <>
-      <Note>
-        You’re signed in{email ? ` as ${email}` : ''}. {onlyLooks ? 'If that isn’t the account they let in, sign in with the other one.' : `If that isn’t the account they let in, ask them to let this one in. ${config.appName} uses one Google account here, also for your own backups.`}
-      </Note>
-      {onlyLooks && <Button look="raised" disabled={isLeaving} onClick={() => void drive.disconnect()}>Use another Google account</Button>}
-    </>
+    <Card>
+      <div style={{ display: 'grid', gap: 10, overflowWrap: 'anywhere' }}>
+        <p>You’re signed in{email ? <> as <strong>{email}</strong></> : ' to Google'}. Is that the email they invited?</p>
+        {!onlyLooks && <p style={{ color: 'var(--muted)' }}>If not, ask them to invite this one. {config.appName} uses one Google account here, also for your own backups.</p>}
+        {onlyLooks && <Button look="raised" disabled={isLeaving} onClick={() => void drive.disconnect()}>No, use another Google account</Button>}
+      </div>
+    </Card>
   );
 }
 
@@ -186,14 +176,14 @@ function Found({ drive, looking, onOpen }: { drive: Drive; looking: DriveLooking
     <>
       <DriveProblem drive={drive} />
       {found.length > 0 && <><SectionTitle>Shown to you</SectionTitle><Rows>{found.map(({ id, owner, email }) => <Row key={id} title={<span style={{ overflowWrap: 'anywhere' }}>{owner}</span>} detail={email} onClick={() => { if (!isBusy) void take(id); }} />)}</Rows></>}
-      {isAgain && found.length === 0 && <Message tone="problem">That didn’t give the app anyone’s data. Choose the file with their name. If it isn’t there, ask them to check that they let in this Google account.</Message>}
+      {isAgain && found.length === 0 && <Message tone="problem">That didn’t give the app anyone’s data. Choose the file with their name. If it isn’t there, this may not be the email they invited.</Message>}
+      <WhoIsSignedIn drive={drive} isLeaving={isBusy} />
       <Card>
         <h2 style={{ fontSize: 19 }}>Choose their data, once</h2>
         <p style={{ marginTop: 8, color: 'var(--muted)' }}>Google asks which file the app may open. Tap the one with their name, such as “Kim’s data ({config.appName})”, then tap Select.</p>
       </Card>
       <Button disabled={isBusy} onClick={() => void pick(false)}>{isBusy ? 'Opening…' : 'Choose their data'}</Button>
       <Button look="link" disabled={isBusy} onClick={() => void pick(true)}>It’s not there, so show every file</Button>
-      <WhoIsSignedIn drive={drive} isLeaving={isBusy} />
     </>
   );
 }
@@ -232,9 +222,10 @@ function OpenOne({ drive, looking, code, known, onOpen }: { drive: Drive; lookin
   return (
     <>
       <DriveProblem drive={drive} />
+      <WhoIsSignedIn drive={drive} isLeaving={isLeaving} />
       {'isAgain' in answer ? (
         <>
-          {answer.isAgain ? <Message tone="problem">Their data still can’t be opened. Either another file was chosen, or this Google account isn’t the one they let in.</Message>
+          {answer.isAgain ? <Message tone="problem">Their data still can’t be opened. Either another file was chosen, or this isn’t the email they invited.</Message>
             : known?.isGone && <Message tone="plain">{known.owner} doesn’t show it to you just now. If they’ve let you in again, choose the file once more.</Message>}
           <Card>
             <h2 style={{ fontSize: 19 }}>Choose the file, once</h2>
@@ -244,7 +235,6 @@ function OpenOne({ drive, looking, code, known, onOpen }: { drive: Drive; lookin
           <Button look="link" disabled={isLeaving} onClick={() => void pick(true)}>It’s not there, or that didn’t work</Button>
         </>
       ) : <><Message tone="problem">{answer.problem}</Message><Button onClick={() => { setAnswer(null); void attempt(); }}>Try again</Button></>}
-      <WhoIsSignedIn drive={drive} isLeaving={isLeaving} />
     </>
   );
 }

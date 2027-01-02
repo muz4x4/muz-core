@@ -2,6 +2,10 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.13.1
+- **The right Google account.** The steps you send somebody name the email you invited. On their side, Look at someone's data shows which account is signed in before they choose the file, with a button to use another.
+- **The icon comes first on an iPhone or iPad,** on Restore as well as on Setup and Look at someone's data. Each says not to start in the browser and then add the icon, because the icon would open empty. You can still carry on in the browser.
+
 ## 0.13.0
 - **Setup no longer asks for a made-up item or a backup file.** It asks whether you've used the app before. If not, you choose a passphrase and connect Google Drive, which then backs up and syncs by itself.
 - **On another device, or after removing the app, tap Yes, get my data.** Sign in to Google, type the passphrase you already use, once, and your data is there with syncing on. If nothing synced before, you choose one of the backups in Google Drive.

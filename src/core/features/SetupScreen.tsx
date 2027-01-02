@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { countRecords, describeCounts, installReasonHere, installStepsHere } from '../domain';
+import { countRecords, describeCounts, installReasonHere, installStepsHere, isIconApartHere } from '../domain';
 import type { Drive, DriveShowing } from '../services';
 import { Button, Card, Message, Note, Page, Row, Rows, ScreenHeader } from '../ui';
 import { BackupButton } from './BackupScreen';
 import { useDriveList } from './DriveCopies';
 import { DrivePassNeeded, DriveSignIn, useDrivePass } from './DrivePanel';
 import { useCore, useStore } from './hooks';
+import { IconSteps } from './IconFirst';
 import { PassphraseForm } from './PassphraseForm';
 import { RestoreSteps } from './RestoreScreen';
 import { go, goBack, goInstead, useRoute } from './router';
@@ -63,9 +64,9 @@ function IconStep() {
     <>
       <Title>Give the app its own icon</Title>
       <p>{why} {intro}</p>
-      <ol style={{ margin: 0, paddingLeft: 24, display: 'grid', gap: 10, fontSize: 17 }}>{steps.map((step) => <li key={step}>{step}</li>)}</ol>
+      <IconSteps />
       <Note>You still need backups. An icon doesn’t keep your data safe if you lose the device or remove the app.</Note>
-      <Button look="raised" onClick={() => next(afterIcon)}>Skip this and carry on here</Button>
+      <Button look={isIconApartHere() ? 'link' : 'raised'} onClick={() => next(afterIcon)}>Skip this and carry on here</Button>
     </>
   );
 }

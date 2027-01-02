@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { addItem, backToList, choosePassphrase, PASSPHRASE, skipSetup } from './steps';
+import { addItem, backToList, choosePassphrase, PASSPHRASE, skipSetup, openRestore } from './steps';
 
 /** Fails a test if the page breaks its own security policy, asks another site for anything, or throws. */
 const problems = new WeakMap<Page, string[]>();
@@ -137,7 +137,7 @@ test('backs up to a file, and restores it over later changes', async ({ page }) 
   // A new device asks for the passphrase.
   await page.evaluate(async () => { for (const { name = '' } of await indexedDB.databases()) indexedDB.deleteDatabase(name); });
   await page.reload();
-  await page.getByRole('button', { name: /^Restore/ }).click();
+  await openRestore(page);
   await page.getByLabel('Backup file').setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/octet-stream', buffer: Buffer.from(text) });
   await page.getByLabel('Passphrase for this backup').fill(PASSPHRASE);
   await page.getByRole('button', { name: 'Unlock and check' }).click();
