@@ -29,10 +29,19 @@ export async function pastTheIcon(page: Page): Promise<void> {
     await expect(question).toBeVisible();
   } else if (await skip.isVisible()) await skip.click();
 }
-/** As if it were opened from its icon from now on. Here the icon has what the browser had, which a real one doesn't. */
+/**
+ * As if it were opened from its icon from now on. Here the icon has what the browser had, which a real one doesn't.
+ * The page isn't loaded again: in Playwright's WebKit, doing that while the service worker is still installing leaves
+ * every later look for an update without an answer.
+ */
 export async function fromTheIcon(page: Page): Promise<void> {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }));
-  await page.reload();
+  const isIcon = () => void Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+  await page.addInitScript(isIcon);
+  await page.evaluate(isIcon);
+  const place = new URL(page.url()).hash;
+  await page.evaluate(() => { location.hash = '#/'; });
+  await expect(page.getByRole('heading', { name: /^Welcome to/ })).toBeVisible();
+  await page.evaluate((hash) => { location.hash = hash; }, place);
 }
 
 /** The Restore screen, on a device that has nothing yet. */
