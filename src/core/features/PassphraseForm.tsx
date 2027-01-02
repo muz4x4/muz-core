@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { isSamePassphrase, passphraseProblem } from '../backup';
-import { Button, Card, Field, Message, Note, TickBox } from '../ui';
+import { Button, Card, Message, Note, TickBox } from '../ui';
 import { useCore } from './hooks';
 import { PassphraseField } from './PassphraseField';
 
+/** So many letters at once were filled in by the device or pasted, and not typed. */
+const AT_ONCE = 8;
+
 /**
  * Chooses the words that lock every backup made on this device: four suggested ones, or the user's own.
- * They are always in plain view, so they can be checked and saved. Typing them once more proves the user's own
+ * The suggested ones are in plain view, so they can be checked and saved. Typing them once more proves the user's own
  * copy is right, and gives the device a password box to save them from. Some ignore a box that only the page filled in.
+ * The user's own, filled in by the device or pasted, is a saved copy already, so it isn't asked for twice.
  */
 export function PassphraseForm({ onDone }: { onDone(): void }) {
   const { backups, config } = useCore();
@@ -57,7 +61,7 @@ export function PassphraseForm({ onDone }: { onDone(): void }) {
   async function save(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (tooShort) return;
-    if (!isRepeated) return form.current?.querySelector<HTMLInputElement>('[name="password"]')?.focus();
+    if (!isRepeated) return form.current?.querySelector<HTMLInputElement>('[data-repeat]')?.focus();
     if (!isKept) return tickBox.current?.focus();
     setIsSaving(true);
     try {
@@ -70,13 +74,20 @@ export function PassphraseForm({ onDone }: { onDone(): void }) {
     }
   }
 
+  function typeOwn(next: string): void {
+    setTyped(next);
+    setIsKept(false);
+    setRepeated(next.length - typed.length >= AT_ONCE ? next : '');
+  }
+
   return (
     <form ref={form} onSubmit={(event) => void save(event)} style={{ display: 'grid', gap: 14 }}>
       <Note>It locks your backups before they leave this device.</Note>
+      <Button look="link" onClick={switchWay}>{isTyping ? 'Suggest four words instead' : 'Use my own instead'}</Button>
       {isTyping ? (
-        <Field
-          label="Your own passphrase" autoCapitalize="none" value={typed} hint="At least 12 letters. Four or more random words work well."
-          onChange={(event) => { setTyped(event.target.value); setIsKept(false); }}
+        <PassphraseField
+          label="Your own passphrase" value={typed} hint="At least 12 letters. Four or more random words work well. Your device can fill in a saved one here."
+          onChange={(event) => typeOwn(event.target.value)}
         />
       ) : (
         <Card>
@@ -89,9 +100,8 @@ export function PassphraseForm({ onDone }: { onDone(): void }) {
           {copied === 'refused' && <Note>Copying was refused. Press and hold the words to select them.</Note>}
         </Card>
       )}
-      <Button look="link" onClick={switchWay}>{isTyping ? 'Suggest four words instead' : 'Type my own instead'}</Button>
       <PassphraseField
-        label={isTyping ? 'Type it again' : 'Now type or paste the four words here'} value={repeated}
+        data-repeat label={isTyping ? 'Type it again' : 'Now type or paste the four words here'} value={repeated}
         problem={repeated !== '' && !isRepeated && repeated.length >= chosen.length ? 'That doesn’t match. Check it against the words above.' : undefined}
         hint={`Your device may then offer to save it as “${config.appName}”. Say yes, and Face ID can fill it in next time. If it doesn’t offer, add it to your passwords yourself: website ${location.hostname}, user name ${config.appName}.`}
         onChange={(event) => setRepeated(event.target.value)}

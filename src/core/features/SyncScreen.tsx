@@ -1,9 +1,9 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { countsIn, sayCounts } from '../domain';
 import type { Drive, DriveSync, StartAnswer, StartAnswers } from '../services';
 import { Button, Card, Dialog, formatMoment, Icon, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
 import { NotYours } from './BackupScreen';
-import { DriveConnect, DrivePassNeeded, useDrivePass } from './DrivePanel';
+import { DriveConnect, DrivePassNeeded, HasOne, useDrivePass } from './DrivePanel';
 import { useCore, useStore, useWorkspace } from './hooks';
 import { PassphraseField } from './PassphraseField';
 import { go, goBack } from './router';
@@ -44,8 +44,17 @@ const WhatItDoes = () => (
   </Card>
 );
 
+/** During setup it starts by itself, and the other steps are its way out. */
+interface InSetup {
+  onDone(): void;
+  /** Drive has nothing from another device, and this one has no passphrase yet. */
+  onNothing(): void;
+  skip: string;
+  onSkip(): void;
+}
+
 /** One question at a time, and only those that this device needs an answer to. */
-function TurnOn({ syncing: { sync, status } }: { syncing: Syncing }) {
+export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing; setup?: InSetup }) {
   const { backups, config, real, kinds } = useCore();
   const hasPassphrase = useStore(backups.hasPassphrase) || !backups.isEncrypted;
   const here = useStore(real).data;
@@ -64,15 +73,23 @@ function TurnOn({ syncing: { sync, status } }: { syncing: Syncing }) {
     if ('problem' in answer) return setProblem(answer.problem);
     // A passphrase is kept only once it has opened something, so that a wrong one can be typed again.
     setGiven(answers);
+    if ('needs' in answer && answer.needs === 'new-passphrase') return setup?.onNothing();
     setAsked('needs' in answer ? answer : null);
+    if ('isDone' in answer) setup?.onDone();
   }
-  const cancel = <Button look="link" disabled={isWorking} onClick={() => { setAsked(null); setGiven({}); setPassphrase(''); setProblem(undefined); }}>Cancel</Button>;
+  const hasStarted = useRef(false);
+  useEffect(() => {
+    if (!setup || hasStarted.current) return;
+    hasStarted.current = true;
+    void start();
+  });
+  const cancel = <Button look="link" disabled={isWorking} onClick={() => { if (setup) return setup.onSkip(); setAsked(null); setGiven({}); setPassphrase(''); setProblem(undefined); }}>{setup?.skip ?? 'Cancel'}</Button>;
   const said = problem && <Message tone="problem">{problem}</Message>;
 
-  if (!hasPassphrase) return <><WhatItDoes /><Note>{config.appName} locks everything it sends. If another device syncs already, use the same passphrase here.</Note><Button onClick={() => go('passphrase')}>Choose a passphrase</Button></>;
+  if (!hasPassphrase && !setup) return <><WhatItDoes /><Note>{config.appName} locks everything it sends. If another device syncs already, use the same passphrase here.</Note><Button onClick={() => go('passphrase')}>Choose a passphrase</Button><HasOne /></>;
   if (asked?.needs === 'passphrase') {
     const whose = asked.device ? `your ${asked.device}` : 'your other device';
-    return <Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} isWorking={isWorking} onLeaveOut={() => start({ leaveOut: asked.deviceId })} />{cancel}</Unlock>;
+    return <>{setup && <Message tone="good"><strong>Your data is in this Google Drive.</strong> Type the passphrase that {whose} uses to get it. If you removed the app and added it again, that’s the passphrase from before.</Message>}<Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} isWorking={isWorking} onLeaveOut={() => start({ leaveOut: asked.deviceId })} />{cancel}</Unlock></>;
   }
   if (asked?.needs === 'choice') {
     return (
@@ -99,6 +116,15 @@ function TurnOn({ syncing: { sync, status } }: { syncing: Syncing }) {
         <Note>Your data here stays. Devices that still use the old account no longer share with this one. To go back to it, disconnect Google Drive under Backup, then connect with the old account.</Note>
         {cancel}
       </div>
+    );
+  }
+  if (setup) {
+    return problem === undefined ? <Message tone="plain">Looking for your data in Google Drive…</Message> : (
+      <>
+        {said}
+        <Button disabled={isWorking} onClick={() => void start()}>{isWorking ? 'Looking…' : 'Try again'}</Button>
+        {cancel}
+      </>
     );
   }
   return (

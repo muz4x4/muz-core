@@ -152,6 +152,19 @@ describe('turning it on', () => {
     expect(b.things).toEqual({});
   });
 
+  it('takes the passphrase of the others on a device that has none, and makes up none if there are no others', async () => {
+    const b = await device({}, null);
+    expect(await b.start()).toEqual({ needs: 'new-passphrase' });
+    expect(b.status).toMatchObject({ stage: 'ready' });
+    expect(syncFiles()).toEqual([]);
+    await (await device({ hat: { name: 'Hat', price: 10 } })).start();
+    expect(await b.start()).toMatchObject({ needs: 'passphrase' });
+    expect(await b.start({ passphrase: 'wrong words' })).toMatchObject({ problem: expect.stringContaining('passphrase') });
+    expect(b.core.backups.hasPassphrase.get()).toBe(false);
+    expect(await b.start({ passphrase: PASSPHRASE })).toEqual({ isDone: true });
+    expect(b.things).toMatchObject({ hat: { name: 'Hat' } });
+  });
+
   it.each([['drive', ['hat']], ['together', ['cup', 'hat']]] as const)('asks when both have different data, and makes a backup before “%s”', async (choice, kept) => {
     await (await device({ hat: { name: 'Hat', price: 10 } })).start();
     const b = await device({ cup: { name: 'Cup', price: 3 } });

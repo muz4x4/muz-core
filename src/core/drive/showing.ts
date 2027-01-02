@@ -1,4 +1,4 @@
-import { newShownKey, openShown, sealShown, shownCode, withKey } from '../backup';
+import { newShownKey, openShown, sealShown, shownCode, takeKey, withKey } from '../backup';
 import { isRecord, plainText, type Timestamp } from '../domain';
 import type { Backups, DataStore, DriveShowing, Person, ShownTo } from '../services';
 import type { SettingsStore, ShownCopy } from '../storage';
@@ -78,12 +78,15 @@ export async function createShowing({ google, real, backups, settings, version, 
     return file?.role === 'view' ? file : null;
   }
 
-  /** The key goes beside the file, locked with the passphrase that the user's devices share. Null if this device can't open it. */
+  /**
+   * The key goes beside the file, locked with the passphrase that the user's devices share. After a new passphrase it can still be
+   * read from a copy that needs no link. Null if this device can't open it.
+   */
   async function keyOf(file: DriveFile): Promise<string | null> {
     const known = mine();
     if (known?.id === file.id) return known.key;
     const note = file.note === null ? null : await backups.openNote(file.note);
-    const key = typeof note === 'object' && note !== null && 'key' in note && typeof note.key === 'string' ? note.key : null;
+    const key = typeof note === 'object' && note !== null && 'key' in note && typeof note.key === 'string' ? note.key : isOpen ? takeKey(await google.read(file)).key : null;
     if (key) await keep({ ...known, id: file.id, key, account: account() });
     return key;
   }
@@ -108,7 +111,7 @@ export async function createShowing({ google, real, backups, settings, version, 
   }
 
   /** With no `file` it makes the first one. */
-  async function send(file: DriveFile | null, key: string, id: string): Promise<DriveFile> {
+  async function send(file: DriveFile | null, key: string, id: string, isTaken = false): Promise<DriveFile> {
     // This window's data would be older than what is saved.
     if (!(await real.isCurrent())) throw new ShowError('Your data was changed in another window. Close and reopen the app, then try again.');
     const { data, backup } = real.get();
@@ -116,8 +119,8 @@ export async function createShowing({ google, real, backups, settings, version, 
     const text = await sealFor({ ...data, changedAt: backup.lastChangeAt, appVersion: version }, key);
     const details = {
       id, name: await nameFor(), role: 'view' as const, type: shownType(repoName), deviceId: deviceId(), device, same, note: await backups.sealNote({ key }),
-      // A device that stops syncing mustn't shut out the others.
-      isSynced: syncing() !== 'off' || (file?.isSynced ?? false),
+      // A device that stops syncing mustn't shut out the others. One that takes over means to.
+      isSynced: syncing() !== 'off' || (!isTaken && (file?.isSynced ?? false)),
     };
     const sent = file ? await google.replace(details, text) : await google.create(details, text, await folder());
     [sentAt, size, handled] = [now(), text.length, data];
@@ -167,16 +170,16 @@ export async function createShowing({ google, real, backups, settings, version, 
   const without = (noted: Noted, email: string): Noted => Object.fromEntries(Object.entries(noted).filter(([one]) => one !== nameless(email)));
 
   async function tell(file: DriveFile | null): Promise<ShownTo> {
-    if (!file) return { people: [], link: null, isFromHere: true };
+    if (!file) return { people: [], link: null, isFromHere: true, canOpen: true };
     const [viewers, key] = [await google.viewers(file.id), await keyOf(file)];
-    if (!key) throw new ShowError('Another of your devices made the copy that others look at, with another passphrase. Use that device, or the same passphrase here.');
+    if (!key) return { people: viewers.map(({ id, email, name }) => ({ email, name, viewerId: id, since: null })), link: null, isFromHere: false, canOpen: false };
     const { noted } = await readPeople(key);
     const about = (email: string) => (Object.hasOwn(noted, nameless(email)) ? noted[nameless(email)] : undefined);
     const looking = viewers.map(({ id, email, name }): Person => ({ email, name: name ?? about(email)?.name ?? null, viewerId: id, since: about(email)?.isBlocked === false ? about(email)?.since ?? null : null }));
     const blocked = Object.values(noted).filter(({ isBlocked, email }) => isBlocked && !viewers.some((one) => nameless(one.email) === nameless(email)))
       .map(({ email, name, since }): Person => ({ email, name, viewerId: null, since }));
     return {
-      people: [...looking, ...blocked], isFromHere: isFromHere(file),
+      people: [...looking, ...blocked], isFromHere: isFromHere(file), canOpen: true,
       link: viewers.length > 0 ? `${location.origin}${location.pathname.replace(/index\.html$/, '')}#/look/${shownCode(file.id, key)}` : null,
     };
   }
@@ -210,7 +213,7 @@ export async function createShowing({ google, real, backups, settings, version, 
       }
       file ??= await make();
       const opens = await keyOf(file);
-      if (!opens) return tell(file);
+      if (!opens) throw new ShowError('Another of your devices made the copy that others look at, with another passphrase. Use that device, or show what’s on this one instead.');
       await google.addViewer(file.id, address).catch((error: unknown) => {
         throw error instanceof DriveError && error.reason === 'refused' ? new ShowError('Google wouldn’t share with that address. Check that it’s right, and that it’s for a Google account.') : error;
       });
@@ -232,6 +235,16 @@ export async function createShowing({ google, real, backups, settings, version, 
       const key = await keyOf(file);
       if (key) await notePeople(key, (noted) => without(noted, person.email));
       return tell(file);
+    }),
+    takeOver: () => run(async () => {
+      if (!mayShow()) throw new ShowError('Your data can’t be shown to anyone just now.');
+      const file = await find();
+      if (!file) return tell(null);
+      // In the same file, or everybody would have to pick it again. With a new key only their link has to change.
+      const key = (await keyOf(file)) ?? newShownKey();
+      const sent = await send(file, key, file.id, true);
+      await keep({ ...mine(), id: file.id, key, account: account() });
+      return tell(sent);
     }),
   };
 

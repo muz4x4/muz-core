@@ -11,6 +11,7 @@ export { NoLonger, SwapBar } from './Swap';
 export * from './OwnRiskLine';
 export * from './Problems';
 export * from './RestoreScreen';
+export { SetupScreen } from './SetupScreen';
 export { BackupButton } from './BackupScreen';
 export { PassphraseForm } from './PassphraseForm';
 export * from './router';

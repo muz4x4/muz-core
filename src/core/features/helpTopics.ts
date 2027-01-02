@@ -43,6 +43,7 @@ export function coreTopics({ encrypt, drive, files, sync, showing, isDriveOn, wh
           'Each backup is locked with your passphrase before it leaves this device. A lost passphrase can’t be recovered.',
           'This device knows only the passphrase it uses now. A backup from another device, or from before you changed it, asks for the one it was locked with.',
         ] }] : []),
+        ...(drive ? [{ title: 'After removing the app, or on another device', points: [`Add the app, tap Set up, then Yes, get my data. Sign in with the same Google account${encrypt ? ', and type the passphrase you used before' : ''}.`] }] : []),
         { title: 'An icon of its own', points: [`${whyInstall} You still need backups.`] },
       ],
     },

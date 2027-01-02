@@ -5,11 +5,22 @@ export const PASSPHRASE = 'made up words for tests';
 
 export async function skipSetup(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Set up/ }).click();
-  await page.getByRole('button', { name: /^(Skip this and carry on here|Next)$/ }).click();
+  await startNew(page);
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  await page.getByRole('button', { name: 'Finish' }).click();
   await expect(page.getByText('Nothing here yet')).toBeVisible();
+}
+
+/** Past the icon and the first question. */
+export async function startNew(page: Page): Promise<void> {
+  await pastTheIcon(page);
+  await page.getByRole('button', { name: /^No, start new/ }).click();
+}
+/** The step for the icon isn't there once the app is open from it. */
+export async function pastTheIcon(page: Page): Promise<void> {
+  const skip = page.getByRole('button', { name: 'Skip this and carry on here' });
+  const question = page.getByRole('heading', { name: /^Have you used/ });
+  await expect(skip.or(question)).toBeVisible();
+  if (await skip.isVisible()) await skip.click();
 }
 
 export async function addItem(page: Page, title: string, amount: string): Promise<void> {
@@ -27,7 +38,7 @@ export async function backToList(page: Page): Promise<void> {
 }
 
 export async function choosePassphrase(page: Page, passphrase = PASSPHRASE): Promise<void> {
-  await page.getByRole('button', { name: 'Type my own instead' }).click();
+  await page.getByRole('button', { name: 'Use my own instead' }).click();
   await page.getByLabel('Your own passphrase').fill(passphrase);
   await page.getByLabel('Type it again').fill(passphrase);
   await page.getByRole('checkbox').check();

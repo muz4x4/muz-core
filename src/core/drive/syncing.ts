@@ -571,7 +571,10 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
 
   async function begin({ choice, passphrase, isNewAccount, leaveOut }: StartAnswers): Promise<StartAnswer> {
     const kept = place();
+    /** A new device has none, and can take the one that the others use. */
+    const canLock = () => !backups.isEncrypted || backups.hasPassphrase.get();
     if (kept && kept !== 'lost') {
+      if (!canLock()) return { problem: 'Choose a backup passphrase first.' };
       if (kept.account === account()) {
         await save((now) => ({ ...now, isOn: true }));
         await run();
@@ -584,6 +587,7 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     if (unwanted) await binFiles(unwanted);
     const { open: found, locked } = await openOthers(passphrase);
     if (locked) return { needs: 'passphrase', device: locked.device, deviceId: locked.deviceId };
+    if (!canLock()) return { needs: 'new-passphrase' };
 
     const { data } = real.get();
     const me = newDeviceName();

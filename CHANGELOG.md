@@ -2,6 +2,15 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.13.0
+- **Setup no longer asks for a made-up item or a backup file.** It asks whether you've used the app before. If not, you choose a passphrase and connect Google Drive, which then backs up and syncs by itself.
+- **On another device, or after removing the app, tap Yes, get my data.** Sign in to Google, type the passphrase you already use, once, and your data is there with syncing on. If nothing synced before, you choose one of the backups in Google Drive.
+- **Connect Google Drive is at the top of the Backup screen** until it's connected, and no longer under More options.
+- **Your own passphrase is easier to put in.** Your device can fill it in the first box with Face ID, and then you don't have to type it again. The button for your own is above the boxes.
+- **After adding the app again, you can show people what's on this device.** People who can look has a button for it. They don't have to choose the file again.
+- It hasn't been tried with a real Google account or on a real iPhone yet.
+- For apps: `SetupScreen` is now in the core, and `StartAnswer` and `ShownTo` have something new in them.
+
 ## 0.12.1
 - **The version number is on the first screen too,** before anything is set up, and on Look at someone's data and Restore when they are opened from there. Tap it to check for a new version. Updates already arrived there by themselves, and now a test checks it.
 

@@ -101,15 +101,14 @@ function Offered({ pass, found, problem, lookAgain }: ReturnType<typeof useDrive
   return <>{failed}<Rows>{offered.map((copy) => <Row key={copy.id} title={capitalise(formatMoment(copy.madeAt))} detail={detailOf(copy)} onClick={() => go('restore', copy.id)} />)}</Rows></>;
 }
 
-/** For an app without Google Drive, and a user who hasn't connected it. It never presses them to. */
+/** For an app without Google Drive, and a user who hasn't connected it. Connecting is always the first thing there, because nobody finds it behind More options. */
 function ToFiles({ drive }: { drive: Drive | null }) {
   const { failure } = useCore();
   const { backup } = useBackupStatus();
-  const isFirst = drive !== null && backup.lastBackupAt === null;
   return (
     <>
       <BackupState detail={null} />
-      {isFirst ? <DriveConnect drive={drive}><BackupButton look="raised" label="Back up to a file instead" /></DriveConnect> : (
+      {drive ? <DriveConnect drive={drive}><BackupButton look="raised" label="Back up to a file instead" /></DriveConnect> : (
         <>
           <BackupButton look={backup.firstUnsavedChangeAt === null ? 'raised' : 'primary'} label="Back up now" />
           <Note>Saves a file. Keep it somewhere other than this device, such as iCloud Drive.</Note>
@@ -118,15 +117,11 @@ function ToFiles({ drive }: { drive: Drive | null }) {
       {!failure && (
         <>
           <SectionTitle>Restore</SectionTitle>
-          <Rows>{isFirst ? <Row title="Restore a backup" detail="From Google Drive or a file you saved" onClick={() => go('restore')} />
+          <Rows>{drive ? <Row title="Restore a backup" detail="From Google Drive or a file you saved" onClick={() => go('restore')} />
             : <Row title="A file you saved" detail="Made with Back up now" onClick={() => go('restore', 'file')} />}</Rows>
         </>
       )}
-      <MoreOptions
-        restore={drive && !isFirst && <Row title="Backups in Google Drive" detail="You sign in to Google to see them" onClick={() => go('restore', 'all')} />}
-        rollbacksInDrive={0}
-        drive={drive && !isFirst && <><SectionTitle>Google Drive</SectionTitle><DriveConnect drive={drive} /></>}
-      />
+      <MoreOptions rollbacksInDrive={0} />
     </>
   );
 }

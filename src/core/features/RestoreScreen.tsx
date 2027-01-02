@@ -130,7 +130,7 @@ export function RestoreSteps({ part = 'everything', wanted = null, onTapped, onR
       {/* No file types are listed, because an iPhone would then grey out backup files. */}
       <input ref={picker} type="file" hidden aria-label="Backup file" onChange={(event) => { void pick(event.target.files?.[0]); event.target.value = ''; }} />
       {problem && tapped === null && <Message tone="problem">{problem}</Message>}
-      <Note>Only for a backup you saved to a file.{drive && ` Backups in Google Drive ${part === 'file' ? 'are under All backups' : 'are listed below'}, so don’t look for them here.`}</Note>
+      <Note>Only for a backup you saved to a file.{drive && (part === 'file' ? ' Backups in Google Drive aren’t here. Go back to find them.' : ' Backups in Google Drive are listed below, so don’t look for them here.')}</Note>
     </>
   );
   const said = tapped === null ? null : { id: tapped, isWorking, problem };
