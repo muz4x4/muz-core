@@ -65,8 +65,8 @@ export interface GoogleSignIn {
   needsUser(): boolean;
   /** Goes to Google because the user asked to. Without a question, if Google still knows them. False if it can't be reached. */
   begin(): Promise<boolean>;
-  /** The same, and Google also asks which file the app may open. Several have commas between them. */
-  beginPicking(fileIds: string): Promise<boolean>;
+  /** The same, and Google also asks which file the app may open. */
+  beginPicking(fileId: string): Promise<boolean>;
   /** Goes to Google and straight back, if `mayLeave` still says so at the last moment. `warn` tells the user first. */
   renewQuietly(mayLeave: () => boolean, warn: () => Promise<void>): Promise<Renewal>;
   /** Forgets a pass that Google no longer takes. For the wrong account only the user can get the next, or renewing would bring it straight back. */
@@ -136,9 +136,9 @@ export async function openGoogleSignIn({ repoName, clientId, settings, answer, n
       leave(Boolean(session?.email) && session?.mustAsk === false);
       return true;
     },
-    async beginPicking(fileIds) {
+    async beginPicking(fileId) {
       if (!(await canReachGoogle())) return false;
-      leave(false, { prompt: 'consent', trigger_onepick: 'true', file_ids: fileIds, ...(fileIds.includes(',') ? { allow_multiple: 'true' } : {}) });
+      leave(false, { prompt: 'consent', trigger_onepick: 'true', file_ids: fileId });
       return true;
     },
     async renewQuietly(mayLeave, warn) {

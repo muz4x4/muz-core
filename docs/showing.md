@@ -1,6 +1,6 @@
 # Letting others look
 
-One person changes things, on any of their own devices. Anyone they let in can look, in the same app, with a Google account of their own. Nobody else can change anything. Built in 0.10.0. Muz asked for it on 1 January 2027, in place of several people changing one list. It hasn't been tried with two real Google accounts yet.
+One person changes things, on any of their own devices. Anyone they let in can look, in the same app, with a Google account of their own. Nobody else can change anything. Built in 0.10.0. Several people's lists on one device, blocking and letting back in came in 0.11.0. Muz asked for it on 1 January 2027, in place of several people changing one list, and chose it again on 2 January. It hasn't been tried with two real Google accounts yet.
 
 `showing: true` in `config.ts` turns it on. It needs `drive`, and works with syncing on or off. New apps start without it.
 
@@ -11,11 +11,12 @@ One person changes things, on any of their own devices. Anyone they let in can l
 
 ## 2. The shown copy
 1. It is one file, of role `view`, in the app's folder in the owner's Drive. It holds every record, but no attached files and no settings.
-2. It is always locked, with a random key of its own. The owner's passphrase never leaves their devices.
-3. The key is in the link that the owner sends, after the `#`, so it never goes to a web server. The link alone opens nothing: Google gives the file only to accounts the owner let in.
-4. The owner's other devices need the key too, so it is also in the file's note, locked with the owner's passphrase.
-5. Google is asked to add each person as a reader, and to send no email. One file can be shared with up to 600 addresses, which is [Google's limit](https://support.google.com/docs/answer/2494822). The app adds none.
-6. It is made from the data here and never read back by the owner's devices. So nothing that happens to it can lose the owner's data.
+2. **Its name has the owner's name in it,** such as "Kim's data (Muz Core)", because somebody let in by several people picks it from a list. A file with an older name is renamed the next time the owner's app is open. Its ID stays, so nobody has to pick it again.
+3. It is always locked, with a random key of its own. The owner's passphrase never leaves their devices.
+4. The key is in the link that the owner sends, after the `#`, so it never goes to a web server. The link alone opens nothing: Google gives the file only to accounts the owner let in.
+5. The owner's other devices need the key too, so it is also in the file's note, locked with the owner's passphrase.
+6. Google is asked to add each person as a reader, and to send no email. One file can be shared with up to 600 addresses, which is [Google's limit](https://support.google.com/docs/answer/2494822). The app adds none.
+7. It is made from the data here and never read back by the owner's devices. So nothing that happens to it can lose the owner's data.
 
 ## 3. Writing it
 1. It goes 3 seconds after the last change. With syncing on, syncing goes first. A copy over 200 KB goes at most once a minute, because all of it goes each time.
@@ -23,30 +24,36 @@ One person changes things, on any of their own devices. Anyone they let in can l
 3. Any of the owner's devices that sync may write it. One that doesn't sync writes it only if it wrote last, because its data may differ. The screen says so when changes made there don't reach anyone.
 4. Two devices may write at the same moment, and an older copy may win. Each looks again when the app comes back, and the newest data is put there.
 
-## 4. Looking
-1. The app opens the link, signs in, and asks Google for the file. Under the `drive.file` permission an app sees a file only once its user has picked it, so the first time, each person picks it in Google's own list. There are two ways:
-   - **Google's file list** on a page of its own, `pick-file.html`. It needs `googlePickerKey` in `config.ts`. Google's script runs there and nowhere else in the app.
-   - **Google's sign-in pages** with `trigger_onepick`. It is the way used without a key, and the second way with one.
-2. It then asks only for what the file adds up to, and fetches the file only when that has changed. It asks as often as syncing does, every 30 seconds unless changed, and when the app opens or comes back. So a change shows within about 40 seconds while both are open and online.
-3. What was fetched is kept on the device, apart from the user's own data, so it opens offline. A bar on every screen says whose it is, when it last changed and when it was last checked.
-4. If Google says twice, at least 15 seconds apart, that the file isn't there, the person was removed, and it goes from the device. It can't undo what they saw or saved.
-5. If the owner has a newer version of the app, it says to update and shows nothing until then. An older one is brought up to date as it is read.
-6. One list at a time. Opening another link replaces it.
+## 4. Who can look
+1. **Google decides, so the screen asks Google each time.** Invite adds somebody there. Block and Remove both take them off there, so Google refuses them whatever app they use.
+2. **Block keeps them on the owner's list,** and **Let back in** is one tap. Remove takes them off the list.
+3. Who is blocked, and since when anybody could look or was blocked, is in a file of its own, of role `people`. It is locked with the shown copy's key and shared with nobody, and all the owner's devices use it. If it is lost, only those two things are forgotten.
+4. **Once nobody can look, the copy is emptied but stays** (`isPaused`). A new file would mean a new link, and everybody picking it again. The data goes back in before anybody is let in.
+5. **What the owner can't see:** whether somebody has opened the link, or when they last looked. Whoever looks writes nothing to the owner's Drive.
 
-## 5. In the app's screens
-1. While somebody looks, `useWorkspace().mode` is `looking`, and the data is `isViewOnly`. Every edit is refused.
+## 5. Looking
+1. The app opens the link, signs in, and asks Google for the file. Under the `drive.file` permission an app sees a file only once its user has picked it, so the first time, each person picks it in Google's own list. There are two ways, and both can be told to show only the file that the link is for:
+   - **Google's file list** on a page of its own, `pick-file.html`, with [`setFileIds`](https://developers.google.com/workspace/drive/picker/reference/picker.docsview.setfileids). It needs `googlePickerKey` in `config.ts`. Google's script runs there and nowhere else in the app. A second tab has everything shown to the user, in case the first stays empty. If another file is picked, the page says so and offers the list again.
+   - **Google's sign-in pages** with `trigger_onepick` and [`file_ids`](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker). It is the way used without a key, and the second way with one. If the file still can't be opened afterwards, the app says that another file was chosen, or another account is signed in.
+2. It then asks only for what the file adds up to, and fetches the file only when that has changed. It asks about the one that is open as often as syncing does, every 30 seconds unless changed, and when the app opens or comes back. So a change shows within about 40 seconds while both are open and online.
+3. **The others are asked about once each** when the app opens or comes back, at most once a minute, and never with a trip to Google's sign-in page.
+4. If Google says twice, at least 15 seconds apart, that the file isn't there, the person's data goes from the device. A message says "You can no longer look at…" until the user taps OK, also if it ended while the app was closed. It gives no reason, because Google says the same whether they were blocked or removed or the file was deleted. No connection, a lapsed sign-in or a busy Google is a different answer, and never counts.
+5. **They stay on the list,** so if they are let in again the app finds it at its next look. Whether Google still remembers the picked file then isn't known. If it doesn't, the app asks for it to be picked once more.
+6. If the owner has a newer version of the app, it says to update and shows nothing until then. An older one is brought up to date as it is read.
+
+## 6. Several people's data on one device
+1. Each person's data is in a place of its own, `lookedData:<id>`, apart from the others' and from the user's own. `lookedLists` says who they are. Only the one that is open is in memory.
+2. **The switcher** is under the top bar on every screen once somebody has let the user look, and not before. It has the name of whoever's data is open. A tap opens the list, My data first. Another person's also has its own colour, the words "View only" and a **My data** button (Muz, 2 January 2027).
+3. What is on the device opens at once, offline too, and is then checked.
+4. **The app opens on whatever was open last** (`lookingAt`).
+5. The one list that 0.10 could keep, `lookedAt`, is moved to the new places when 0.11 first opens. It is taken out only once it is safe there.
+
+## 7. In the app's screens
+1. While somebody looks, `useWorkspace().mode` is `looking`, `whose` says which person's, and the data is `isViewOnly`. Every edit is refused.
 2. Each screen leaves out what changes something, with `useMayEdit()`. `ItemsScreen.tsx` and `ItemEditor.tsx` show how.
 3. Backup, Restore, Syncing and People who can look work only with the user's own data.
 
-## 6. Still to do
-1. A trial with two real Google accounts, on a real iPhone and iPad. The picking can't be tested without them.
+## 8. Still to do
+1. A trial with two real Google accounts, on a real iPhone and iPad. The picking, and letting somebody back in, can't be tested without them.
 2. Attached files. They are shown by name only. Sharing them must change the clean-up in `clearing.ts` first ([big-backups.md](big-backups.md), section 4).
 3. Choosing what each person sees. Everyone sees everything.
-
-## 7. The sharing test
-Stage two would let a few people change the list too. It rests on something Google's pages don't say: whether a second account can change a file it picked but doesn't own. **Settings › Sharing test** finds out, with two files of made-up words.
-1. The first account makes both files, of role `test`. It lets the second account change one, and only read the other.
-2. The second opens the link, picks both files once, and runs the test. Google should take the first change and refuse the second.
-3. The first account can then let it change the other file too, which should work without picking again.
-4. It touches no other file: `shareTest` and `changeTest` in `googleDrive.ts` refuse anything else.
-5. It is there only for this question. Once it has been run on two real accounts, take it out: `sharingTest.ts`, those two functions, `SharingTest` in `driveTypes.ts` and `SharingTestScreen.tsx`.

@@ -7,7 +7,6 @@ import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, type DriveFile, ty
 import { openGoogleSignIn, type Renewal, type SignInAnswer } from './googleSignIn';
 import { createLooking } from './looking';
 import { backupsToKeep } from './retention';
-import { createSharingTest } from './sharingTest';
 import { createShowing } from './showing';
 import { createSyncing } from './syncing';
 import { DRIVE_WORDS, SIGN_IN_WORDS } from './words';
@@ -154,13 +153,19 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     mayShow: () => parts.mayBackUp() && !real.isViewOnly && canLock(),
     run: shownJob, now,
   }) : null;
+  const pickNote = `${config.repoName}:picked`;
   const looked = config.showing ? await createLooking({
     google, settings, kinds, repoName: config.repoName, account, run: shownJob, now,
-    pick: (code, fileId, isOtherWay) => pickFile(code, fileId, isOtherWay),
-  }) : null;
-  const sharingTest = config.showing ? createSharingTest({
-    google, device, deviceId: () => record.deviceId, account, run: shownJob, folder: async () => google.folder(await google.list()),
-    pick: async (fileIds) => ((await signIn.beginPicking(fileIds)) ? null : DRIVE_WORDS.unreachable),
+    pick: async (code, fileId, isOtherWay) => {
+      const refusal = await pickFile(code, fileId, isOtherWay);
+      if (refusal === null) sessionStorage.setItem(pickNote, fileId);
+      return refusal;
+    },
+    hasPicked(fileId) {
+      const was = sessionStorage.getItem(pickNote) === fileId;
+      sessionStorage.removeItem(pickNote);
+      return was;
+    },
   }) : null;
   let isShowing = false;
   let shownAfter = 0;
@@ -949,9 +954,10 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   /** Every second or so, but it asks Google only when something is due. */
   async function lookShown(): Promise<void> {
     if (isShowing || signIn.isLeaving() || document.hidden || !signIn.isOn() || now() < shownAfter) return;
-    const isLookingDue = looked?.isDue(every.get()) ?? false;
+    // Only the one in front of the user is worth a trip to Google's sign-in page.
+    const due = looked?.due(every.get()) ?? (signIn.token() ? looked?.otherDue() ?? null : null);
     const isShowingDue = shown?.isDue() ?? false;
-    if (!isLookingDue && !(isShowingDue && signIn.token())) return;
+    if (due === null && !(isShowingDue && signIn.token())) return;
     isShowing = true;
     try {
       // Backups renew it too, but somebody who only looks has none.
@@ -959,7 +965,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         if (['offline', 'failed'].includes(await renew(parts.mayLeave))) shownAfter = now() + RETRY_LONGEST;
         return;
       }
-      if (isLookingDue) await looked?.looking.check();
+      if (due !== null) await looked?.looking.check(due);
       if (isShowingDue && shown) await shownJob(shown.look).catch(() => { shownAfter = now() + RETRY_LONGEST; });
     } finally {
       isShowing = false;
@@ -970,7 +976,6 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     state,
     showing: shown?.showing ?? null,
     looking: looked?.looking ?? null,
-    sharingTest,
     isBusy: () => (isBusy && !sending) || (isSyncing && (syncing?.isWaiting() ?? false)),
     sync: syncing && {
       every,

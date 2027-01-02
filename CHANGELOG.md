@@ -2,6 +2,17 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.11.0
+- **Look at several people's data, and swap easily.** Once somebody has let you look, the name of whoever's data is open stands at the top of every screen. Tap it to choose: My data first, then each person. Theirs has its own colour and says **View only**, with a **My data** button to go back. The app reopens on the one you had open last. Each person's data is kept apart, and opens offline too.
+- **People who can look is now for managing everyone.** Invite, send the link again, **Block**, **Let back in** with one tap, and **Remove**. It shows since when each person can look or is blocked, the same on all your devices. Block and Remove both make Google refuse them.
+- **You're told when it ends.** If somebody stops showing you their data, a message says so until you tap OK, also if it happened while the app was closed.
+- **Easier to find the file in Google's list.** It now has the owner's name, such as "Kim's data (Muz Core)". If you choose a different file, the app says so and lets you choose again.
+- **Paste the invitation** puts a copied invitation in with one tap.
+- The Sharing test is gone, because only you will change your data.
+- A list that you already look at is kept.
+- It hasn't been tried with two real Google accounts yet. Whether somebody who is let back in has to choose the file again is up to Google.
+- For apps: `useWorkspace().whose` says whose data is open. The rules are in `docs/showing.md`.
+
 ## 0.10.1
 - **A sharing test, for two Google accounts.** Open Settings, then **Sharing test**. It finds out whether Google lets a second account change a file that the first one owns, which has to work before other people can change your list. It uses two small files of its own with made-up words, and never touches your list.
 

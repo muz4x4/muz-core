@@ -1,11 +1,13 @@
 import { findShownCode, openShown, readShownCode } from '../backup';
 import { changeFormat, isRecord, NewerVersionError, readSavedData, type RecordKinds, type SavedData, type Timestamp } from '../domain';
-import { createStore, type DriveLooking, type LookingState } from '../services';
-import type { LookedAt, SettingsStore } from '../storage';
+import { createStore, type DriveLooking, type LookedPerson, type LookingState } from '../services';
+import type { LookedList, SettingsStore } from '../storage';
 import { DriveError, type GoogleDrive } from './googleDrive';
 
 /** Google says the same of a file that is gone and of one it can't find just now, so it is asked twice before the copy goes. */
 const ASK_AGAIN_AFTER = 15_000;
+/** The ones that aren't open are asked about when the user comes back to the app, but no more often than this. */
+const ASK_OTHERS_AFTER = 60_000;
 
 interface Tools {
   google: GoogleDrive;
@@ -16,109 +18,234 @@ interface Tools {
   /** Runs one job at a time, signed in to the right account. What it throws has words for the user. */
   run<T>(work: () => Promise<T>): Promise<T>;
   pick(code: string, fileId: string, isOtherWay: boolean): Promise<string | null>;
+  /** Whether the user has just been to Google's list for this file. True only once. */
+  hasPicked(fileId: string): boolean;
   now(): Timestamp;
 }
 
 const NOBODY: LookingState = { owner: null, id: null, data: null, changedAt: null, checkedAt: null, isOffline: false, problem: null };
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : 'Something went wrong. Try again.');
+const dataOf = (id: string) => `lookedData:${id}` as const;
 
 /**
- * Shows what another person shows, as in docs/showing.md. It only ever reads their file, and what it fetched is kept apart
- * from the user's own data.
+ * Shows what other people show, as in docs/showing.md. It only ever reads their files. What it fetched is kept apart from
+ * the user's own data, and each person's from the others'. Only the one that is open is in memory.
  */
-export async function createLooking({ google, settings, kinds, repoName, account, run, pick, now }: Tools) {
-  let kept: LookedAt | null = (await settings.get('lookedAt')) ?? null;
+export async function createLooking({ google, settings, kinds, repoName, account, run, pick, hasPicked, now }: Tools) {
+  let kept: LookedList[] = (await settings.get('lookedLists')) ?? [];
+  /** From 0.10, until it has been moved. */
+  const old = await settings.get('lookedAt');
+  /** The one in `state`. */
+  let openId: string | null = null;
   let isOpen = false;
-  let triedAt = -Infinity;
-  let goneSince: Timestamp | null = null;
+  /** Grows with every tap, so that a slow one can't take the place of a later one. */
+  let turn = 0;
+  const triedAt = new Map<string, Timestamp>();
+  const checkedAt = new Map<string, Timestamp>();
+  const goneSince = new Map<string, Timestamp>();
+  const wanted = new Set<string>();
   const state = createStore<LookingState>(NOBODY);
+  const lists = createStore<LookedPerson[]>([]);
+
+  const find = (id: string | null) => kept.find((list) => list.id === id);
+  const checked = (list: LookedList) => checkedAt.get(list.id) ?? list.checkedAt;
+  function tell(): void {
+    lists.set(kept.map((list) => ({ id: list.id, owner: list.owner, email: list.email, code: `${list.id}.${list.key}`, isHere: list.sum !== null, isGone: list.isGone ?? false, isNews: list.isNews ?? false, changedAt: list.changedAt, checkedAt: checked(list) })));
+  }
+
+  let lastChange: Promise<unknown> = Promise.resolve();
+  /** Another window may have changed the list, so each change is made to what is saved, one at a time. */
+  function change(make: (saved: LookedList[]) => LookedList[]): Promise<void> {
+    const changing = lastChange.then(async () => {
+      const next = make((await settings.read('lookedLists')) ?? []);
+      await settings.set('lookedLists', next);
+      kept = next;
+      tell();
+    });
+    lastChange = changing.catch(() => undefined);
+    return changing;
+  }
+  const put = (list: LookedList) => change((saved) => saved.map((one) => (one.id === list.id ? list : one)));
 
   /** Brings it to this app's formats, which may be newer than the owner's. */
-  async function show(): Promise<void> {
-    if (!kept) return state.set(NOBODY);
-    const { owner, id, changedAt, checkedAt } = kept;
-    const about = { owner, id, changedAt, checkedAt, isOffline: false };
+  async function read(list: LookedList, data: SavedData): Promise<LookingState> {
+    const { owner, id, changedAt } = list;
+    const about = { owner, id, changedAt, checkedAt: checked(list), isOffline: false };
     try {
-      state.set({ ...about, data: await changeFormat(readSavedData(kept.data, kinds), kinds), problem: null });
+      return { ...about, data: await changeFormat(readSavedData(data, kinds), kinds), problem: null };
     } catch (error) {
-      state.set({ ...about, data: null, problem: error instanceof NewerVersionError ? `${owner} has a newer version of the app. Update this one to see their data.` : `What ${owner} shows can’t be read.` });
+      return { ...about, data: null, problem: error instanceof NewerVersionError ? `${owner} has a newer version of the app. Update this one to see their data.` : `What ${owner} shows can’t be read.` };
     }
   }
-  await show();
-
-  async function keep(next: LookedAt | null): Promise<void> {
-    await (next ? settings.set('lookedAt', next) : settings.remove('lookedAt'));
-    kept = next;
+  function open(next: LookingState): void {
+    openId = next.id;
+    state.set(next);
+    note();
+  }
+  /** So that the app opens with the same one again. */
+  function note(): void {
+    void (isOpen && openId !== null ? settings.set('lookingAt', openId) : settings.remove('lookingAt')).catch(() => undefined);
   }
 
-  async function fetchIt(id: string, key: string, owner: string, sum: string | null): Promise<void> {
-    const contents = await openShown(repoName, await google.readOther(id), key);
+  // The one list of 0.10. It goes only once it is safe in its new place, so an update that is cut off starts this again.
+  if (old && !find(old.id)) {
+    const { data, ...about } = old;
+    const list: LookedList = { ...about, sum: old.sum ?? '', email: null };
+    try {
+      await settings.set(dataOf(old.id), data);
+      await change((saved) => [...saved.filter(({ id }) => id !== old.id), list]);
+      await settings.remove('lookedAt');
+    } catch {
+      kept = [...kept, list];
+    }
+  } else if (old) await settings.remove('lookedAt').catch(() => undefined);
+  tell();
+  const last = await settings.get('lookingAt');
+  const first = [find(last ?? null), ...kept].find((list) => list && list.sum !== null);
+  const firstData = first && ((await settings.get(dataOf(first.id))) ?? (old?.id === first.id ? old.data : undefined));
+  if (first && firstData) {
+    state.set(await read(first, firstData));
+    openId = first.id;
+  }
+  for (const { id } of kept) wanted.add(id);
+
+  /** False if the user took it off the list meanwhile. */
+  async function keep(list: LookedList, data: SavedData): Promise<boolean> {
+    await settings.set(dataOf(list.id), data);
+    checkedAt.delete(list.id);
+    await put(list);
+    if (find(list.id)) return true;
+    await settings.remove(dataOf(list.id));
+    return false;
+  }
+
+  async function fetchIt(list: LookedList, sum: string | null): Promise<{ list: LookedList; data: SavedData }> {
+    const contents = await openShown(repoName, await google.readOther(list.id), list.key);
     const { formats, records, changedAt } = isRecord(contents) ? contents : {};
     const data = { formats, records } as SavedData;
-    await keep({ id, key, owner, account: account(), sum, data, changedAt: typeof changedAt === 'number' ? changedAt : null, checkedAt: now() });
-    await show();
+    // Google should always say. If it doesn't, this is fetched each time.
+    const { isGone: _, isNews: __, ...about } = list;
+    return { data, list: { ...about, sum: sum ?? '', changedAt: typeof changedAt === 'number' ? changedAt : null, checkedAt: now() } };
+  }
+
+  /** Who it was stays on the list, so that they can show it again. */
+  async function takeAway(list: LookedList): Promise<void> {
+    await settings.remove(dataOf(list.id));
+    await put({ ...list, sum: null, isGone: true, isNews: true });
+    goneSince.delete(list.id);
+    if (openId === list.id) open(NOBODY);
   }
 
   /** Asks only for what the file adds up to, and fetches the file if that has changed. */
-  const check = () => run(async () => {
-    if (!kept) return;
-    const { id, key, owner, sum } = kept;
-    if (kept.account !== account()) throw new WrongAccountError(`You’re signed in to another Google account. ${owner} let ${kept.account} look.`);
+  const check = (id: string) => run(async () => {
+    const list = find(id);
+    if (!list) return;
+    const { owner } = list;
+    if (list.account !== account()) throw new WrongAccountError(`You’re signed in to another Google account. ${owner} let ${list.account} look.`);
     const there = await google.lookAtOther(id);
     if (!there) {
-      if (goneSince !== null && now() - goneSince >= ASK_AGAIN_AFTER) {
-        goneSince = null;
-        await keep(null);
-        state.set({ ...NOBODY, problem: `${owner} no longer shows you their data, so it was taken off this device.` });
-      } else goneSince ??= now();
+      const since = goneSince.get(id);
+      if (list.isGone) return;
+      if (since === undefined) goneSince.set(id, now());
+      else if (now() - since >= ASK_AGAIN_AFTER) await takeAway(list);
       return;
     }
-    goneSince = null;
-    if (there.sum === null || there.sum !== sum) return fetchIt(id, key, owner, there.sum);
-    kept = { ...kept, checkedAt: now() };
+    goneSince.delete(id);
+    if (there.sum === null || there.sum !== list.sum) {
+      const got = await fetchIt({ ...list, owner: there.owner, email: there.email }, there.sum);
+      if (!(await keep(got.list, got.data)) || openId !== id) return;
+      const next = await read(got.list, got.data);
+      if (openId === id) open(next);
+      return;
+    }
+    // Such as for one from 0.10, which has no address.
+    if (there.owner !== list.owner || there.email !== list.email) await put({ ...list, owner: there.owner, email: there.email });
     // Only says when, so it needn't be kept each time.
-    state.set({ ...state.get(), checkedAt: kept.checkedAt, isOffline: false, problem: state.get().data ? null : state.get().problem });
+    checkedAt.set(id, now());
+    tell();
+    if (openId === id) state.set({ ...state.get(), owner: there.owner, checkedAt: now(), isOffline: false, problem: state.get().data ? null : state.get().problem });
   });
 
   const looking: DriveLooking = {
     state,
+    lists,
     codeIn: findShownCode,
     add: (code) => run(async () => {
       const { id, key } = readShownCode(code);
       const there = await google.lookAtOther(id);
-      if (!there) return { needs: 'pick' as const };
+      const isAgain = hasPicked(id);
+      if (!there) return { needs: 'pick' as const, isAgain };
       if (there.isMine) return { problem: 'That link is for the people you let look at your own data. Send it to them.' };
-      await fetchIt(id, key, there.owner, there.sum);
+      const list: LookedList = { id, key, owner: there.owner, email: there.email, account: account(), sum: null, changedAt: null, checkedAt: null };
+      // Before it goes on the list, because a wrong link opens nothing.
+      const got = await fetchIt(list, there.sum);
+      // On the list before its data is here, so that no data is ever left behind with nothing to name it. An older copy of
+      // the same person's, which is gone, makes way.
+      const isOld = (one: LookedList) => one.isGone === true && one.email !== null && one.email === there.email && one.account === list.account;
+      await change((saved) => (saved.some((one) => one.id === id) ? saved.map((one) => (one.id === id ? { ...one, key, account: list.account } : one)) : [...saved.filter((one) => !isOld(one)), list]));
+      if (await keep(got.list, got.data)) {
+        turn += 1;
+        open(await read(got.list, got.data));
+      }
+      wanted.delete(id);
       return { isDone: true as const };
     }).catch((error: unknown) => ({ problem: error instanceof Error && error.name === 'BackupError' ? 'That link doesn’t open the file. Ask for a new one.' : textOf(error) })),
     pick: (code, isOtherWay = false) => pick(code, readShownCode(code).id, isOtherWay),
-    async check() {
-      triedAt = now();
+    async choose(id) {
+      const mine = (turn += 1);
+      const list = find(id);
+      const data = list && (await settings.read(dataOf(id)).catch(() => undefined));
+      if (!list || !data) return 'It isn’t on this device just now.';
+      const next = await read(list, data);
+      if (turn !== mine) return null;
+      if (!next.data) return next.problem;
+      triedAt.delete(id);
+      open(next);
+      return null;
+    },
+    async check(id) {
+      triedAt.set(id, now());
       try {
-        await check();
+        await check(id);
+        if (!goneSince.has(id)) wanted.delete(id);
         return null;
       } catch (error) {
+        wanted.delete(id);
         const { cause } = error as Error;
         const isOffline = cause instanceof DriveError && ['unreachable', 'busy', 'signed-out'].includes(cause.reason);
-        state.set({ ...state.get(), isOffline, problem: isOffline ? null : textOf(error) });
+        if (openId === id) state.set({ ...state.get(), isOffline, problem: isOffline ? null : textOf(error) });
         return textOf(error);
       }
     },
+    dismiss: (id) => change((saved) => saved.map((list) => (list.id === id ? { ...list, isNews: false } : list))).catch(() => undefined),
+    wasOpen: last !== undefined && last === openId,
     setOpen(next) {
-      if (next && !isOpen) triedAt = -Infinity;
+      if (next && !isOpen && openId) triedAt.delete(openId);
       isOpen = next;
+      note();
     },
-    async end() {
-      const refusal = await keep(null).then(() => null, textOf);
-      if (refusal === null) await show();
-      return refusal;
+    async end(id) {
+      try {
+        await settings.remove(dataOf(id));
+        await change((saved) => saved.filter((list) => list.id !== id));
+      } catch (error) {
+        return textOf(error);
+      }
+      if (openId === id) open(NOBODY);
+      return null;
     },
   };
+  const isTriedSince = (id: string, every: number) => Math.abs(now() - (triedAt.get(id) ?? -Infinity)) < every;
   return {
     looking,
-    /** While Google says it is gone it is asked again soon. */
-    isDue: (every: number) => isOpen && kept !== null && Math.abs(now() - triedAt) >= (goneSince === null ? every : ASK_AGAIN_AFTER),
-    lookAgain: () => { triedAt = -Infinity; },
+    /** The one in front of the user, when it is time. While Google says it is gone it is asked again soon. */
+    due: (every: number): string | null => (isOpen && openId !== null && !isTriedSince(openId, goneSince.has(openId) ? ASK_AGAIN_AFTER : every) ? openId : null),
+    /** One of the rest that hasn't been asked about since the user came to the app. */
+    otherDue: (): string | null => kept.find(({ id, account: of }) => wanted.has(id) && !(isOpen && id === openId) && of === account() && !isTriedSince(id, goneSince.has(id) ? ASK_AGAIN_AFTER : 0))?.id ?? null,
+    lookAgain(): void {
+      if (openId) triedAt.delete(openId);
+      for (const { id } of kept) if (!isTriedSince(id, ASK_OTHERS_AFTER)) wanted.add(id);
+    },
   };
 }
 

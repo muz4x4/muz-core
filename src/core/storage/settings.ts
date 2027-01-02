@@ -105,7 +105,28 @@ export interface ShownCopy {
   /** The Google account whose Drive it is in. */
   account: string;
 }
-/** Another person's data, to look at. It never mixes with the user's own, and is in no backup. */
+/** Another person who shows their data. That is kept apart, as `lookedData:` and the ID, and this stays after they stop, so they can start again. */
+export interface LookedList {
+  /** Of the file they show. */
+  id: string;
+  key: string;
+  /** Who shows it, as Google names them, and their address if it says. */
+  owner: string;
+  email: string | null;
+  /** The user's own Google account that was let in. */
+  account: string;
+  /** What the file added up to when it was fetched. Null if its data isn't here. */
+  sum: string | null;
+  /** When its owner last changed something. */
+  changedAt: Timestamp | null;
+  /** When this device last made sure that it has the newest. */
+  checkedAt: Timestamp | null;
+  /** Its owner no longer shows it, so its data was taken off this device. */
+  isGone?: boolean;
+  /** And the user hasn't been told yet. */
+  isNews?: boolean;
+}
+/** How 0.10 kept the one list it could have. */
 export interface LookedAt {
   id: string;
   key: string;
@@ -133,7 +154,13 @@ interface Settings {
   googleSession: GoogleSession;
   drive: DriveRecord;
   shownCopy: ShownCopy;
+  /** Only until it has been moved to the two below. */
   lookedAt: LookedAt;
+  lookedLists: LookedList[];
+  /** As it was sent, in the sender's formats. It never mixes with the user's own, and is in no backup. */
+  [data: `lookedData:${string}`]: SavedData;
+  /** Which of them is open. Missing while the user's own data is. */
+  lookingAt: string;
   /** How often to look for other devices' changes, in milliseconds. */
   syncEvery: number;
   /** When this device last had everything the others had sent, to the minute. */

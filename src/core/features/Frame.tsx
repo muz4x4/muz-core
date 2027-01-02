@@ -32,7 +32,7 @@ interface Props {
 export function Frame({ about, settings, withoutData, children }: Props) {
   const { damage, failure } = useCore();
   const problem = useStore(damage);
-  const { mode } = useWorkspace();
+  const { mode, whose } = useWorkspace();
   const { screen, id } = useRoute();
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -48,7 +48,7 @@ export function Frame({ about, settings, withoutData, children }: Props) {
       <TopBar about={about} settings={settings} />
       <Strip />
       {/* A new key means every screen starts afresh when switching to or from the demo, or another person's data. */}
-      <main key={mode} ref={box} className={styles.screen}>{CoreScreen ? <CoreScreen /> : isShowingOldData ? <ViewOnly /> : children}</main>
+      <main key={`${mode} ${whose ?? ''}`} ref={box} className={styles.screen}>{CoreScreen ? <CoreScreen /> : isShowingOldData ? <ViewOnly /> : children}</main>
       <BackupDialogs />
       <SaveProblem />
     </div>

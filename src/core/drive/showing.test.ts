@@ -3,8 +3,8 @@ import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { RecordKinds } from '../domain';
-import { createUpdates, startCore, type Core, type Drive, type DriveLooking, type DrivePlugin, type DriveShowing } from '../services';
-import { openDatabase } from '../storage';
+import { createUpdates, startCore, type Core, type Drive, type DriveLooking, type DrivePlugin, type DriveShowing, type Person } from '../services';
+import { openDatabase, type LookedList } from '../storage';
 import { TEST_CONFIG } from '../testing';
 import { takeAnswer, type SignInAnswer } from './googleSignIn';
 import { openDrive } from './openDrive';
@@ -96,14 +96,14 @@ async function friendOf(from: Device): Promise<Device> {
 
 it('shows a friend everything, view only, and then each change', async () => {
   const from = await owner('Hat');
-  const { link, viewers } = await from.core.drive.showing.invite(FRIEND);
-  expect(viewers).toMatchObject([{ email: FRIEND }]);
+  const { link, people } = await from.core.drive.showing.invite(FRIEND);
+  expect(people).toMatchObject([{ email: FRIEND }]);
   const friend = await new Device('friend-pass').open();
   await friend.signIn();
   const code = friend.core.drive.looking.codeIn(`Made-up words.\n\n${link}\nBye`) ?? '';
   expect(code).toBe(codeOf(link));
   // Google says it isn't there until the user has picked it.
-  expect(await friend.core.drive.looking.add(code)).toEqual({ needs: 'pick' });
+  expect(await friend.core.drive.looking.add(code)).toEqual({ needs: 'pick', isAgain: false });
   pickIt();
   expect(await friend.core.drive.looking.add(code)).toEqual({ isDone: true });
   expect(friend.seen).toEqual(['Hat']);
@@ -160,21 +160,202 @@ it('locks the copy with a key of its own, which opens nothing else', async () =>
   expect(friend.core.drive.looking.state.get().owner).toBeNull();
 });
 
-it('takes it off a removed friend’s device, and only once Google has said so twice', async () => {
+const personOf = async (from: Device, email = FRIEND): Promise<Person> => (await from.core.drive.showing.shownTo()).people.find((one) => one.email === email) ?? { email, name: null, viewerId: null, since: null };
+const lists = (device: Device) => device.core.drive.looking.lists.get();
+const comeBack = () => document.dispatchEvent(new Event('visibilitychange'));
+/** Once Google has said twice that it isn't there. */
+async function noticeGone(friend: Device): Promise<void> {
+  await friend.wait();
+  await friend.wait(20_000);
+}
+
+it('takes it off a removed friend’s device, only once Google has said so twice, and says so until it is read', async () => {
   const from = await owner('Hat');
   const friend = await friendOf(from);
-  const { viewers } = await from.core.drive.showing.shownTo();
-  expect(await from.core.drive.showing.remove(viewers[0] ?? { id: '', email: '' })).toMatchObject({ viewers: [], link: null });
-  expect(views()).toHaveLength(0);
+  expect(await from.core.drive.showing.remove(await personOf(from))).toMatchObject({ people: [], link: null });
   await friend.wait();
   expect(friend.seen).toEqual(['Hat']);
   await friend.wait(20_000);
-  expect(friend.core.drive.looking.state.get()).toMatchObject({ owner: null, data: null, problem: expect.stringContaining('no longer shows') });
+  expect(friend.core.drive.looking.state.get()).toMatchObject({ owner: null, data: null });
   expect(friend.core.workspace.get().mode).toBe('real');
+  const [{ id } = { id: '' }] = lists(friend);
+  expect(lists(friend)).toMatchObject([{ isHere: false, isGone: true, isNews: true }]);
   vi.stubGlobal('indexedDB', friend.storage);
-  expect(await (await openDatabase(APP)).get('settings', 'lookedAt')).toBeUndefined();
+  expect(await (await openDatabase(APP)).get('settings', `lookedData:${id}`)).toBeUndefined();
+  await friend.open();
+  expect(lists(friend)).toMatchObject([{ isNews: true }]);
+  await friend.core.drive.looking.dismiss(id);
+  await friend.open();
+  expect(lists(friend)).toMatchObject([{ isGone: true, isNews: false }]);
   // The owner's goes on as before.
   expect(from.core.real.get().data.records['things']).toHaveProperty('Hat');
+});
+
+it('never takes no connection, or a lapsed sign-in, for the end of it', async () => {
+  const friend = await friendOf(await owner('Hat'));
+  const me = google.others.get('friend-pass');
+  for (const fault of ['drop', { status: 401, body: '{}' }, { status: 503, body: '{}' }, { status: 403, body: '{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}' }] as const) {
+    google.fault = fault;
+    for (let round = 0; round < 3; round += 1) await friend.wait(700_000);
+    google.fault = null;
+    expect([friend.seen, lists(friend)[0]?.isGone]).toEqual([['Hat'], false]);
+  }
+  expect(me).toBeDefined();
+});
+
+it('blocks somebody at Google, and lets them back in with the same link and no new choice of file', async () => {
+  const from = await owner('Hat');
+  const friend = await friendOf(from);
+  const { link } = await from.core.drive.showing.shownTo();
+  expect((await personOf(from)).since).not.toBeNull();
+  const blocked = await from.core.drive.showing.block(await personOf(from));
+  expect(blocked).toMatchObject({ link: null, people: [{ email: FRIEND, viewerId: null, since: expect.any(Number) }] });
+  const [view] = views();
+  expect(view?.viewers).toEqual([]);
+  await noticeGone(friend);
+  await friend.core.drive.looking.dismiss(view?.id ?? '');
+  // Nothing goes to an empty copy.
+  const before = view?.text;
+  await from.put('Scarf');
+  await from.wait();
+  expect(views()[0]?.text).toBe(before);
+
+  const back = await from.core.drive.showing.invite(FRIEND);
+  expect(back.link).toBe(link);
+  expect(back.people).toMatchObject([{ email: FRIEND, viewerId: expect.any(String) }]);
+  await friend.wait(120_000);
+  comeBack();
+  // By itself, with no tap and no link.
+  await vi.waitFor(() => expect(lists(friend)).toMatchObject([{ isHere: true, isGone: false, isNews: false }]));
+  expect(await friend.core.drive.looking.choose(view?.id ?? '')).toBeNull();
+  expect(friend.seen.sort()).toEqual(['Hat', 'Scarf']);
+  // Removing somebody who is blocked only takes them off the list.
+  await from.core.drive.showing.block(await personOf(from));
+  expect(await from.core.drive.showing.remove(await personOf(from))).toMatchObject({ people: [] });
+});
+
+it('keeps the same list of people on the owner’s other devices, where nobody else can read it', async () => {
+  const from = await owner('Hat');
+  await from.core.drive.showing.invite(FRIEND);
+  await from.core.drive.showing.block(await personOf(from));
+  const other = await new Device().open();
+  other.core.setSetup('done');
+  await other.signIn();
+  await other.core.backups.setPassphrase('other made up words');
+  await expect(other.core.drive.showing.shownTo()).rejects.toThrow('another passphrase');
+  const [people] = google.in(APP, 'people');
+  expect(people?.text).not.toContain(FRIEND);
+  expect(people?.viewers).toEqual([]);
+  expect(await other.core.drive.sync?.start({ passphrase: PASSPHRASE })).toBeDefined();
+});
+
+it('puts the owner’s name on the file, and renames one that was made before', async () => {
+  const from = await owner('Hat');
+  await friendOf(from);
+  const [view] = views();
+  expect(view?.name).toBe(`Made-up Owner’s data (${TEST_CONFIG.appName})`);
+  if (view) view.name = `${TEST_CONFIG.appName} for others to look at.view`;
+  await from.open();
+  await from.wait();
+  expect(views().map(({ id, name }) => [id, name])).toEqual([[view?.id, `Made-up Owner’s data (${TEST_CONFIG.appName})`]]);
+});
+
+/** Another person's copy, as their app would have made it: the same contents under a new ID. */
+function second(name: string, email: string): string {
+  const [view] = views();
+  const made = google.put({ ...view, id: `second-${name}`, text: view?.text ?? '', bytes: Buffer.from(view?.bytes ?? ''), viewers: [{ id: 'v', email: FRIEND }], ownerName: name, ownerEmail: email });
+  google.others.get('friend-pass')?.picked.add(made.id);
+  return made.id;
+}
+
+it('keeps several people’s lists apart, swaps between them, and opens with the last one', async () => {
+  const from = await owner('Hat');
+  const { link } = await from.core.drive.showing.invite(FRIEND);
+  const friend = await friendOf(from);
+  friend.core.setSetup('done');
+  await friend.put('Mine');
+  const [, key] = codeOf(link).split('.');
+  const first = views()[0]?.id ?? '';
+  const other = second('Other', 'other');
+  await from.put('Scarf');
+  await from.wait();
+  const { looking } = friend.core.drive;
+  expect(await looking.add(`${other}.${key}`)).toEqual({ isDone: true });
+  friend.core.enterLooking();
+  expect(lists(friend).map(({ id, owner: by }) => [id, by])).toEqual([[first, 'Made-up Owner'], [other, 'Other']]);
+  expect([friend.seen, friend.core.workspace.get().whose]).toEqual([['Hat'], other]);
+
+  // Offline, what is here opens at once.
+  google.fault = 'drop';
+  expect(await looking.choose(first)).toBeNull();
+  friend.core.enterLooking();
+  expect([friend.seen, friend.core.workspace.get().whose]).toEqual([['Hat'], first]);
+  google.fault = null;
+  await friend.wait(1_000);
+  expect(friend.seen.sort()).toEqual(['Hat', 'Scarf']);
+
+  // Opens with it again, also after the app was closed.
+  await friend.open();
+  expect(friend.core.workspace.get()).toMatchObject({ mode: 'looking', whose: first });
+  friend.core.leaveLooking();
+  await friend.open();
+  expect(friend.core.workspace.get().mode).toBe('real');
+  expect(friend.core.real.get().data.records['things']).toHaveProperty('Mine');
+
+  // Taking one off leaves the other.
+  expect(await friend.core.drive.looking.end(first)).toBeNull();
+  await friend.open();
+  expect(lists(friend).map(({ id }) => id)).toEqual([other]);
+  expect(await friend.core.drive.looking.choose(other)).toBeNull();
+  expect(friend.seen).toEqual(['Hat']);
+});
+
+it('doesn’t put a slow list in front of the one tapped after it', async () => {
+  const from = await owner('Hat');
+  const { link } = await from.core.drive.showing.invite(FRIEND);
+  const friend = await friendOf(from);
+  const other = second('Other', 'other');
+  await friend.core.drive.looking.add(`${other}.${codeOf(link).split('.')[1]}`);
+  const first = views()[0]?.id ?? '';
+  const { looking } = friend.core.drive;
+  await Promise.all([looking.choose(first), looking.choose(other)]);
+  expect(looking.state.get().id).toBe(other);
+  // And one taken off while it is being fetched stays off.
+  const checking = looking.check(other);
+  await looking.end(other);
+  await checking;
+  expect(lists(friend).map(({ id }) => id)).toEqual([first]);
+});
+
+it('keeps the one list that somebody had open in 0.10', async () => {
+  const friend = await friendOf(await owner('Hat'));
+  vi.stubGlobal('indexedDB', friend.storage);
+  const database = await openDatabase(APP);
+  const [list] = (await database.get('settings', 'lookedLists')) as LookedList[];
+  const data = await database.get('settings', `lookedData:${list?.id}`);
+  const { email: _, ...rest } = list ?? { email: null };
+  await database.put('settings', { ...rest, data }, 'lookedAt');
+  for (const key of ['lookedLists', 'lookingAt', `lookedData:${list?.id}`]) await database.delete('settings', key);
+  google.fault = 'drop';
+  await friend.open();
+  expect([friend.core.workspace.get().mode, friend.seen]).toEqual(['looking', ['Hat']]);
+  expect(await database.get('settings', 'lookedAt')).toBeUndefined();
+  await friend.open();
+  expect([lists(friend).length, friend.seen]).toEqual([1, ['Hat']]);
+  google.fault = null;
+  await friend.wait();
+  expect(lists(friend)).toMatchObject([{ owner: 'Made-up Owner', email: google.email }]);
+});
+
+it('says so when the wrong file was chosen', async () => {
+  const from = await owner('Hat');
+  const { link } = await from.core.drive.showing.invite(FRIEND);
+  const friend = await new Device('friend-pass').open();
+  await friend.signIn();
+  const { looking } = friend.core.drive;
+  expect(await looking.add(codeOf(link))).toEqual({ needs: 'pick', isAgain: false });
+  await looking.pick(codeOf(link));
+  expect(await looking.add(codeOf(link))).toEqual({ needs: 'pick', isAgain: true });
 });
 
 it('keeps the last copy while offline, and opens with it again', async () => {
@@ -254,7 +435,7 @@ it('lists everyone, however many there are', async () => {
   await from.core.drive.showing.invite(FRIEND);
   const [view] = views();
   if (view) view.viewers = Array.from({ length: 250 }, (_, at) => ({ id: `many-${at}`, email: `many ${at}` }));
-  expect((await from.core.drive.showing.shownTo()).viewers).toHaveLength(250);
+  expect((await from.core.drive.showing.shownTo()).people).toHaveLength(250);
 });
 
 it('never shows or bins a file that isn’t the copy made for it', async () => {
