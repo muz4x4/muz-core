@@ -92,6 +92,16 @@ export function Switch({ label, isOn, onChange }: { label: string; isOn: boolean
   );
 }
 
+/** One answer to a question that has the screen to itself. `children` says what it does, and why anyone would choose it. */
+export function Choice({ title, isMain = false, onClick, children }: { title: string; isMain?: boolean; onClick(): void; children: ReactNode }) {
+  return (
+    <button type="button" className={classes(styles.choice, isMain && styles.mainChoice)} onClick={onClick}>
+      <span className={styles.choiceTitle}>{title}</span>
+      <span className={styles.choiceWhy}>{children}</span>
+    </button>
+  );
+}
+
 /** A promise the user must tick before going on. The whole box can be tapped. */
 export function TickBox({ isTicked, onChange, ref, children }: { isTicked: boolean; onChange(isTicked: boolean): void; ref?: Ref<HTMLInputElement>; children: ReactNode }) {
   return (

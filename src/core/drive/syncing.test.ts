@@ -144,6 +144,17 @@ describe('turning it on', () => {
     expect(syncFiles().some(({ text }) => text.includes('Hat'))).toBe(false);
   });
 
+  it('says that it is being turned on until it is on, or has something to ask', async () => {
+    const a = await device({ hat: { name: 'Hat', price: 10 } });
+    const turningOn = a.start();
+    expect(a.status).toMatchObject({ stage: 'ready', isStarting: true });
+    await turningOn;
+    expect(a.status).toMatchObject({ stage: 'synced', isStarting: false });
+    const b = await device({}, 'words from another device');
+    await b.start();
+    expect(b.status).toMatchObject({ stage: 'ready', isStarting: false });
+  });
+
   it('asks for the passphrase of the other device, and refuses a wrong one', async () => {
     await (await device({ hat: { name: 'Hat', price: 10 } })).start();
     const b = await device({}, 'words from another device');

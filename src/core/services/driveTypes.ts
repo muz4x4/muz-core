@@ -59,6 +59,8 @@ export interface SyncStatus {
   repairedAt: Timestamp | null;
   /** It has never been turned on here, and the user hasn't said that they don't want it. */
   isOffered: boolean;
+  /** It is being turned on, which reads every other device first and can take a while. */
+  isStarting: boolean;
 }
 /** What turning syncing on came to. `needs` is something only the user can give. */
 export type StartAnswer =

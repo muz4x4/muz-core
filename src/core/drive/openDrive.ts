@@ -253,10 +253,12 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     if (!syncing.canSend()) return since >= (syncing.isWaiting() ? SYNC_EVERY : Math.max(every.get(), SYNC_EVERY));
     return (syncing.isWaiting() && Math.abs(now() - (lastChange() ?? 0)) >= SEND_AFTER) || since >= checkEvery();
   }
+  /** How many times turning it on is under way. The user can leave that screen before it's done. */
+  let starting = 0;
   function syncStatus(): DriveState['sync'] {
     if (!syncing) return null;
     const kept = syncPlace();
-    const status = { isWaiting: false, waiting: 0, syncedAt, device: null, deviceId: null, problem: null, repairedAt: syncing.repairedAt(), isOffered: kept === null && signIn.isOn() && record.isSyncOfferHidden !== true };
+    const status = { isWaiting: false, waiting: 0, syncedAt, device: null, deviceId: null, problem: null, repairedAt: syncing.repairedAt(), isOffered: kept === null && signIn.isOn() && record.isSyncOfferHidden !== true, isStarting: starting > 0 };
     if (kept === null) return { ...status, stage: 'ready' };
     if (kept === 'lost') return { ...status, stage: 'lost' };
     if (!isSyncOn()) return { ...status, stage: 'off' };
@@ -985,7 +987,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         return refusal;
       },
       async start(answers = {}) {
-        const answer = await syncJob(() => syncing.start(answers)).catch((error: unknown) => ({ problem: textOf(error) }));
+        starting += 1;
+        refresh();
+        const answer = await syncJob(() => syncing.start(answers)).catch((error: unknown) => ({ problem: textOf(error) })).finally(() => { starting -= 1; });
         if (answer && 'isDone' in answer && !syncing.stop()) [lookedAt, syncedAt] = [now(), now()];
         refresh();
         return answer ?? { problem: 'Google Drive is busy in another window.' };

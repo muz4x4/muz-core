@@ -6,7 +6,7 @@ export const PASSPHRASE = 'made up words for tests';
 export async function skipSetup(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Set up/ }).click();
   await startNew(page);
-  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.getByRole('button', { name: 'Not now', exact: true }).click();
   await expect(page.getByText('Nothing here yet')).toBeVisible();
 }
 
@@ -23,12 +23,11 @@ export async function pastTheIcon(page: Page): Promise<void> {
   if (await skip.isVisible()) await skip.click();
 }
 
-/** From the app's first screen. On a phone or tablet the icon comes first there. */
+/** The Restore screen, on a device that has nothing yet. */
 export async function openRestore(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /^Restore/ }).click();
+  await skipSetup(page);
+  await page.evaluate(() => { location.hash = '#/restore'; });
   await expect(page.getByRole('heading', { name: 'Restore', exact: true })).toBeVisible();
-  const stay = page.getByRole('button', { name: 'Carry on in this browser' });
-  if (await stay.isVisible()) await stay.click();
 }
 
 export async function addItem(page: Page, title: string, amount: string): Promise<void> {
@@ -46,9 +45,7 @@ export async function backToList(page: Page): Promise<void> {
 }
 
 export async function choosePassphrase(page: Page, passphrase = PASSPHRASE): Promise<void> {
-  await page.getByRole('button', { name: 'Use my own instead' }).click();
+  await page.getByRole('button', { name: /^Use one I already have/ }).click();
   await page.getByLabel('Your own passphrase').fill(passphrase);
-  await page.getByLabel('Type it again').fill(passphrase);
-  await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Use this passphrase' }).click();
 }
