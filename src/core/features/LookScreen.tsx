@@ -138,13 +138,31 @@ function WhoIsSignedIn({ drive, isLeaving }: { drive: Drive; isLeaving: boolean 
   );
 }
 
+/**
+ * In the order that Google shows them (Muz, on a real iPad, 2 January 2027). Google's sign-in pages open the list on the
+ * user's own files, and nothing can be asked of them to change that. The list on the app's own page opens on shared ones.
+ */
+function StepsInGoogle() {
+  const { config } = useCore();
+  return (
+    <>
+      <p style={{ marginTop: 8, color: 'var(--muted)' }}>Google opens next, and asks which file the app may open.</p>
+      <ol style={{ margin: '10px 0 0', paddingLeft: 24, display: 'grid', gap: 10 }}>
+        {!config.googlePickerKey && <li>If Google asks for permission, say yes. The button may say <strong>Approve</strong>, <strong>Continue</strong> or <strong>Allow</strong>.</li>}
+        {!config.googlePickerKey && <li>In the list, tap the <strong>Shared with me</strong> tab. Your own files may show first.</li>}
+        <li>Tap the file with their name, such as “Kim’s data ({config.appName})”.</li>
+        <li>Tap <strong>Insert</strong>. It may say <strong>Select</strong>.</li>
+      </ol>
+    </>
+  );
+}
+
 /** Without a link. What was chosen on another device needn't be chosen again, if Google says so. */
 function Find({ drive, looking, onOpen, onLink }: { drive: Drive; looking: DriveLooking; onOpen(): void; onLink(): void }) {
   return <><SignedIn drive={drive}><Found drive={drive} looking={looking} onOpen={onOpen} /></SignedIn><Button look="link" onClick={onLink}>They sent me a link</Button></>;
 }
 
 function Found({ drive, looking, onOpen }: { drive: Drive; looking: DriveLooking; onOpen(): void }) {
-  const { config } = useCore();
   const [answer, setAnswer] = useState<Awaited<ReturnType<DriveLooking['find']>> | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const take = useCallback(async (id: string) => {
@@ -176,11 +194,11 @@ function Found({ drive, looking, onOpen }: { drive: Drive; looking: DriveLooking
     <>
       <DriveProblem drive={drive} />
       {found.length > 0 && <><SectionTitle>Shown to you</SectionTitle><Rows>{found.map(({ id, owner, email }) => <Row key={id} title={<span style={{ overflowWrap: 'anywhere' }}>{owner}</span>} detail={email} onClick={() => { if (!isBusy) void take(id); }} />)}</Rows></>}
-      {isAgain && found.length === 0 && <Message tone="problem">That didn’t give the app anyone’s data. Choose the file with their name. If it isn’t there, this may not be the email they invited.</Message>}
+      {isAgain && found.length === 0 && <Message tone="problem">That didn’t give the app anyone’s data. Choose the file with their name, under <strong>Shared with me</strong>. If it isn’t there, this may not be the email they invited.</Message>}
       <WhoIsSignedIn drive={drive} isLeaving={isBusy} />
       <Card>
         <h2 style={{ fontSize: 19 }}>Choose their data, once</h2>
-        <p style={{ marginTop: 8, color: 'var(--muted)' }}>Google asks which file the app may open. Tap the one with their name, such as “Kim’s data ({config.appName})”, then tap Select.</p>
+        <StepsInGoogle />
       </Card>
       <Button disabled={isBusy} onClick={() => void pick(false)}>{isBusy ? 'Opening…' : 'Choose their data'}</Button>
       <Button look="link" disabled={isBusy} onClick={() => void pick(true)}>It’s not there, so show every file</Button>
@@ -202,7 +220,6 @@ function Open({ drive, looking, code, known, onOpen, onCancel }: { drive: Drive;
 }
 
 function OpenOne({ drive, looking, code, known, onOpen }: { drive: Drive; looking: DriveLooking; code: string; known: LookedPerson | undefined; onOpen(): void }) {
-  const { config } = useCore();
   const [answer, setAnswer] = useState<{ isAgain: boolean } | { problem: string } | null>(null);
   const [isLeaving, setIsLeaving] = useState(false);
   const attempt = useCallback(() => looking.add(code).then((next) => {
@@ -229,7 +246,7 @@ function OpenOne({ drive, looking, code, known, onOpen }: { drive: Drive; lookin
             : known?.isGone && <Message tone="plain">{known.owner} doesn’t show it to you just now. If they’ve let you in again, choose the file once more.</Message>}
           <Card>
             <h2 style={{ fontSize: 19 }}>Choose the file, once</h2>
-            <p style={{ marginTop: 8, color: 'var(--muted)' }}>Google asks you which file the app may open. Tap the one with their name, such as “Kim’s data ({config.appName})”, then tap Select.</p>
+            <StepsInGoogle />
           </Card>
           <Button disabled={isLeaving} onClick={() => void pick(false)}>{isLeaving ? 'Opening Google…' : 'Choose the file'}</Button>
           <Button look="link" disabled={isLeaving} onClick={() => void pick(true)}>It’s not there, or that didn’t work</Button>

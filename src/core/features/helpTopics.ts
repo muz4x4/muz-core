@@ -107,8 +107,9 @@ const showingHelp = (files: CoreConfig['files'], isOpen: boolean): HelpTopic => 
       files && 'They see the names of attached files, but can’t open them.',
     ) },
     { title: 'If you look at someone else’s', points: [
-      'The first time, Google asks you to choose the file, so that the app may open it.',
+      'The first time, Google asks you to choose the file, so that the app may open it. Say yes if it asks for permission. Then tap the Shared with me tab, tap the file with their name, and tap Insert or Select.',
       'The app checks for changes every 30 seconds while it’s open, and downloads only when something has changed. Offline, you see the last copy.',
+      'The sign with an eye at the top says whether their data is up to date. Tap it to check now.',
       'The bar at the top says whose it is, when it last changed and when it was last checked. Your own data stays apart: tap My data to go to it.',
     ] },
   ],
