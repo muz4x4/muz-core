@@ -269,7 +269,8 @@ test('with syncing off, says when another device has a newer backup, and changes
   await expect(other).toHaveURL(/#\/restore\//);
   await other.getByLabel(/passphrase/i).first().fill(PASSPHRASE);
   await other.getByRole('button', { name: /^(Unlock|Open)/ }).click();
-  await expect(other.getByRole('heading', { name: /^Backup from today/ })).toBeVisible();
+  // At midnight, where the test pretends to be, the backup is yesterday's.
+  await expect(other.getByRole('heading', { name: /^Backup from (?:today|yesterday)/ })).toBeVisible();
   await other.evaluate(() => { location.hash = '#/'; });
   await expect(title).toHaveCount(0);
   await expect(other.getByRole('button', { name: /^Hat/ })).toHaveCount(0);

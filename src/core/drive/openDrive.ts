@@ -955,11 +955,14 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   /** Every second or so, but it asks Google only when something is due. */
   async function lookShown(): Promise<void> {
-    if (isShowing || signIn.isLeaving() || document.hidden || !signIn.isOn() || now() < shownAfter) return;
+    if (isShowing || signIn.isLeaving() || document.hidden || !signIn.isOn()) return;
     // Only the one in front of the user is worth a trip to Google's sign-in page.
-    const due = looked?.due(every.get()) ?? (signIn.token() ? looked?.otherDue() ?? null : null);
-    const isShowingDue = shown?.isDue() ?? false;
-    if (due === null && !(isShowingDue && signIn.token())) return;
+    const mustWait = now() < shownAfter;
+    const due = mustWait ? null : looked?.due(every.get()) ?? (signIn.token() ? looked?.otherDue() ?? null : null);
+    const isShowingDue = !mustWait && (shown?.isDue() ?? false);
+    // Somebody who should be blocked can still look, so this is worth a trip too, unless only the user can sign in.
+    const isOwed = (shown?.isOwed() ?? false) && (signIn.token() !== null || (!mustWait && !signIn.needsUser()));
+    if (due === null && !isOwed && !(isShowingDue && signIn.token())) return;
     isShowing = true;
     try {
       // Backups renew it too, but somebody who only looks has none.
@@ -967,6 +970,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         if (['offline', 'failed'].includes(await renew(parts.mayLeave))) shownAfter = now() + RETRY_LONGEST;
         return;
       }
+      if (isOwed) await shown?.carryOn();
       if (due !== null) await looked?.looking.check(due);
       if (isShowingDue && shown) await shownJob(shown.look).catch(() => { shownAfter = now() + RETRY_LONGEST; });
     } finally {

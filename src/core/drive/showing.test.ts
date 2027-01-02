@@ -13,6 +13,7 @@ import { createPretendGoogle, type PretendGoogle } from './pretendGoogle';
 const APP = 'show-app';
 const PASSPHRASE = 'made up words for tests';
 const FRIEND = 'friend at made-up.test'.replace(' at ', '@');
+const REFUSED = 'nobody at made-up.test'.replace(' at ', '@');
 const kinds: RecordKinds = { things: { one: 'Thing', many: 'Things', changes: [], samples: [], problem: ({ name }) => (typeof name === 'string' ? null : 'has no name'), joining: { name: 'later', price: 'ask' } } };
 
 let google: PretendGoogle;
@@ -631,4 +632,123 @@ it('asks for a link where the owner’s app locks it, and sends the copy again o
   await friend.wait();
   expect(friend.seen).toEqual(['Hat']);
   expect(friend.core.drive.looking.state.get().problem).toBeNull();
+});
+
+describe('when Google isn’t reached before the app is left', () => {
+  const viewersNow = () => views()[0]?.viewers.map(({ email }) => email);
+  const waitingFor = (from: Device) => from.core.drive.showing.unfinished.get().map(({ email, want }) => [email, want]);
+  /** Cuts the connection at the nth request from now, as an iPhone does to an app that is left. */
+  function cutAt(nth: number): void {
+    const { answer } = google;
+    let asked = 0;
+    google.answer = (...sent) => ((asked += 1) >= nth ? null : answer(...sent));
+    restore = () => { google.answer = answer; };
+  }
+  let restore: () => void = () => undefined;
+
+  it('blocks them by itself once the app opens again, and says so until then', async () => {
+    const from = await owner('Hat');
+    await from.core.drive.showing.invite(FRIEND);
+    const person = await personOf(from);
+    google.fault = 'drop';
+    await expect(from.core.drive.showing.block(person)).rejects.toThrow();
+    await from.open();
+    expect(waitingFor(from)).toEqual([[FRIEND, 'blocked']]);
+    expect(viewersNow()).toEqual([FRIEND]);
+    google.fault = null;
+    await from.wait();
+    expect(viewersNow()).toEqual([]);
+    expect(waitingFor(from)).toEqual([]);
+    expect(await from.core.drive.showing.shownTo()).toMatchObject({ people: [{ email: FRIEND, viewerId: null }] });
+    await from.open();
+    expect(waitingFor(from)).toEqual([]);
+  });
+
+  it.each(['block', 'remove', 'let back in'] as const)('finishes “%s” wherever it was cut off', async (job) => {
+    const from = await owner('Hat');
+    const { showing } = from.core.drive;
+    for (let nth = 1, isDone = false; !isDone; nth += 1) {
+      await showing.invite(FRIEND);
+      const person = await personOf(from);
+      if (job === 'let back in') await showing.block(person);
+      cutAt(nth);
+      isDone = await (job === 'block' ? showing.block(person) : job === 'remove' ? showing.remove(person) : showing.invite(FRIEND)).then(() => true, () => false);
+      restore();
+      await from.wait();
+      expect([nth, waitingFor(from)]).toEqual([nth, []]);
+      expect([nth, viewersNow()]).toEqual([nth, job === 'let back in' ? [FRIEND] : []]);
+      const { people } = await showing.shownTo();
+      expect([nth, people.map(({ viewerId }) => viewerId === null)]).toEqual([nth, job === 'block' ? [true] : job === 'remove' ? [] : [false]]);
+      // With nobody left it is empty, and with somebody it isn't.
+      expect([nth, views()[0]?.appProperties['paused']]).toEqual([nth, job === 'let back in' ? 'no' : 'yes']);
+      expect(nth).toBeLessThan(40);
+    }
+  });
+
+  it('does only what was wanted last', async () => {
+    const from = await owner('Hat');
+    const { showing } = from.core.drive;
+    await showing.invite(FRIEND);
+    await showing.block(await personOf(from));
+    google.fault = 'drop';
+    await expect(showing.invite(FRIEND)).rejects.toThrow();
+    await expect(showing.block({ email: FRIEND, name: null, viewerId: null, since: null })).rejects.toThrow();
+    google.fault = null;
+    await from.wait();
+    expect(viewersNow()).toEqual([]);
+    expect(waitingFor(from)).toEqual([]);
+  });
+
+  it.each(['block', 'remove'] as const)('never lets in somebody after another device chose “%s”', async (job) => {
+    const a = await owner('Hat');
+    expect(await a.core.drive.sync?.start()).toEqual({ isDone: true });
+    await a.core.drive.showing.invite(FRIEND);
+    await a.core.drive.showing.block(await personOf(a));
+    const b = await new Device().open();
+    b.core.setSetup('done');
+    await b.core.backups.setPassphrase('other made up words');
+    await b.signIn();
+    expect(await b.core.drive.sync?.start({ passphrase: PASSPHRASE })).toEqual({ isDone: true });
+    google.fault = 'drop';
+    await expect(a.core.drive.showing.invite(FRIEND)).rejects.toThrow();
+    google.fault = null;
+    ahead += 1_000;
+    await b.core.drive.showing.invite(FRIEND);
+    ahead += 1_000;
+    await b.core.drive.showing[job](await personOf(b));
+    await a.wait();
+    expect(viewersNow()).toEqual([]);
+    expect(waitingFor(a)).toEqual([]);
+  });
+
+  it('lets an old invitation lapse, but never a block', async () => {
+    const from = await owner('Hat');
+    const { showing } = from.core.drive;
+    await showing.invite(FRIEND);
+    const person = await personOf(from);
+    google.fault = 'drop';
+    await expect(showing.block(person)).rejects.toThrow();
+    await expect(showing.invite('second at made-up.test'.replace(' at ', '@'))).rejects.toThrow();
+    google.fault = null;
+    await from.wait(25 * 60 * 60_000);
+    expect(viewersNow()).toEqual([]);
+    expect(waitingFor(from)).toEqual([]);
+  });
+
+  it('doesn’t try an address that Google refuses again, and says why', async () => {
+    const from = await owner('Hat');
+    const { showing } = from.core.drive;
+    await expect(showing.invite(REFUSED)).rejects.toThrow('wouldn’t share');
+    expect(showing.unfinished.get()).toEqual([]);
+    google.fault = 'drop';
+    await expect(showing.invite(REFUSED)).rejects.toThrow();
+    google.fault = null;
+    await from.wait();
+    expect(showing.unfinished.get()).toMatchObject([{ problem: expect.stringContaining('wouldn’t share') }]);
+    const before = google.asked.length;
+    await from.wait();
+    expect(google.asked.slice(before).filter((asked) => asked.startsWith('POST'))).toEqual([]);
+    await showing.remove({ email: REFUSED, name: null, viewerId: null, since: null });
+    expect(showing.unfinished.get()).toEqual([]);
+  });
 });

@@ -2,6 +2,11 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.15.2
+- **Inviting, blocking, letting back in and removing carry on by themselves** if you leave the app or lose the connection part way. They go on when you come back or open the app again.
+- **People who can look says Not finished yet** until Google has done it. If someone you blocked may still be able to look, every screen says so.
+- **Letting somebody back in gives you a short message for them.** On a real iPhone their data came back only once they chose your file again, so it says how. On their side, one tap on your name goes there.
+
 ## 0.15.1
 - **Inviting somebody is clearer.** The whole message shows on the screen, with the steps in Google's own list. Copy it, or choose an app to send it. It is copied either way, because Messages can open without it.
 - **Before Google's list opens,** the app shows each step there: say yes, Shared with me, the file, Insert.
