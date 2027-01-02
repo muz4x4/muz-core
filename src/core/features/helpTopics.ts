@@ -47,7 +47,7 @@ export function coreTopics({ encrypt, drive, files, sync, showing, isDriveOn, wh
       ],
     },
     ...(drive && sync ? [syncHelp(encrypt, files)] : []),
-    ...(drive && showing ? [showingHelp(files)] : []),
+    ...(drive && showing ? [showingHelp(files, showing === 'open')] : []),
     {
       title: 'Updates',
       simple: [
@@ -89,25 +89,26 @@ const driveHelp = (files: CoreConfig['files'], isLocked: boolean, isSynced: bool
   ) },
 ];
 
-const showingHelp = (files: CoreConfig['files']): HelpTopic => ({
+const showingHelp = (files: CoreConfig['files'], isOpen: boolean): HelpTopic => ({
   title: 'Letting others look',
   simple: [
     'You can let other people see everything you have here. They can’t change any of it.',
-    'Open Settings, then People who can look. Type the email of their Google account, then send them the link.',
-    'They open this app, tap Look at someone’s data, and paste the link.',
+    `Open Settings, then People who can look. Type the email of their Google account${isOpen ? ', then tell them it’s ready' : ', then send them the link'}.`,
+    `They open this app, tap Look at someone’s data, ${isOpen ? 'sign in with that account, and choose the file with your name' : 'and paste the link'}.`,
   ],
   more: [
     { title: 'If you show yours', points: some(
       'You can let in as many people as you like, up to Google’s limit of 600 email addresses. They all see the same.',
       'Your changes go a few seconds after you make them, while the app is open and online.',
-      'It’s locked with a key of its own, which is in the link. Your passphrase stays yours. Google lets in only the accounts you chose, so the link alone opens nothing.',
+      isOpen ? 'The copy they see isn’t locked with your passphrase. Google’s sharing protects it, as with any file you share in Google Drive. Your own data, syncing and backups stay locked.'
+        : 'It’s locked with a key of its own, which is in the link. Your passphrase stays yours. Google lets in only the accounts you chose, so the link alone opens nothing.',
       'If you remove someone, the app takes your data off their device when it’s next online. It can’t undo what they’ve already seen or saved.',
       files && 'They see the names of attached files, but can’t open them.',
     ) },
     { title: 'If you look at someone else’s', points: [
       'The first time, Google asks you to choose the file, so that the app may open it.',
       'The app checks for changes every 30 seconds while it’s open, and downloads only when something has changed. Offline, you see the last copy.',
-      'The bar at the top says whose it is, when it last changed and when it was last checked. Your own data stays apart: tap Your own to go to it.',
+      'The bar at the top says whose it is, when it last changed and when it was last checked. Your own data stays apart: tap My data to go to it.',
     ] },
   ],
 });

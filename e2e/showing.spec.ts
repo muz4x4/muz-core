@@ -5,6 +5,13 @@ import { addItem, backToList, skipSetup } from './steps';
 
 /** Two people with an account each, and a pretend Google. So this is no proof that the real one lets the file be picked. */
 test.use({ serviceWorkers: 'block' });
+/** A phone or tablet is told about the icon first. */
+async function pastTheIcon(page: Page): Promise<void> {
+  const first = page.getByRole('heading', { name: 'First, give Muz Core its own icon' });
+  const next = page.getByRole('button', { name: /^(?:Carry on in this browser|They sent me a link|Sign in with Google)$/ }).first();
+  await expect(next).toBeVisible();
+  if (await first.isVisible()) await next.click();
+}
 const FRIEND = ['friend', 'made-up.test'].join('@');
 
 test('a friend looks at the list, sees a change, and loses it once removed', async ({ page, browser }, { project }) => {
@@ -16,26 +23,23 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   await page.evaluate(() => { location.hash = '#/people'; });
   await page.getByLabel('Their Google account’s email').fill(FRIEND);
   await page.getByRole('button', { name: 'Invite' }).click();
-  await expect(page.getByRole('heading', { name: `Now send the link to ${FRIEND}` })).toBeVisible();
+  await expect(page.getByRole('heading', { name: `${FRIEND} can look now` })).toBeVisible();
+  await expect(page.getByText('The copy they see isn’t locked with your passphrase.')).toBeVisible();
   const [view] = google.in('muz-core', 'view');
-  // What Send the link gives, taken from where the app would put it.
-  await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: (what: { text: string }) => { document.title = what.text; return Promise.resolve(); } }); });
-  await page.getByRole('button', { name: 'Send the link' }).click();
-  await expect.poll(() => page.title()).toContain('#/look/');
-  const message = await page.title();
 
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
   const visits = await pretend(other, google, [{ access_token: 'friend-pass', expires_in: '3600' }]);
   await other.goto('./');
   await other.getByRole('button', { name: /^Look at someone’s data/ }).click();
-  await other.getByLabel('Or paste their link or message here').fill(message);
-  await other.getByRole('button', { name: 'Next' }).click();
+  await pastTheIcon(other);
   await goThroughGoogle(other, other.getByRole('button', { name: 'Sign in with Google' }));
-  const choose = other.getByRole('button', { name: 'Choose the file' });
-  await expect(choose).toBeVisible();
-  friend.picked.add(view?.id ?? '');
+  const choose = other.getByRole('button', { name: 'Choose their data' });
   await goThroughGoogle(other, choose);
-  expect(visits.at(-1)?.get('file_ids')).toBe(view?.id);
+  expect(visits.at(-1)?.get('mimetypes')).toBe('application/vnd.muz-core.shown');
+  await expect(other.getByText(/^That didn’t give the app anyone’s data/)).toBeVisible();
+  friend.picked.add(view?.id ?? '');
+  await goThroughGoogle(other, other.getByRole('button', { name: 'It’s not there, so show every file' }));
+  expect([visits.at(-1)?.has('mimetypes'), visits.at(-1)?.get('trigger_onepick')]).toEqual([false, 'true']);
 
   const hat = other.getByRole('button', { name: /^Hat/ });
   await expect(hat).toBeVisible();
@@ -97,6 +101,7 @@ async function lookingAtTwo(browser: Browser, page: Page, use: BrowserContextOpt
   await page.getByLabel('Their Google account’s email').fill(FRIEND);
   await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: (what: { text: string }) => { document.title = what.text; return Promise.resolve(); } }); });
   await page.getByRole('button', { name: 'Invite' }).click();
+  await page.getByRole('button', { name: 'They can’t find it. Send a link instead' }).click();
   await page.getByRole('button', { name: 'Send the link' }).click();
   await expect.poll(() => page.title()).toContain('#/look/');
   const code = decodeURIComponent((await page.title()).split('#/look/')[1] ?? '');
@@ -112,6 +117,7 @@ async function lookingAtTwo(browser: Browser, page: Page, use: BrowserContextOpt
   await addItem(other, 'My own hat', '5');
   await expect(other.getByRole('region', { name: 'Whose data is open' })).toHaveCount(0);
   await other.evaluate((to) => { location.hash = `#/look/${encodeURIComponent(to)}`; }, `${second.id}.${code.split('.')[1]}`);
+  await pastTheIcon(other);
   await goThroughGoogle(other, other.getByRole('button', { name: 'Sign in with Google' }));
   await expect(other.getByText('View only.')).toBeVisible();
   await other.evaluate((to) => { location.hash = `#/look/${encodeURIComponent(to)}`; }, code);
@@ -179,6 +185,7 @@ test('Google’s file list gets what it needs, and goes back to the app', async 
   const calls = await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
   for (const call of [['setFileIds', 'file-1'], ['setOAuthToken', 'good-pass'], ['setDeveloperKey', 'made-up'], ['setAppId', '123']]) expect(calls).toContainEqual(call);
   expect(await page.evaluate(() => sessionStorage.getItem('muz-core:pick'))).toBeNull();
+  await page.evaluate(() => sessionStorage.setItem('muz-core:look-here', 'yes'));
   const pick = (id: string) => page.evaluate((file) => (window as unknown as { done(what: object): void }).done({ action: 'picked', docs: [{ id: file }] }), id);
   await pick('file-2');
   await expect(page.getByText(/^That’s a different file/)).toBeVisible();
@@ -187,6 +194,14 @@ test('Google’s file list gets what it needs, and goes back to the app', async 
   await pick('file-1');
   await expect(page).toHaveURL(/#\/look\/file-1\./);
   await expect(page.getByRole('heading', { name: 'Sign in to Google' })).toBeVisible();
+
+  // Without a link it can't know which file, so it asks for the app's own type.
+  await page.evaluate(() => sessionStorage.setItem('muz-core:pick', JSON.stringify({ token: 'good-pass', key: 'made-up', project: '123', file: null, type: 'application/vnd.muz-core.shown', code: 'add' })));
+  await page.goto('pick-file.html');
+  await expect(page.getByText('Tap the file with their name, then Select.')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls)).toContainEqual(['setMimeTypes', 'application/vnd.muz-core.shown']);
+  await pick('file-3');
+  await expect(page).toHaveURL(/#\/look\/add$/);
 });
 
 test('someone with their own list goes back to it', async ({ page }) => {
@@ -194,6 +209,8 @@ test('someone with their own list goes back to it', async ({ page }) => {
   await skipSetup(page);
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: /^Look at someone’s data/ }).click();
+  await pastTheIcon(page);
+  await page.getByRole('button', { name: 'They sent me a link' }).click();
   await page.getByLabel('Or paste their link or message here').fill('no link here');
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByText(/There’s no link in that/)).toBeVisible();
@@ -204,7 +221,21 @@ test('an invitation is pasted with one tap', async ({ page }) => {
   await page.addInitScript((text) => Object.defineProperty(navigator, 'clipboard', { value: { readText: () => Promise.resolve(text) } }), `Look at my data: https://example.com/#/look/${code}`);
   await page.goto('./');
   await page.getByRole('button', { name: /^Look at someone’s data/ }).click();
+  await pastTheIcon(page);
+  await page.getByRole('button', { name: 'They sent me a link' }).click();
   await page.getByRole('button', { name: 'Paste the invitation' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in to Google' })).toBeVisible();
   expect(page.url()).toContain(code);
+});
+
+test('on a phone or tablet, somebody invited is told about the icon first, and can take a link there', async ({ page }, { project }) => {
+  test.skip(!/iPhone|iPad/.test((project.use as BrowserContextOptions).userAgent ?? ''), 'The words differ elsewhere.');
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => { document.title = text; return Promise.resolve(); } } }));
+  const code = `file-1.${'A'.repeat(43)}`;
+  await page.goto(`./#/look/${code}`);
+  await expect(page.getByText(/^Tap Share\s*\. It may be/)).toBeVisible();
+  await page.getByRole('button', { name: 'Copy the invitation' }).click();
+  await expect.poll(() => page.title()).toContain(`#/look/${code}`);
+  await page.getByRole('button', { name: 'Carry on in this browser' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to Google' })).toBeVisible();
 });

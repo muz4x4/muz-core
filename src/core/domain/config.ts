@@ -19,8 +19,12 @@ export interface CoreConfig {
   files?: 'locked' | 'open';
   /** Offers to keep the user's devices the same, through their Google Drive. See docs/syncing.md before choosing it. */
   sync: boolean;
-  /** Lets the user show their data, view only, to other people with Google accounts of their own. Needs `drive`. See docs/showing.md. */
-  showing?: boolean;
+  /**
+   * Lets the user show their data, view only, to other people with Google accounts of their own. Needs `drive`. `locked`:
+   * they need the owner's link, which opens the copy they look at. `open`: they need no link, and only Google's sharing
+   * protects that copy. Private data needs `locked`. See docs/showing.md.
+   */
+  showing?: 'locked' | 'open';
   /** Public. Never a client secret. */
   googleClientId?: string;
   /** For Google's own list of files, when `showing` is on. Public too, and it works only from the app's address. */

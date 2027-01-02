@@ -38,7 +38,7 @@ export function startApp(from: string, to: string, repoName: string, appName: st
   }
   // Google accepts only addresses on its list, so Drive starts off, and Muz Core's client ID stays behind.
   const settings = readFileSync(join(to, CONFIG), 'utf8');
-  writeFileSync(join(to, CONFIG), settings.replace('  drive: true,', '  drive: false,').replace('  sync: true,', '  sync: false,').replace('  showing: true,\n', '').replace(/(?: {2}\/\/.*\n)? {2}googlePickerKey: .*\n/, '').replace(/(?: {2}\/\/.*\n)? {2}googleClientId: .*\n/, ''));
+  writeFileSync(join(to, CONFIG), settings.replace('  drive: true,', '  drive: false,').replace('  sync: true,', '  sync: false,').replace(/ {2}showing: .*\n/, '').replace(/(?: {2}\/\/.*\n)? {2}googlePickerKey: .*\n/, '').replace(/(?: {2}\/\/.*\n)? {2}googleClientId: .*\n/, ''));
   const version = packageVersion(from);
   for (const file of ['package.json', 'package-lock.json']) {
     const path = join(to, file);

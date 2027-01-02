@@ -58,6 +58,7 @@ export function createPretendGoogle(email = 'made-up') {
     sessions.set(name, { wanted, size: Number(headers['x-upload-content-length']), arrived: Buffer.alloc(0), ...(into ? { into } : {}) });
     return { status: 200, body: '', headers: { Location: `https://www.googleapis.com/upload/drive/v3/files${into ? `/${into.id}` : ''}?uploadType=resumable&upload_id=${name}` } };
   }
+  const ownerOf = (file: PretendFile) => ({ displayName: file.ownerName ?? 'Made-up Owner', emailAddress: file.ownerEmail ?? google.email });
   const google = {
     files,
     tokens,
@@ -185,12 +186,15 @@ export function createPretendGoogle(email = 'made-up') {
       const reply = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
       if (url.pathname === '/drive/v3/about') return reply({ user: { emailAddress: email }, storageQuota: google.quota });
       const [, id = ''] = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname) ?? [];
-      if (id === '') return reply({ files: [] });
+      if (id === '') {
+        const type = /mimeType='([^']+)'/.exec(url.searchParams.get('q') ?? '')?.[1];
+        return reply({ files: [...files.values()].filter((file) => picked.has(file.id) && !file.trashed && file.mimeType === type && file.viewers.some((one) => one.email === email)).map((file) => ({ id: file.id, owners: [ownerOf(file)] })) });
+      }
       const file = files.get(id);
       if (!file || !picked.has(id) || !file.viewers.some((one) => one.email === email)) return { status: 404, body: '{}' };
       if (method !== 'GET') return { status: 403, body: '{}' };
       if (url.searchParams.get('alt') === 'media') return { status: 200, body: file.bytes };
-      return reply({ ...describe(file, google.hidesSums), ownedByMe: false, owners: [{ displayName: file.ownerName ?? 'Made-up Owner', emailAddress: file.ownerEmail ?? google.email }] });
+      return reply({ ...describe(file, google.hidesSums), ownedByMe: false, owners: [ownerOf(file)] });
     },
     spoil: (data: Buffer): Buffer => {
       const text = data.toString('latin1');

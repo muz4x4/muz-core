@@ -1,6 +1,6 @@
-import { findShownCode, openShown, readShownCode } from '../backup';
+import { findShownCode, openShown, readShownCode, takeKey } from '../backup';
 import { changeFormat, isRecord, NewerVersionError, readSavedData, type RecordKinds, type SavedData, type Timestamp } from '../domain';
-import { createStore, type DriveLooking, type LookedPerson, type LookingState } from '../services';
+import { createStore, type DriveLooking, type LookAnswer, type LookedPerson, type LookingState } from '../services';
 import type { LookedList, SettingsStore } from '../storage';
 import { DriveError, type GoogleDrive } from './googleDrive';
 
@@ -17,9 +17,10 @@ interface Tools {
   account(): string;
   /** Runs one job at a time, signed in to the right account. What it throws has words for the user. */
   run<T>(work: () => Promise<T>): Promise<T>;
-  pick(code: string, fileId: string, isOtherWay: boolean): Promise<string | null>;
+  /** Comes back to `code`'s screen. With no file, Google's list has whatever others show, or everything for `isOtherWay`. */
+  pick(code: string, fileId: string | null, isOtherWay: boolean): Promise<string | null>;
   /** Whether the user has just been to Google's list for this file. True only once. */
-  hasPicked(fileId: string): boolean;
+  hasPicked(fileId: string | null): boolean;
   now(): Timestamp;
 }
 
@@ -120,12 +121,15 @@ export async function createLooking({ google, settings, kinds, repoName, account
   }
 
   async function fetchIt(list: LookedList, sum: string | null): Promise<{ list: LookedList; data: SavedData }> {
-    const contents = await openShown(repoName, await google.readOther(list.id), list.key);
+    const { key: own, text } = takeKey(await google.readOther(list.id));
+    const key = own ?? list.key;
+    if (key === '') throw new NeedsLinkError(`What ${list.owner} shows is locked. Ask them for their link.`);
+    const contents = await openShown(repoName, text, key);
     const { formats, records, changedAt } = isRecord(contents) ? contents : {};
     const data = { formats, records } as SavedData;
     // Google should always say. If it doesn't, this is fetched each time.
     const { isGone: _, isNews: __, ...about } = list;
-    return { data, list: { ...about, sum: sum ?? '', changedAt: typeof changedAt === 'number' ? changedAt : null, checkedAt: now() } };
+    return { data, list: { ...about, key, sum: sum ?? '', changedAt: typeof changedAt === 'number' ? changedAt : null, checkedAt: now() } };
   }
 
   /** Who it was stays on the list, so that they can show it again. */
@@ -166,31 +170,39 @@ export async function createLooking({ google, settings, kinds, repoName, account
     if (openId === id) state.set({ ...state.get(), owner: there.owner, checkedAt: now(), isOffline: false, problem: state.get().data ? null : state.get().problem });
   });
 
+  const take = ({ id, key }: { id: string; key: string }): Promise<LookAnswer> => run<LookAnswer>(async () => {
+    const there = await google.lookAtOther(id);
+    const isAgain = hasPicked(id);
+    if (!there) return { needs: 'pick' as const, isAgain };
+    if (there.isMine) return { problem: 'That link is for the people you let look at your own data. Send it to them.' };
+    const list: LookedList = { id, key, owner: there.owner, email: there.email, account: account(), sum: null, changedAt: null, checkedAt: null };
+    // Before it goes on the list, because a wrong link opens nothing.
+    const got = await fetchIt(list, there.sum);
+    // On the list before its data is here, so that no data is ever left behind with nothing to name it. An older copy of
+    // the same person's, which is gone, makes way.
+    const isOld = (one: LookedList) => one.isGone === true && one.email !== null && one.email === there.email && one.account === list.account;
+    await change((saved) => (saved.some((one) => one.id === id) ? saved.map((one) => (one.id === id ? { ...one, key: got.list.key, account: list.account } : one)) : [...saved.filter((one) => !isOld(one)), list]));
+    if (await keep(got.list, got.data)) {
+      turn += 1;
+      open(await read(got.list, got.data));
+    }
+    wanted.delete(id);
+    return { isDone: true as const };
+  }).catch((error: unknown) => ({ problem: error instanceof Error && error.name === 'BackupError' ? 'That link doesn’t open the file. Ask for a new one.' : textOf(error) }));
+
   const looking: DriveLooking = {
     state,
     lists,
     codeIn: findShownCode,
-    add: (code) => run(async () => {
-      const { id, key } = readShownCode(code);
-      const there = await google.lookAtOther(id);
-      const isAgain = hasPicked(id);
-      if (!there) return { needs: 'pick' as const, isAgain };
-      if (there.isMine) return { problem: 'That link is for the people you let look at your own data. Send it to them.' };
-      const list: LookedList = { id, key, owner: there.owner, email: there.email, account: account(), sum: null, changedAt: null, checkedAt: null };
-      // Before it goes on the list, because a wrong link opens nothing.
-      const got = await fetchIt(list, there.sum);
-      // On the list before its data is here, so that no data is ever left behind with nothing to name it. An older copy of
-      // the same person's, which is gone, makes way.
-      const isOld = (one: LookedList) => one.isGone === true && one.email !== null && one.email === there.email && one.account === list.account;
-      await change((saved) => (saved.some((one) => one.id === id) ? saved.map((one) => (one.id === id ? { ...one, key, account: list.account } : one)) : [...saved.filter((one) => !isOld(one)), list]));
-      if (await keep(got.list, got.data)) {
-        turn += 1;
-        open(await read(got.list, got.data));
-      }
-      wanted.delete(id);
-      return { isDone: true as const };
-    }).catch((error: unknown) => ({ problem: error instanceof Error && error.name === 'BackupError' ? 'That link doesn’t open the file. Ask for a new one.' : textOf(error) })),
+    add: (code) => take(readShownCode(code)),
+    addFound: (id) => take({ id, key: '' }),
+    find: () => run(async () => {
+      const isAgain = hasPicked(null);
+      const shown = await google.listOthers();
+      return { found: shown.filter(({ id }) => find(id)?.sum == null), isAgain };
+    }).catch((error: unknown) => ({ problem: textOf(error) })),
     pick: (code, isOtherWay = false) => pick(code, readShownCode(code).id, isOtherWay),
+    pickAny: (screen, isOtherWay = false) => pick(screen, null, isOtherWay),
     async choose(id) {
       const mine = (turn += 1);
       const list = find(id);
@@ -249,6 +261,9 @@ export async function createLooking({ google, settings, kinds, repoName, account
   };
 }
 
+class NeedsLinkError extends Error {
+  override name = 'LockedDataError';
+}
 class WrongAccountError extends Error {
   override name = 'AccountDataError';
 }

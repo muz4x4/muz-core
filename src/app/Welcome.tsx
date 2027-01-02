@@ -31,7 +31,7 @@ export function Welcome() {
           <Rows><Row title="Try the demo" detail="Look around with made-up data" onClick={enterDemo} end={<span />} /></Rows>
           <div style={{ borderRadius: 20, overflow: 'hidden', background: 'var(--brand)' }}><Row title="Set up" detail={<span style={{ color: '#dfe3ff' }}>Start your own list</span>} onClick={() => { setSetup('started'); go('setup'); }} end={<span />} /></div>
           <Rows><Row title="Restore" detail={drive ? 'From Google Drive or a file' : 'From a backup'} onClick={() => go('restore')} end={<span />} /></Rows>
-          {drive?.looking && <Rows><Row title="Look at someone’s data" detail="With the link they sent you" onClick={() => go('look')} end={<span />} /></Rows>}
+          {drive?.looking && <Rows><Row title="Look at someone’s data" detail="If somebody invited you to see theirs" onClick={() => go('look')} end={<span />} /></Rows>}
           <p style={{ color: 'var(--muted)', fontSize: 14 }}><OwnRiskLine /></p>
         </Page>
       </div>

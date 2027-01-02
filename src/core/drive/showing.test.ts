@@ -40,12 +40,13 @@ class Device {
   storage = new IDBFactory();
   core!: Core & { drive: Drive & { showing: DriveShowing; looking: DriveLooking } };
   kinds = kinds;
+  showing: 'locked' | 'open' = 'locked';
   constructor(readonly pass = 'good-pass') {}
   async open(): Promise<this> {
     vi.stubGlobal('indexedDB', this.storage);
     sessionStorage.clear();
     this.core = await startCore({
-      config: { ...TEST_CONFIG, repoName: APP, drive: true, googleClientId: '123-made-up', googlePickerKey: 'made-up-key', sync: true, showing: true }, kinds: this.kinds, version: '1.0.0', drivePlugin: plugin,
+      config: { ...TEST_CONFIG, repoName: APP, drive: true, googleClientId: '123-made-up', googlePickerKey: 'made-up-key', sync: true, showing: this.showing }, kinds: this.kinds, version: '1.0.0', drivePlugin: plugin,
       demo: () => ({}), isUnsavedScreen: () => false, updates: createUpdates(APP, '1.0.0', () => false),
     }) as Device['core'];
     return this;
@@ -455,4 +456,66 @@ it('leaves for Google’s list with what that page needs, or for the sign-in pag
   expect(JSON.parse(sessionStorage.getItem(`${APP}:pick`) ?? '{}')).toMatchObject({ token: 'friend-pass', project: '123', file: views()[0]?.id });
   await friend.core.drive.looking.pick(codeOf(link), true);
   expect(Object.fromEntries(new URL(left.at(-1) ?? '').searchParams)).toMatchObject({ trigger_onepick: 'true', file_ids: views()[0]?.id, scope: 'https://www.googleapis.com/auth/drive.file' });
+});
+
+/** As in an app whose owners send no link. */
+async function openly(pass?: string): Promise<Device> {
+  const made = new Device(pass);
+  made.showing = 'open';
+  await made.open();
+  return made;
+}
+
+it('needs no link where the app says so, on a second device too', async () => {
+  const from = await openly();
+  from.core.setSetup('done');
+  await from.put('Hat');
+  await from.core.backups.setPassphrase(PASSPHRASE);
+  await from.signIn();
+  await from.core.drive.showing.invite(FRIEND);
+  const friend = await openly('friend-pass');
+  await friend.signIn();
+  const { looking } = friend.core.drive;
+  expect(await looking.find()).toEqual({ found: [], isAgain: false });
+  expect(await looking.pickAny('add')).toBeNull();
+  expect(JSON.parse(sessionStorage.getItem(`${APP}:pick`) ?? '{}')).toMatchObject({ file: null, type: `application/vnd.${APP}.shown`, code: 'add' });
+  pickIt();
+  const [view] = views();
+  const found = [{ id: view?.id, owner: 'Made-up Owner', email: google.email }];
+  expect(await looking.find()).toEqual({ found, isAgain: true });
+  expect(await looking.addFound(view?.id ?? '')).toEqual({ isDone: true });
+  friend.core.enterLooking();
+  expect(friend.seen).toEqual(['Hat']);
+  expect(await looking.find()).toEqual({ found: [], isAgain: false });
+  await from.put('Scarf');
+  await from.wait();
+  await friend.wait();
+  expect(friend.seen).toEqual(['Hat', 'Scarf']);
+
+  const second = await openly('friend-pass');
+  await second.signIn();
+  expect(await second.core.drive.looking.find()).toEqual({ found, isAgain: false });
+  // The owner's own list and backups never carry a key.
+  for (const role of ['people', 'backup', 'sync']) for (const { bytes } of google.in(APP, role)) expect(bytes.toString().startsWith('{')).toBe(true);
+  await from.core.drive.showing.block((await from.core.drive.showing.shownTo()).people[0] as Person);
+  expect(await second.core.drive.looking.find()).toEqual({ found: [], isAgain: false });
+});
+
+it('asks for a link where the owner’s app locks it, and sends the copy again once the app stops doing so', async () => {
+  const from = await owner('Hat');
+  const friend = await friendOf(from);
+  const other = await openly('friend-pass');
+  await other.signIn();
+  const id = views()[0]?.id ?? '';
+  expect(await other.core.drive.looking.addFound(id)).toEqual({ problem: 'What Made-up Owner shows is locked. Ask them for their link.' });
+  expect(other.core.drive.looking.lists.get()).toEqual([]);
+  from.showing = 'open';
+  await from.open();
+  await from.wait();
+  expect(views().map((file) => file.id)).toEqual([id]);
+  expect(await other.core.drive.looking.addFound(id)).toEqual({ isDone: true });
+  // Whoever came with the link goes on as before.
+  await friend.wait();
+  expect(friend.seen).toEqual(['Hat']);
+  expect(friend.core.drive.looking.state.get().problem).toBeNull();
 });

@@ -2,7 +2,9 @@
 
 One person changes things, on any of their own devices. Anyone they let in can look, in the same app, with a Google account of their own. Nobody else can change anything. Built in 0.10.0. Several people's lists on one device, blocking and letting back in came in 0.11.0. Muz asked for it on 1 January 2027, in place of several people changing one list, and chose it again on 2 January. It hasn't been tried with two real Google accounts yet.
 
-`showing: true` in `config.ts` turns it on. It needs `drive`, and works with syncing on or off. New apps start without it.
+`showing` in `config.ts` turns it on. It needs `drive`, and works with syncing on or off. New apps start without it.
+1. **`'locked'`**: the shown copy is locked, and the link that the owner sends opens it. Private data, such as money, needs this.
+2. **`'open'`**: no link is needed, and only Google's sharing protects the shown copy. Muz Core uses it (Muz, 2 January 2027). Google could read that copy, and so could anyone who gets into the account of somebody who looks, or any app that person lets into all of their Drive. The owner's own data, sync files and backups stay locked either way.
 
 ## 1. Words
 1. **Showing** is the owner's side: `src/core/drive/showing.ts`, and the screen People who can look.
@@ -12,11 +14,12 @@ One person changes things, on any of their own devices. Anyone they let in can l
 ## 2. The shown copy
 1. It is one file, of role `view`, in the app's folder in the owner's Drive. It holds every record, but no attached files and no settings.
 2. **Its name has the owner's name in it,** such as "Kim's data (Muz Core)", because somebody let in by several people picks it from a list. A file with an older name is renamed the next time the owner's app is open. Its ID stays, so nobody has to pick it again.
-3. It is always locked, with a random key of its own. The owner's passphrase never leaves their devices.
-4. The key is in the link that the owner sends, after the `#`, so it never goes to a web server. The link alone opens nothing: Google gives the file only to accounts the owner let in.
+3. It is locked with a random key of its own. The owner's passphrase never leaves their devices. With `'open'`, that key is the file's first line, so it protects nothing. It is there so that links work too, and so that an app can change between the two: the copy is sent again after the change.
+4. The key is also in the link that the owner sends, after the `#`, so it never goes to a web server. The link alone opens nothing: Google gives the file only to accounts the owner let in.
 5. The owner's other devices need the key too, so it is also in the file's note, locked with the owner's passphrase.
 6. Google is asked to add each person as a reader, and to send no email. One file can be shared with up to 600 addresses, which is [Google's limit](https://support.google.com/docs/answer/2494822). The app adds none.
-7. It is made from the data here and never read back by the owner's devices. So nothing that happens to it can lose the owner's data.
+7. Its type is `application/vnd.<repoName>.shown`, so that Google's list can be limited to it.
+8. It is made from the data here and never read back by the owner's devices. So nothing that happens to it can lose the owner's data.
 
 ## 3. Writing it
 1. It goes 3 seconds after the last change. With syncing on, syncing goes first. A copy over 200 KB goes at most once a minute, because all of it goes each time.
@@ -32,7 +35,12 @@ One person changes things, on any of their own devices. Anyone they let in can l
 5. **What the owner can't see:** whether somebody has opened the link, or when they last looked. Whoever looks writes nothing to the owner's Drive.
 
 ## 5. Looking
-1. The app opens the link, signs in, and asks Google for the file. Under the `drive.file` permission an app sees a file only once its user has picked it, so the first time, each person picks it in Google's own list. There are two ways, and both can be told to show only the file that the link is for:
+**First, the icon.** On a phone or tablet where the app isn't open from its own icon, the steps for that come first, because an iPhone's or iPad's browser shares nothing with the icon (`besideTheApp`). The user can carry on in the browser. Inside another app's own browser, such as Messenger's, they can't, because Google lets nobody sign in there.
+
+**With `'open'`, without a link:** the app asks Google for the files of the shown copy's type that others own and that it may open. One picked on another device should be there already. If there is none, the user picks one in Google's list, limited to that type with `setMimeTypes` or `mimetypes`. Google's pages don't say whether a made-up type works there, so a second button shows every file, and the owner can still send a link. A locked copy found this way asks for the link.
+
+**With a link:**
+1. The app signs in, and asks Google for the file. Under the `drive.file` permission an app sees a file only once its user has picked it, so the first time, each person picks it in Google's own list. There are two ways, and both can be told to show only the file that the link is for:
    - **Google's file list** on a page of its own, `pick-file.html`, with [`setFileIds`](https://developers.google.com/workspace/drive/picker/reference/picker.docsview.setfileids). It needs `googlePickerKey` in `config.ts`. Google's script runs there and nowhere else in the app. A second tab has everything shown to the user, in case the first stays empty. If another file is picked, the page says so and offers the list again.
    - **Google's sign-in pages** with `trigger_onepick` and [`file_ids`](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker). It is the way used without a key, and the second way with one. If the file still can't be opened afterwards, the app says that another file was chosen, or another account is signed in.
 2. It then asks only for what the file adds up to, and fetches the file only when that has changed. It asks about the one that is open as often as syncing does, every 30 seconds unless changed, and when the app opens or comes back. So a change shows within about 40 seconds while both are open and online.
@@ -54,6 +62,6 @@ One person changes things, on any of their own devices. Anyone they let in can l
 3. Backup, Restore, Syncing and People who can look work only with the user's own data.
 
 ## 8. Still to do
-1. A trial with two real Google accounts, on a real iPhone and iPad. The picking, and letting somebody back in, can't be tested without them.
+1. A trial with two real Google accounts, on a real iPhone and iPad. Limiting Google's list to the app's own type, finding the file on a second device, and letting somebody back in can't be tested without them.
 2. Attached files. They are shown by name only. Sharing them must change the clean-up in `clearing.ts` first ([big-backups.md](big-backups.md), section 4).
 3. Choosing what each person sees. Everyone sees everything.
