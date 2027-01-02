@@ -25,9 +25,27 @@ test('a friend looks at the list, sees a change, and loses it once removed', asy
   await page.getByRole('button', { name: 'Invite' }).click();
   await expect(page.getByRole('heading', { name: `${FRIEND} can look now` })).toBeVisible();
   await expect(page.getByText('The copy they see isn’t locked with your passphrase.')).toBeVisible();
-  await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: (what: { text: string }) => { document.title = what.text; return Promise.resolve(); } }); });
-  await page.getByRole('button', { name: 'Send them these steps' }).click();
-  await expect.poll(() => page.title()).toContain(`sign in to Google as ${FRIEND}.`);
+  const message = page.getByRole('group', { name: 'The message' });
+  await expect(message).toContainText(`3. Sign in to Google as ${FRIEND}.`);
+  await expect(message).toContainText('then the “Shared with me” tab, then the file with my name, then Insert.');
+  // Messages on a real iPad opened empty, so sharing copies it as well.
+  await page.evaluate(() => {
+    const sent: string[] = [];
+    Object.assign(window, { sent });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => { sent.push(text); return Promise.resolve(); } } });
+    Object.defineProperty(navigator, 'share', { value: ({ text }: { text: string }) => { sent.push(text); return Promise.resolve(); } });
+  });
+  const sent = () => page.evaluate(() => (window as unknown as { sent: string[] }).sent);
+  await page.getByRole('button', { name: 'Copy the message' }).click();
+  await expect(page.getByText(/^Now open Messages/)).toBeVisible();
+  const shareIt = page.getByRole('button', { name: 'Choose an app to send it' });
+  // The button is there only where the browser can share, so the card is opened afresh.
+  await page.getByRole('button', { name: 'Show invitation' }).click();
+  await shareIt.click();
+  await expect(page.getByText(/^It’s copied too/)).toBeVisible();
+  const [first, ...others] = await sent();
+  expect(others).toEqual([first, first]);
+  expect(first).toBe(await message.innerText());
   const [view] = google.in('muz-core', 'view');
 
   const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
@@ -121,12 +139,11 @@ async function lookingAtTwo(browser: Browser, page: Page, use: BrowserContextOpt
   await connect(page);
   await page.evaluate(() => { location.hash = '#/people'; });
   await page.getByLabel('Their Google account’s email').fill(FRIEND);
-  await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: (what: { text: string }) => { document.title = what.text; return Promise.resolve(); } }); });
   await page.getByRole('button', { name: 'Invite' }).click();
-  await page.getByRole('button', { name: 'They can’t find it. Send a link instead' }).click();
-  await page.getByRole('button', { name: 'Send the link' }).click();
-  await expect.poll(() => page.title()).toContain('#/look/');
-  const code = decodeURIComponent((await page.title()).split('#/look/')[1] ?? '');
+  await page.getByRole('button', { name: 'They can’t find my file. Put a link in the message' }).click();
+  const message = page.getByRole('group', { name: 'The message' });
+  await expect(message).toContainText('#/look/');
+  const code = decodeURIComponent((await message.innerText()).split('#/look/')[1] ?? '').trim();
   const [view] = google.in('muz-core', 'view');
   if (!view) throw new Error('No copy was made.');
   const second = google.put({ ...view, id: 'second', ownerName: 'Kim Made-up', ownerEmail: 'kim' });

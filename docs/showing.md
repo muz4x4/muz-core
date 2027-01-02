@@ -35,7 +35,8 @@ One person changes things, on any of their own devices. Anyone they let in can l
 2. **Block keeps them on the owner's list,** and **Let back in** is one tap. Remove takes them off the list.
 3. Who is blocked, and since when anybody could look or was blocked, is in a file of its own, of role `people`. It is locked with the shown copy's key and shared with nobody, and all the owner's devices use it. If it is lost, only those two things are forgotten.
 4. **Once nobody can look, the copy is emptied but stays** (`isPaused`). A new file would mean a new link, and everybody picking it again. The data goes back in before anybody is let in.
-5. **What the owner can't see:** whether somebody has opened the link, or when they last looked. Whoever looks writes nothing to the owner's Drive.
+5. **Telling them** (`Invitation` in `PeopleScreen.tsx`). The screen shows the whole message, with Copy first. On a real iPad, Messages opened from the share sheet without the text (2 January 2027). Why isn't known, so sharing copies it too.
+6. **What the owner can't see:** whether somebody has opened the link, or when they last looked. Whoever looks writes nothing to the owner's Drive.
 
 ## 5. Looking
 **First, the icon.** On a phone or tablet where the app isn't open from its own icon, the steps for that come first, because an iPhone's or iPad's browser shares nothing with the icon (`besideTheApp`). Restore does the same before setup, and all of them warn that the icon would open empty (`IconFirst.tsx`). The user can carry on in the browser. Inside another app's own browser, such as Messenger's, they can't, because Google lets nobody sign in there.

@@ -94,8 +94,8 @@ const showingHelp = (files: CoreConfig['files'], isOpen: boolean): HelpTopic => 
   title: 'Letting others look',
   simple: [
     'You can let other people see everything you have here. They can’t change any of it.',
-    `Open Settings, then People who can look. Type the email of their Google account${isOpen ? ', then tell them it’s ready' : ', then send them the link'}.`,
-    `They open this app, tap Look at someone’s data, ${isOpen ? 'sign in with that account, and choose the file with your name' : 'and paste the link'}.`,
+    `Open Settings, then People who can look. Type the email of their Google account. Then send them the message it shows, which has every step.`,
+    `They open this app, tap Look at someone’s data, ${isOpen ? 'sign in with that account, and choose the file with your name' : 'and paste the message'}.`,
   ],
   more: [
     { title: 'If you show yours', points: some(

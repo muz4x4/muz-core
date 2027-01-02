@@ -43,7 +43,49 @@ function WithDrive({ drive, showing }: { drive: Drive; showing: DriveShowing }) 
 
 const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : 'Something went wrong. Try again.');
 
-/** What the card with the link is about. */
+/** Each step is what the person sees next, in order. Google's own were seen on a real iPad (2 January 2027). */
+function invitationFor(appName: string, link: string, email: string, isOpen: boolean, withLink: boolean): string {
+  const inGoogle = 'In Google, tap Approve, then the “Shared with me” tab, then the file with my name, then Insert.';
+  const steps = [
+    `Open ${link.split('#')[0]}\nOn an iPhone or iPad, tap Share, then Add to Home Screen, and open it from the new icon.`,
+    `Tap “Look at someone’s data”.${withLink ? `${isOpen ? ' Tap “They sent me a link”.' : ''} Copy this whole message and paste it there.` : ''}`,
+    `Sign in to Google as ${email}. It has to be that one.`,
+    `Tap “${withLink ? 'Choose the file' : 'Choose their data'}”. ${inGoogle}`,
+  ];
+  return `You can look at my data in ${appName}.\n\n${steps.map((step, place) => `${place + 1}. ${step}`).join('\n\n')}${withLink ? `\n\nThe link to paste: ${link}` : ''}`;
+}
+
+/**
+ * In view, so that the user sees what they send. On a real iPad, Messages opened from the share sheet without the text
+ * (2 January 2027), and no page of Apple's says why. So it is copied first whichever button is tapped.
+ */
+function Invitation({ text }: { text: string }) {
+  const [done, setDone] = useState<'copied' | 'refused' | 'sent' | null>(null);
+  const answer = useRef<HTMLDivElement>(null);
+  // On a phone it is below the buttons, so out of view.
+  useEffect(() => { if (done) answer.current?.scrollIntoView({ block: 'nearest' }); }, [done]);
+  const copy = () => navigator.clipboard.writeText(text).then(() => true, () => false);
+  function send(): void {
+    // Both start in the same tap, or the browser refuses the second.
+    const copying = copy();
+    void navigator.share({ text }).catch(() => undefined);
+    void copying.then((isCopied) => setDone(isCopied ? 'sent' : null));
+  }
+  return (
+    <>
+      <div role="group" aria-label="The message" style={{ padding: 14, borderRadius: 12, background: 'var(--ground)', fontSize: 15, lineHeight: 1.4, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text', WebkitUserSelect: 'text' }}>{text}</div>
+      <Button onClick={() => void copy().then((isCopied) => setDone(isCopied ? 'copied' : 'refused'))}>{done === 'copied' ? 'Copied' : 'Copy the message'}</Button>
+      {'share' in navigator && <Button look="raised" onClick={send}>Choose an app to send it</Button>}
+      <div ref={answer} hidden={done === null}>
+        {done === 'copied' && <Message tone="good">Now open Messages, Mail or any other app, press and hold where you type, and tap Paste.</Message>}
+        {done === 'sent' && <Message tone="plain">It’s copied too. If the message opens empty, press and hold where you type, and tap Paste.</Message>}
+        {done === 'refused' && <Message tone="problem">It couldn’t be copied. Press and hold the message above to select it.</Message>}
+      </div>
+    </>
+  );
+}
+
+/** What the card with the message is about. */
 type Sent = { email: string; why: 'new' | 'back' | 'again' } | null;
 
 function People({ showing }: { showing: DriveShowing }) {
@@ -57,7 +99,6 @@ function People({ showing }: { showing: DriveShowing }) {
   const [removing, setRemoving] = useState<Person | null>(null);
   const [isWorking, setIsWorking] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
-  const [isCopied, setIsCopied] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   // The button that opened it can be far down the list.
   useEffect(() => { if (sending) card.current?.scrollIntoView({ block: 'center' }); }, [sending]);
@@ -77,7 +118,7 @@ function People({ showing }: { showing: DriveShowing }) {
   }
   useEffect(() => void showing.shownTo().then(setShown, (error: unknown) => setProblem(wordsOf(error))).finally(() => setIsWorking(false)), [showing]);
 
-  const send = (next: Sent) => { setIsCopied(false); setWithLink(!isOpen); setSending(next); };
+  const send = (next: Sent) => { setWithLink(!isOpen); setSending(next); };
   async function letIn(who: string, why: 'new' | 'back'): Promise<void> {
     if (!(await work(() => showing.invite(who)))) return;
     setEmail('');
@@ -92,14 +133,6 @@ function People({ showing }: { showing: DriveShowing }) {
   const link = shown?.link ?? '';
   const isOpen = config.showing === 'open';
   const [withLink, setWithLink] = useState(!isOpen);
-  const who = sending?.email ?? 'the email I invited';
-  const icon = `On an iPhone or iPad, add it to your Home Screen first, and open it from its icon.`;
-  const words = !withLink ? `You can look at my data in ${config.appName}: ${link.split('#')[0]}\n\n${icon} Then tap “Look at someone’s data” and sign in to Google as ${who}. It has to be that account. Tap “Choose their data”. In Google’s list, tap the “Shared with me” tab, tap the file with my name, then tap Insert or Select.` : `You can look at my data in ${config.appName}. ${icon} Then tap “Look at someone’s data” and paste this whole message. Sign in to Google as ${who}. It has to be that account.\n\n${link}`;
-  async function copy(): Promise<void> {
-    setIsCopied(await navigator.clipboard.writeText(words).then(() => true, () => false));
-  }
-  const sendLink = () => (navigator.share ? navigator.share({ text: words }).catch(() => undefined) : copy());
-
   return (
     <div aria-busy={isWorking} style={{ display: 'grid', gap: 14 }}>
       <WhatItDoes />
@@ -112,17 +145,15 @@ function People({ showing }: { showing: DriveShowing }) {
           <Button look="raised" disabled={isWorking} onClick={() => setIsTaking(true)}>Show what’s on this device</Button>
         </>
       )}
-      {hasNewLink && <Message tone="warning"><strong>Everyone needs the new link.</strong> The one they had doesn’t open your data any more. Tap Send link beside each person.</Message>}
+      {hasNewLink && <Message tone="warning"><strong>Everyone needs the new link.</strong> The one they had doesn’t open your data any more. Tap Show invitation beside each person, and send it again.</Message>}
       {sending && link && (
         <div ref={card}>
           <Card>
             <div style={{ display: 'grid', gap: 12 }}>
-              <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{sending.why === 'back' ? `${sending.email} can look again` : isOpen ? `${sending.email} can look now` : `Now send the link to ${sending.email}`}</h2>
-              <p style={{ color: 'var(--muted)' }}>{sending.why === 'back' ? `Their app finds it again when they open it. If it doesn’t, ${isOpen ? 'they choose the file with your name once more' : 'send the link once more'}.`
-                : !isOpen ? 'It’s the same link for everyone.' : withLink ? 'The link opens your data by itself, if they can’t find it in Google’s list.' : `Tell them to open ${config.appName}, tap Look at someone’s data, and sign in with exactly that email. The app then shows them how to choose the file with your name.`} {withLink && 'It opens nothing without a Google account that you let in.'}</p>
-              <Button look={sending.why === 'back' ? 'raised' : 'primary'} onClick={() => void sendLink()}>{withLink ? 'Send the link' : 'Send them these steps'}</Button>
-              <Button look="link" onClick={() => void copy()}>{isCopied ? 'Copied' : 'Copy it'}</Button>
-              {!withLink && <Button look="link" onClick={() => { setWithLink(true); setIsCopied(false); }}>They can’t find it. Send a link instead</Button>}
+              <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{sending.why === 'back' ? `${sending.email} can look again` : `${sending.email} can look now`}</h2>
+              <p style={{ color: 'var(--muted)' }}>{sending.why === 'back' ? 'Their app finds it again when they open it. If it doesn’t, send them this message.' : 'They don’t know yet, so send them this message. It has every step.'} Only that Google account gets in, whoever reads it.</p>
+              <Invitation key={`${sending.email} ${withLink}`} text={invitationFor(config.appName, link, sending.email, isOpen, withLink)} />
+              {!withLink && <Button look="link" onClick={() => { setWithLink(true); }}>They can’t find my file. Put a link in the message</Button>}
             </div>
           </Card>
         </div>
@@ -147,7 +178,7 @@ function People({ showing }: { showing: DriveShowing }) {
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {person.viewerId === null
                   ? <Button look="raised" disabled={isWorking} onClick={() => void letIn(person.email, 'back')}>Let back in</Button>
-                  : <><Button look="raised" disabled={isWorking} onClick={() => send({ email: person.email, why: 'again' })}>{isOpen ? 'Send steps' : 'Send link'}</Button><Button look="raised" disabled={isWorking} onClick={() => void block(person)}>Block</Button></>}
+                  : <><Button look="raised" disabled={isWorking} onClick={() => send({ email: person.email, why: 'again' })}>Show invitation</Button><Button look="raised" disabled={isWorking} onClick={() => void block(person)}>Block</Button></>}
                 <Button look="raised" disabled={isWorking} onClick={() => setRemoving(person)}>Remove</Button>
               </div>
             </section>
