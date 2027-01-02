@@ -93,8 +93,6 @@ test('the sharing test runs from a link, where nothing is set up', async ({ page
 
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(page.getByText(/File 1: Changed by the second account/)).toBeVisible();
-  await page.screenshot({ path: 'test-results/first.png' });
-  await other.screenshot({ path: 'test-results/second.png' });
 });
 
 test('Google’s file list gets what it needs, and goes back to the app', async ({ page }) => {
