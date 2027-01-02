@@ -9,6 +9,8 @@ const PATHS = {
   'sync-off': 'M20 11a8 8 0 0 0-14.500-3.600L4 9M4 4v5h5M4 13a8 8 0 0 0 14.500 3.600L20 15M20 20v-5h-5M3 21L21 3',
   tick: 'M5 13l5 5 9-11',
   add: 'M12 5v14M5 12h14',
+  /** As on an iPhone or iPad. */
+  share: 'M12 15V3M8 6.500L12 2.500L16 6.500M8.500 10H6v11.500h12V10h-2.500',
   mark: 'M12 6v7M12 18h.01',
 } as const;
 

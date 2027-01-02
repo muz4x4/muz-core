@@ -3,7 +3,7 @@ import { AttachError, bringFiles, createStore, type KeptFiles, type Drive, type 
 import { MissingPieceError, StuckSaveError, type DriveRecord, type RollbackCopy } from '../storage';
 import { createClearing } from './clearing';
 import { createFileSender } from './fileSender';
-import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
+import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, shownType, type DriveFile, type GoogleDrive } from './googleDrive';
 import { openGoogleSignIn, type Renewal, type SignInAnswer } from './googleSignIn';
 import { createLooking } from './looking';
 import { backupsToKeep } from './retention';
@@ -147,7 +147,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     return under;
   }
   const shown = config.showing ? await createShowing({
-    google, real, backups, settings, version: parts.version, repoName: config.repoName, appName: config.appName, device, deviceId: () => record.deviceId, account,
+    google, real, backups, settings, version: parts.version, repoName: config.repoName, appName: config.appName, isOpen: config.showing === 'open', device, deviceId: () => record.deviceId, account,
     folder: async () => google.folder(await google.list()),
     syncing: () => (!isSyncOn() ? 'off' : syncStatus()?.stage === 'synced' ? 'synced' : 'waiting'),
     mayShow: () => parts.mayBackUp() && !real.isViewOnly && canLock(),
@@ -158,11 +158,11 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     google, settings, kinds, repoName: config.repoName, account, run: shownJob, now,
     pick: async (code, fileId, isOtherWay) => {
       const refusal = await pickFile(code, fileId, isOtherWay);
-      if (refusal === null) sessionStorage.setItem(pickNote, fileId);
+      if (refusal === null) sessionStorage.setItem(pickNote, fileId ?? 'any');
       return refusal;
     },
     hasPicked(fileId) {
-      const was = sessionStorage.getItem(pickNote) === fileId;
+      const was = sessionStorage.getItem(pickNote) === (fileId ?? 'any');
       sessionStorage.removeItem(pickNote);
       return was;
     },
@@ -940,15 +940,15 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
   if (signIn.isOn() && record.newerSeen === undefined) void keep({ newerSeen: changedBefore }).catch(() => undefined);
 
   /** Google's own list of files is the only way to another person's file. It runs a script of Google's, so it has a page of its own. */
-  async function pickFile(code: string, fileId: string, isOtherWay: boolean): Promise<string | null> {
+  async function pickFile(code: string, fileId: string | null, isOtherWay: boolean): Promise<string | null> {
     const token = signIn.token();
     const key = config.googlePickerKey;
     if (key && token && !isOtherWay) {
-      sessionStorage.setItem(`${config.repoName}:pick`, JSON.stringify({ token, key, project: config.googleClientId?.split('-')[0], file: fileId, code }));
+      sessionStorage.setItem(`${config.repoName}:pick`, JSON.stringify({ token, key, project: config.googleClientId?.split('-')[0], file: fileId, type: shownType(config.repoName), code }));
       leaveFor('pick-file.html');
       return null;
     }
-    return (await signIn.beginPicking(fileId)) ? null : DRIVE_WORDS.unreachable;
+    return (await signIn.beginPicking(fileId !== null ? { file_ids: fileId } : isOtherWay ? {} : { mimetypes: shownType(config.repoName) })) ? null : DRIVE_WORDS.unreachable;
   }
 
   /** Every second or so, but it asks Google only when something is due. */

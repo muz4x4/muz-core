@@ -11,7 +11,7 @@ export const config: CoreConfig = {
   drive: true,
   files: 'locked',
   sync: true,
-  showing: true,
+  showing: 'open',
   // Shared with Muz Portfolio and Muz Spend Analyser. Public by design: Google accepts it only from addresses on its list.
   googleClientId: '143859906877-jutrdhuapac5icq971h96i8s9rpmcoi8.apps.googleusercontent.com',
 };

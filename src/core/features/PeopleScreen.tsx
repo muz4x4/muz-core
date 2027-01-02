@@ -73,7 +73,7 @@ function People({ showing }: { showing: DriveShowing }) {
   }
   useEffect(() => void showing.shownTo().then(setShown, (error: unknown) => setProblem(wordsOf(error))).finally(() => setIsWorking(false)), [showing]);
 
-  const send = (next: Sent) => { setIsCopied(false); setSending(next); };
+  const send = (next: Sent) => { setIsCopied(false); setWithLink(!isOpen); setSending(next); };
   async function letIn(who: string, why: 'new' | 'back'): Promise<void> {
     if (!(await work(() => showing.invite(who)))) return;
     setEmail('');
@@ -86,7 +86,9 @@ function People({ showing }: { showing: DriveShowing }) {
   }
   const block = (person: Person) => work(() => showing.block(person)).then(() => setSending(null));
   const link = shown?.link ?? '';
-  const words = `You can look at my data in ${config.appName}. Open ${config.appName}, tap “Look at someone’s data”, and paste this whole message. Sign in with the Google account I invited.\n\n${link}`;
+  const isOpen = config.showing === 'open';
+  const [withLink, setWithLink] = useState(!isOpen);
+  const words = !withLink ? `You can look at my data in ${config.appName}: ${link.split('#')[0]}\n\nOpen it, tap “Look at someone’s data”, and sign in with the Google account I invited. Then choose the file with my name.` : `You can look at my data in ${config.appName}. Open ${config.appName}, tap “Look at someone’s data”, and paste this whole message. Sign in with the Google account I invited.\n\n${link}`;
   async function copy(): Promise<void> {
     setIsCopied(await navigator.clipboard.writeText(words).then(() => true, () => false));
   }
@@ -103,14 +105,17 @@ function People({ showing }: { showing: DriveShowing }) {
         <div ref={card}>
           <Card>
             <div style={{ display: 'grid', gap: 12 }}>
-              <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{sending.why === 'back' ? `${sending.email} can look again` : `Now send the link to ${sending.email}`}</h2>
-              <p style={{ color: 'var(--muted)' }}>{sending.why === 'back' ? 'Their app finds it again when they open it. If it doesn’t, send the link once more.' : 'It’s the same link for everyone.'} It opens nothing without a Google account that you let in.</p>
-              <Button look={sending.why === 'back' ? 'raised' : 'primary'} onClick={() => void sendLink()}>Send the link</Button>
+              <h2 style={{ fontSize: 19, overflowWrap: 'anywhere' }}>{sending.why === 'back' ? `${sending.email} can look again` : isOpen ? `${sending.email} can look now` : `Now send the link to ${sending.email}`}</h2>
+              <p style={{ color: 'var(--muted)' }}>{sending.why === 'back' ? `Their app finds it again when they open it. If it doesn’t, ${isOpen ? 'they choose the file with your name once more' : 'send the link once more'}.`
+                : !isOpen ? 'It’s the same link for everyone.' : withLink ? 'The link opens your data by itself, if they can’t find it in Google’s list.' : `Tell them to open ${config.appName}, tap Look at someone’s data, and sign in with that Google account. Then they choose the file with your name.`} {withLink && 'It opens nothing without a Google account that you let in.'}</p>
+              <Button look={sending.why === 'back' ? 'raised' : 'primary'} onClick={() => void sendLink()}>{withLink ? 'Send the link' : 'Send them these steps'}</Button>
               <Button look="link" onClick={() => void copy()}>{isCopied ? 'Copied' : 'Copy it'}</Button>
+              {!withLink && <Button look="link" onClick={() => { setWithLink(true); setIsCopied(false); }}>They can’t find it. Send a link instead</Button>}
             </div>
           </Card>
         </div>
       )}
+      {isOpen && <Note><strong>The copy they see isn’t locked with your passphrase.</strong> Google’s sharing protects it, as with any file you share in Google Drive. So Google could read it, and so could anyone who gets into their Google account. Your own data, syncing and backups stay locked.</Note>}
       {shown && (
         <form onSubmit={invite} style={{ display: 'grid', gap: 14 }}>
           <Field label="Their Google account’s email" type="email" autoComplete="off" autoCapitalize="none" value={email} onChange={(event) => setEmail(event.target.value)} />
@@ -130,12 +135,12 @@ function People({ showing }: { showing: DriveShowing }) {
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {person.viewerId === null
                   ? <Button look="raised" disabled={isWorking} onClick={() => void letIn(person.email, 'back')}>Let back in</Button>
-                  : <><Button look="raised" disabled={isWorking} onClick={() => send({ email: person.email, why: 'again' })}>Send link</Button><Button look="raised" disabled={isWorking} onClick={() => void block(person)}>Block</Button></>}
+                  : <><Button look="raised" disabled={isWorking} onClick={() => send({ email: person.email, why: 'again' })}>{isOpen ? 'Send steps' : 'Send link'}</Button><Button look="raised" disabled={isWorking} onClick={() => void block(person)}>Block</Button></>}
                 <Button look="raised" disabled={isWorking} onClick={() => setRemoving(person)}>Remove</Button>
               </div>
             </section>
           ))}
-          <Note>Blocking and removing both make Google refuse them, and the app takes your data off their device when it’s next online. Neither can undo what they’ve already seen or saved. The app can’t tell you whether somebody has opened the link, or when they last looked.</Note>
+          <Note>Blocking and removing both make Google refuse them, and the app takes your data off their device when it’s next online. Neither can undo what they’ve already seen or saved. The app can’t tell you whether somebody has started looking, or when they last did.</Note>
         </>
       )}
       <Note>Your changes reach them while the app is open here and online, usually within 30 seconds. They don’t get attached files. Your passphrase stays yours.</Note>

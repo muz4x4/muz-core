@@ -1,8 +1,8 @@
-import { newShownKey, openShown, sealShown, shownCode } from '../backup';
+import { newShownKey, openShown, sealShown, shownCode, withKey } from '../backup';
 import { isRecord, plainText, type Timestamp } from '../domain';
 import type { Backups, DataStore, DriveShowing, Person, ShownTo } from '../services';
 import type { SettingsStore, ShownCopy } from '../storage';
-import { DriveError, sha256, type DriveFile, type GoogleDrive } from './googleDrive';
+import { DriveError, sha256, shownType, type DriveFile, type GoogleDrive } from './googleDrive';
 
 /** After the last change made here, so one file holds a run of them, and syncing goes first. */
 const SEND_AFTER = 3_000;
@@ -23,6 +23,8 @@ interface Tools {
   version: string;
   repoName: string;
   appName: string;
+  /** Without a link, as `showing` in `config.ts` says. */
+  isOpen: boolean;
   device: string;
   deviceId(): string;
   account(): string;
@@ -45,7 +47,7 @@ class ShowError extends Error {
  * Keeps one copy of the user's data in their Drive for the people they chose, as in docs/showing.md. It is made from the
  * data here and never read back, so whatever becomes of it, nothing of the user's is lost.
  */
-export async function createShowing({ google, real, backups, settings, version, repoName, appName, device, deviceId, account, folder, syncing, mayShow, run, now }: Tools) {
+export async function createShowing({ google, real, backups, settings, version, repoName, appName, isOpen, device, deviceId, account, folder, syncing, mayShow, run, now }: Tools) {
   let own: ShownCopy | null = (await settings.get('shownCopy')) ?? null;
   /** The data that was dealt with last. */
   let handled: unknown = null;
@@ -92,8 +94,12 @@ export async function createShowing({ google, real, backups, settings, version, 
    */
   const isFromHere = (file: DriveFile) => file.deviceId === deviceId() || (syncing() !== 'off' && file.isSynced);
 
-  /** Without the key, Google could tell when the data is the same as before. */
-  const printOf = async (key: string) => (await sha256(key + plainText(real.get().data))).slice(0, 32);
+  /** Without the key, Google could tell when the data is the same as before. It differs once the app's `showing` does, so the copy is sent again then. */
+  const printOf = async (key: string) => (await sha256(`${key}${isOpen ? 'open' : ''}${plainText(real.get().data)}`)).slice(0, 32);
+  const sealFor = async (contents: object, key: string) => {
+    const text = await sealShown(repoName, contents, key);
+    return isOpen ? withKey(text, key) : text;
+  };
 
   /** With the owner's name in it, because whoever is let in by several people picks it from a list. */
   async function nameFor(): Promise<string> {
@@ -107,9 +113,9 @@ export async function createShowing({ google, real, backups, settings, version, 
     if (!(await real.isCurrent())) throw new ShowError('Your data was changed in another window. Close and reopen the app, then try again.');
     const { data, backup } = real.get();
     const same = await printOf(key);
-    const text = await sealShown(repoName, { ...data, changedAt: backup.lastChangeAt, appVersion: version }, key);
+    const text = await sealFor({ ...data, changedAt: backup.lastChangeAt, appVersion: version }, key);
     const details = {
-      id, name: await nameFor(), role: 'view' as const, deviceId: deviceId(), device, same, note: await backups.sealNote({ key }),
+      id, name: await nameFor(), role: 'view' as const, type: shownType(repoName), deviceId: deviceId(), device, same, note: await backups.sealNote({ key }),
       // A device that stops syncing mustn't shut out the others.
       isSynced: syncing() !== 'off' || (file?.isSynced ?? false),
     };
@@ -121,8 +127,8 @@ export async function createShowing({ google, real, backups, settings, version, 
   /** Takes the user's data out of it. The file stays, because Google then knows it for whoever picked it before. */
   async function pause(file: DriveFile, key: string): Promise<void> {
     await google.replace({
-      id: file.id, name: await nameFor(), role: 'view', deviceId: deviceId(), device, note: await backups.sealNote({ key }), same: 'nothing', isSynced: file.isSynced, isPaused: true,
-    }, await sealShown(repoName, {}, key));
+      id: file.id, name: await nameFor(), role: 'view', type: shownType(repoName), deviceId: deviceId(), device, note: await backups.sealNote({ key }), same: 'nothing', isSynced: file.isSynced, isPaused: true,
+    }, await sealFor({}, key));
     isPaused = true;
   }
 

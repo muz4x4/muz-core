@@ -19,6 +19,16 @@ export async function openShown(app: string, text: string, key: string): Promise
   return unseal(envelope, await lockFrom(key));
 }
 
+/**
+ * For an app that shows data without a link: the key goes along in the file, so whoever Google lets in can open it. It
+ * stays the same kind of file, so the app can go back to links later.
+ */
+export const withKey = (text: string, key: string): string => `${key}\n${text}`;
+export function takeKey(text: string): { key: string | null; text: string } {
+  const [, key = null, rest = text] = /^([A-Za-z0-9+/]{43}=)\n([^]*)$/.exec(text) ?? [];
+  return { key, text: rest };
+}
+
 /** Such as `<file>.<key>`, in letters that can go in an address. */
 export const shownCode = (id: string, key: string): string => `${id}.${key.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
 /** Finds it in whatever was pasted, such as a whole message. */

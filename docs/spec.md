@@ -45,7 +45,7 @@ Three files in `src/app/`. Nothing inside `src/core/` is ever edited in an app.
 | `drive` | on or off | Google Drive backups. Needs `src/core/drive`, which `copy-core.ts` gives only to apps with this on |
 | `files` | `'locked'`, `'open'` or left out | For an app whose records can have files attached. `locked`: only the app can open them in Google Drive, and `encrypt` has to be on. `open`: ordinary files there, with their own names (Muz, 1 January 2027). It can be changed later |
 | `sync` | on or off | Offers to keep the user's devices the same, through their Google Drive. Needs `drive` on. Off in a new app until Muz has tried it on real devices |
-| `showing` | on, or left out | Lets the user show their data to other people, view only ([showing.md](showing.md)). Needs `drive` on |
+| `showing` | `locked`, `open`, or left out | Lets the user show their data to other people, view only ([showing.md](showing.md)). Needs `drive` on |
 | `googlePickerKey` | public key | For Google's file list, where somebody picks what they were shown. Without it the app uses Google's sign-in pages. Kept to this site and the Picker API in Google's settings |
 | `googleClientId` | public ID | Needed when `drive` is on. Never a client secret |
 

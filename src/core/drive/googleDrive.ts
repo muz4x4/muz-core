@@ -59,6 +59,8 @@ export interface DriveFile {
   /** Goes up with every change to the file. Only for `sync` files, and null if Google doesn't say. */
   version: string | null;
 }
+/** Of the copy that others look at, so that Google's list can leave out everything else. */
+export const shownType = (app: string): string => `application/vnd.${app}.shown`;
 export type SyncPart = 'whole' | 'changes';
 
 export type DriveProblem = 'signed-out' | 'unreachable' | 'full' | 'gone' | 'busy' | 'refused' | 'damaged' | 'not-ours';
@@ -139,6 +141,8 @@ export interface GoogleDrive {
   /** A file that another person shows, which is never changed from here. Null if Google doesn't let this user see it. */
   lookAtOther(fileId: string): Promise<{ sum: string | null; isMine: boolean; owner: string; email: string | null } | null>;
   readOther(fileId: string): Promise<string>;
+  /** What other people show that the user has let this app open, on any of their devices. */
+  listOthers(): Promise<{ id: string; owner: string; email: string | null }[]>;
   email(): Promise<string>;
   /** What other people see the user called. Null if Google doesn't say. */
   userName(): Promise<string | null>;
@@ -457,14 +461,19 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
       try {
         const file = await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=sha256Checksum,trashed,ownedByMe,owners(displayName,emailAddress)`);
         if (file['trashed'] === true) return null;
-        const [owner] = (file['owners'] ?? []) as { displayName?: string; emailAddress?: string }[];
-        return { sum: typeof file['sha256Checksum'] === 'string' ? file['sha256Checksum'] : null, isMine: file['ownedByMe'] === true, owner: owner?.displayName || owner?.emailAddress || 'Someone', email: owner?.emailAddress ?? null };
+        return { sum: typeof file['sha256Checksum'] === 'string' ? file['sha256Checksum'] : null, isMine: file['ownedByMe'] === true, ...whoOwns(file) };
       } catch (error) {
         if (error instanceof DriveError && error.reason === 'gone') return null;
         throw error;
       }
     },
     readOther: (fileId) => fetchText(fileId),
+    async listOthers() {
+      const query = new URLSearchParams({ q: `mimeType='${shownType(app)}' and not 'me' in owners and trashed=false`, fields: 'files(id,owners(displayName,emailAddress))', orderBy: 'createdTime desc', pageSize: '1000' });
+      const { files } = await ask(`${FILES}?${query}`);
+      if (!Array.isArray(files)) throw new DriveError('refused');
+      return files.map((file: { id: string }) => ({ id: file.id, ...whoOwns(file) }));
+    },
     async email() {
       const { user } = await ask(ABOUT);
       const address = (user as { emailAddress?: unknown } | undefined)?.emailAddress;
@@ -483,6 +492,10 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
   };
 }
 
+function whoOwns(file: object): { owner: string; email: string | null } {
+  const [owner] = ((file as { owners?: unknown }).owners ?? []) as { displayName?: string; emailAddress?: string }[];
+  return { owner: owner?.displayName || owner?.emailAddress || 'Someone', email: owner?.emailAddress ?? null };
+}
 const propertiesOf = (file: unknown) => ((file as { appProperties?: Record<string, string> } | null)?.appProperties ?? {});
 /** Google gives a number as text. */
 const versionOf = (file: unknown): string | null => {

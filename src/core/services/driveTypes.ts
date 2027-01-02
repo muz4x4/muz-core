@@ -171,6 +171,12 @@ export interface DriveLooking {
   /** Takes the code out of what was pasted. Null if there is none. */
   codeIn(text: string): string | null;
   add(code: string): Promise<LookAnswer>;
+  /** What the app may open and that isn't on this device yet. `isAgain`: they have just been to Google's list. */
+  find(): Promise<{ found: { id: string; owner: string; email: string | null }[]; isAgain: boolean } | { problem: string }>;
+  /** One of those. It needs no link, if its owner's app shows data without one. */
+  addFound(id: string): Promise<LookAnswer>;
+  /** As `pick`, with whatever others show to choose from, or every file for `isOtherWay`. Comes back to `look/<screen>`. */
+  pickAny(screen: string, isOtherWay?: boolean): Promise<string | null>;
   /** Leaves for Google's list of files, and comes back to the screen that is open now. `isOtherWay`: on Google's sign-in pages. */
   pick(code: string, isOtherWay?: boolean): Promise<string | null>;
   check(id: string): Promise<string | null>;

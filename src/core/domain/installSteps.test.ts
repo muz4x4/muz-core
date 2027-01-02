@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { installReason, installSteps } from './installSteps';
+import { besideTheApp, installReason, installSteps } from './installSteps';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1';
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1';
@@ -29,5 +29,16 @@ describe('installSteps', () => {
 
   it('has nothing to ask for once opened from its own icon', () => {
     expect(installSteps(IPHONE, 5, true)).toEqual([]);
+  });
+
+  it.each([
+    ['an iPhone', `${IPHONE} Version/26.0 Mobile/15E148 Safari/604.1`, 5, false, 'browser'],
+    ['its icon', `${IPHONE} Mobile/15E148`, 5, true, null],
+    ['an iPhone, inside Messenger', `${IPHONE} Mobile/15E148 [FBAN/MessengerForiOS;FBAV/500]`, 5, false, 'inside'],
+    ['Android', 'Mozilla/5.0 (Linux; Android 14) Chrome/130.0 Mobile Safari/537.36', 5, false, 'browser'],
+    ['Android, inside another app', 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/130.0 Mobile Safari/537.36', 5, false, 'inside'],
+    ['a Mac', `${MAC} Version/26.0 Safari/605.1.15`, 0, false, null],
+  ])('knows where it is open beside its icon: %s', (_, ua, touchPoints, hasOwnIcon, where) => {
+    expect(besideTheApp(ua, touchPoints, hasOwnIcon)).toBe(where);
   });
 });

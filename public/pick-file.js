@@ -26,17 +26,19 @@
   script.onload = () => window.gapi.load('picker', { onerror: fail, callback: () => {
     const { picker } = window.google;
     const again = document.getElementById('again');
-    const one = new picker.DocsView(picker.ViewId.DOCS).setLabel('The file').setFileIds(given.file);
+    // Without a link the app doesn't know which file it is, only of which type.
+    const one = given.file ? new picker.DocsView(picker.ViewId.DOCS).setLabel('The file').setFileIds(given.file)
+      : new picker.DocsView(picker.ViewId.DOCS).setLabel('Shown to you').setMimeTypes(given.type).setOwnedByMe(false).setMode(picker.DocsViewMode.LIST);
     // In case the first list stays empty.
     const all = new picker.DocsView(picker.ViewId.DOCS).setLabel('Everything shown to you').setOwnedByMe(false).setMode(picker.DocsViewMode.LIST);
     const open = () => {
       again.hidden = true;
-      says.textContent = 'Tap the file, then Select.';
+      says.textContent = given.file ? 'Tap the file, then Select.' : 'Tap the file with their name, then Select.';
       new picker.PickerBuilder().addView(one).addView(all)
       .setOAuthToken(given.token).setDeveloperKey(given.key).setAppId(given.project)
       .setTitle('Choose the file')
       .setCallback(({ action, docs = [] }) => {
-        if (action === picker.Action.PICKED && docs.length > 0 && !docs.some(({ id }) => id === given.file)) {
+        if (given.file && action === picker.Action.PICKED && docs.length > 0 && !docs.some(({ id }) => id === given.file)) {
           says.textContent = 'That’s a different file, so their data can’t open yet. Choose again, and take the one under “The file”.';
           again.hidden = false;
         } else if (action === picker.Action.PICKED || action === picker.Action.CANCEL) goBack();

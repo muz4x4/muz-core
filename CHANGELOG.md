@@ -2,6 +2,14 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.12.0
+- **Nothing to send when you let somebody look.** Type their Google account's email and tell them it's ready. They open the app, tap **Look at someone's data**, sign in, and choose the file with your name, once. On their other devices the app should find it by itself.
+- **The copy they look at is now protected by Google's sharing only,** not by a lock of its own, and the screen says so. Your own data, syncing and backups stay locked with your passphrase.
+- **A link still works,** and you can send one if they can't find the file.
+- **The first screen mentions invitations.** On a phone or tablet, **Look at someone's data** first shows how to give the app its own icon, with a picture of the Share button. You can also carry on in the browser.
+- It hasn't been tried with two real Google accounts yet. If Google's list can't be limited to this app's files, **It's not there, so show every file** is the way around it.
+- For apps: `showing` in `config.ts` is now `'locked'` or `'open'`, in place of `true`. `locked` keeps the link, for private data.
+
 ## 0.11.0
 - **Look at several people's data, and swap easily.** Once somebody has let you look, the name of whoever's data is open stands at the top of every screen. Tap it to choose: My data first, then each person. Theirs has its own colour and says **View only**, with a **My data** button to go back. The app reopens on the one you had open last. Each person's data is kept apart, and opens offline too.
 - **People who can look is now for managing everyone.** Invite, send the link again, **Block**, **Let back in** with one tap, and **Remove**. It shows since when each person can look or is blocked, the same on all your devices. Block and Remove both make Google refuse them.

@@ -46,11 +46,18 @@ export function installSteps(ua: string, touchPoints: number, hasOwnIcon: boolea
   return [`Bookmark this page: press ${ua.includes('Mac') ? '⌘' : 'Ctrl'} D`];
 }
 
+const hasOwnIconHere = (): boolean => window.matchMedia('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true);
+
 /** The steps for this device. */
-export const installStepsHere = (): string[] =>
-  installSteps(
-    navigator.userAgent,
-    navigator.maxTouchPoints,
-    window.matchMedia('(display-mode: standalone)').matches ||
-      ('standalone' in navigator && navigator.standalone === true),
-  );
+export const installStepsHere = (): string[] => installSteps(navigator.userAgent, navigator.maxTouchPoints, hasOwnIconHere());
+
+/**
+ * On a phone or tablet, whether the app is open in the browser and not from an icon of its own. `inside` is another app's
+ * own browser, such as Messenger's, where Google lets nobody sign in. Null on a computer.
+ */
+export function besideTheApp(ua: string, touchPoints: number, hasOwnIcon: boolean): 'browser' | 'inside' | null {
+  const place = placeFor(ua, touchPoints);
+  if (hasOwnIcon || (place !== 'apple-home-screen' && place !== 'android-home-screen')) return null;
+  return /FBAN|FBAV|Instagram|; wv\)/.test(ua) || !ua.includes('Safari/') ? 'inside' : 'browser';
+}
+export const besideTheAppHere = () => besideTheApp(navigator.userAgent, navigator.maxTouchPoints, hasOwnIconHere());
