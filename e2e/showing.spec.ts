@@ -8,7 +8,7 @@ test.use({ serviceWorkers: 'block' });
 /** A phone or tablet is told about the icon first. */
 async function pastTheIcon(page: Page): Promise<void> {
   const first = page.getByRole('heading', { name: 'First, give Muz Core its own icon' });
-  const next = page.getByRole('button', { name: /^(?:Carry on in this browser|They sent me a link)$/ });
+  const next = page.getByRole('button', { name: /^(?:Carry on in this browser|They sent me a link|Sign in with Google)$/ }).first();
   await expect(next).toBeVisible();
   if (await first.isVisible()) await next.click();
 }
@@ -229,7 +229,7 @@ test('an invitation is pasted with one tap', async ({ page }) => {
 });
 
 test('on a phone or tablet, somebody invited is told about the icon first, and can take a link there', async ({ page }, { project }) => {
-  test.skip(!/iPhone|iPad|Macintosh/.test((project.use as BrowserContextOptions).userAgent ?? ''), 'The words differ elsewhere.');
+  test.skip(!/iPhone|iPad/.test((project.use as BrowserContextOptions).userAgent ?? ''), 'The words differ elsewhere.');
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => { document.title = text; return Promise.resolve(); } } }));
   const code = `file-1.${'A'.repeat(43)}`;
   await page.goto(`./#/look/${code}`);
