@@ -6,6 +6,7 @@ The number is the version of the app and of the core. An app takes a new core ve
 - **Setup no longer asks for a made-up item or a backup file.** It asks whether you've used the app before. If not, you choose a passphrase and connect Google Drive, which then backs up and syncs by itself.
 - **On another device, or after removing the app, tap Yes, get my data.** Sign in to Google, type the passphrase you already use, once, and your data is there with syncing on. If nothing synced before, you choose one of the backups in Google Drive.
 - **Beside the passphrase box you see whose passphrase it is,** when that device last shared its data, and which Google account it's in. **Use another Google account** is right there.
+- **Starting again with a lost passphrase takes one tap.** **I don't have that passphrase** leaves out every old install at once. Their sync files go to Google Drive's bin, and their backups stay.
 - **Connect Google Drive is at the top of the Backup screen** until it's connected, and no longer under More options.
 - **Your own passphrase is easier to put in.** Your device can fill it in the first box with Face ID, and then you don't have to type it again. The button for your own is above the boxes.
 - **After adding the app again, you can show people what's on this device.** People who can look has a button for it. They don't have to choose the file again.

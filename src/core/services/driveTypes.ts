@@ -63,7 +63,7 @@ export interface SyncStatus {
 /** What turning syncing on came to. `needs` is something only the user can give. */
 export type StartAnswer =
   | { isDone: true }
-  | { needs: 'passphrase'; /** Such as `iPad`. */ device: string; deviceId: string; /** When it last sent something. An old one may be from before the app was removed. */ sharedAt: Timestamp }
+  | { needs: 'passphrase'; /** Such as `iPad`. */ device: string; deviceId: string; /** Every device whose files this one can't open, and when each last sent something. An old one may be from before the app was removed. */ locked: { device: string; sharedAt: Timestamp }[] }
   | { needs: 'choice'; /** What the other devices have. */ counts: Record<string, number> }
   /** This device has no passphrase, and there is nothing from another device that one would open. */
   | { needs: 'new-passphrase' }
@@ -75,8 +75,8 @@ export interface StartAnswers {
   passphrase?: string;
   /** Leaves the old account's devices behind. */
   isNewAccount?: boolean;
-  /** Bins the sync files of this device, whose passphrase the user no longer has. */
-  leaveOut?: string;
+  /** Bins the sync files of every device whose passphrase the user no longer has. After several old installs, each can have had its own. */
+  leaveOutLocked?: boolean;
 }
 /** Keeps this device the same as the user's others. */
 export interface DriveSync {

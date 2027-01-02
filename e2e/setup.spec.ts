@@ -51,7 +51,7 @@ test('the app added again gets its data from what the others sync', async ({ pag
   await getMyData(again);
   await expect(again.getByText('Your data is in this Google Drive.')).toBeVisible();
   // In the wrong account, or from a device that is long gone, the passphrase would never be right.
-  await expect(again.getByText(/last shared its data .* in the Google account made-up/)).toBeVisible();
+  await expect(again.getByText(/last shared/)).toBeVisible();
   await again.getByRole('button', { name: 'Use another Google account' }).click();
   await goThroughGoogle(again, again.getByRole('button', { name: 'Sign in to Google' }));
   await again.getByLabel(/^The passphrase .* uses$/).fill(PASSPHRASE);
@@ -67,6 +67,13 @@ test('the app added again gets its data from what the others sync', async ({ pag
   await choosePassphrase(mistaken, 'words from another device');
   await goThroughGoogle(mistaken, mistaken.getByRole('button', { name: 'Connect Google Drive' }));
   await expect(mistaken.getByText('Your data is in this Google Drive.')).toBeVisible();
+
+  // The passphrase is lost, and two old installs have files there.
+  await mistaken.getByRole('button', { name: 'I don’t have that passphrase' }).click();
+  await expect(mistaken.getByRole('alertdialog').getByRole('listitem')).toHaveCount(2);
+  await mistaken.getByRole('button', { name: 'Leave them out' }).click();
+  await allSet(mistaken);
+  await expect(mistaken.getByText('Syncing is on.')).toBeVisible();
   for (const one of [again, mistaken]) await one.context().close();
 });
 

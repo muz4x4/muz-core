@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { countsIn, sayCounts } from '../domain';
 import type { Drive, DriveSync, StartAnswer, StartAnswers } from '../services';
-import { Button, capitalise, Card, Dialog, formatMoment, Icon, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
+import { Button, Card, Dialog, formatMoment, Icon, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
 import { NotYours } from './BackupScreen';
 import { DriveConnect, DrivePassNeeded, HasOne, useDrivePass } from './DrivePanel';
 import { useCore, useStore, useWorkspace } from './hooks';
@@ -72,7 +72,8 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
     setIsWorking(false);
     if ('problem' in answer) return setProblem(answer.problem);
     // A passphrase is kept only once it has opened something, so that a wrong one can be typed again.
-    setGiven(answers);
+    const { leaveOutLocked: _done, ...kept } = answers;
+    setGiven(kept);
     if ('needs' in answer && answer.needs === 'new-passphrase') return setup?.onNothing();
     setAsked('needs' in answer ? answer : null);
     if ('isDone' in answer) setup?.onDone();
@@ -89,7 +90,7 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
   if (!hasPassphrase && !setup) return <><WhatItDoes /><Note>{config.appName} locks everything it sends. If another device syncs already, use the same passphrase here.</Note><Button onClick={() => go('passphrase')}>Choose a passphrase</Button><HasOne /></>;
   if (asked?.needs === 'passphrase') {
     const whose = asked.device ? `your ${asked.device}` : 'your other device';
-    return <>{setup && <Message tone="good"><strong>Your data is in this Google Drive.</strong> Type the passphrase that {whose} uses to get it.</Message>}<WhoseLock drive={drive} whose={whose} sharedAt={asked.sharedAt} isWorking={isWorking} /><Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} isWorking={isWorking} onLeaveOut={() => start({ leaveOut: asked.deviceId })} />{cancel}</Unlock></>;
+    return <>{setup && <Message tone="good"><strong>Your data is in this Google Drive.</strong> Type the passphrase that {whose} uses to get it.</Message>}<WhoseLock drive={drive} whose={whose} locked={asked.locked} isWorking={isWorking} /><Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} locked={asked.locked} isWorking={isWorking} onLeaveOut={() => start({ leaveOutLocked: true })} />{cancel}</Unlock></>;
   }
   if (asked?.needs === 'choice') {
     return (
@@ -140,14 +141,20 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
   );
 }
 
+type Locked = Extract<StartAnswer, { needs: 'passphrase' }>['locked'];
+const LockedList = ({ locked }: { locked: Locked }) => (
+  <ul style={{ margin: 0, paddingLeft: 20 }}>{locked.map(({ device, sharedAt }, place) => <li key={place}><strong>{device || 'Another device'}</strong>, last shared {formatMoment(sharedAt)}</li>)}</ul>
+);
+
 /** Devices sync only within one account, and an old copy of the app can still have its files there. */
-function WhoseLock({ drive, whose, sharedAt, isWorking }: { drive: Drive | null; whose: string; sharedAt: number; isWorking: boolean }) {
+function WhoseLock({ drive, whose, locked, isWorking }: { drive: Drive | null; whose: string; locked: Locked; isWorking: boolean }) {
   const email = drive?.state.get().email;
   return (
     <Card>
       <div style={{ display: 'grid', gap: 10, overflowWrap: 'anywhere' }}>
-        <p><strong>{capitalise(whose)}</strong> last shared its data {formatMoment(sharedAt)}{email && <>, in the Google account <strong>{email}</strong></>}.</p>
-        <p style={{ color: 'var(--muted)' }}>If you’ve removed the app from it since, it needs the passphrase from before. If that’s the wrong account, change it here.</p>
+        {email && <p>Signed in as <strong>{email}</strong>, where these have data:</p>}
+        <LockedList locked={locked} />
+        <p style={{ color: 'var(--muted)' }}>If you’ve removed the app from {whose} since, it needs the passphrase from before. If that’s the wrong account, change it here.</p>
         <Button look="raised" disabled={isWorking} onClick={() => void drive?.disconnect()}>Use another Google account</Button>
       </div>
     </Card>
@@ -166,16 +173,22 @@ function Unlock({ label, passphrase, problem, isWorking, onChange, onDone, child
 }
 
 /** For a passphrase that was lost, or a device that is gone. */
-function NoPassphrase({ whose, isWorking, onLeaveOut }: { whose: string; isWorking: boolean; onLeaveOut(): Promise<unknown> }) {
+function NoPassphrase({ whose, locked, isWorking, onLeaveOut }: { whose: string; /** All that would go, if it's more than this one. */ locked?: Locked; isWorking: boolean; onLeaveOut(): Promise<unknown> }) {
   const [isAsking, setIsAsking] = useState(false);
   return (
     <>
-      <Button look="link" disabled={isWorking} onClick={() => setIsAsking(true)}>I don’t have that passphrase</Button>
+      <Button look={locked ? 'raised' : 'link'} disabled={isWorking} onClick={() => setIsAsking(true)}>I don’t have that passphrase</Button>
       {isAsking && (
         <Dialog label="Without the passphrase">
           <p><strong>If you still use {whose}:</strong> open the app there, choose a new passphrase under Backup, and type that one here.</p>
-          <p><strong>If you don’t:</strong> leave it out. Its two sync files go to the bin in your Google Drive. Its backups stay, and so does any data on it.</p>
-          <Button look="danger" disabled={isWorking} onClick={() => void onLeaveOut().finally(() => setIsAsking(false))}>{isWorking ? 'Working…' : 'Leave it out'}</Button>
+          {locked && locked.length > 1 ? (
+            <>
+              <p><strong>If you don’t:</strong> leave these out.</p>
+              <LockedList locked={locked} />
+              <p>Their sync files go to the bin in your Google Drive. Their backups stay, and so does any data on them.</p>
+            </>
+          ) : <p><strong>If you don’t:</strong> leave it out. Its two sync files go to the bin in your Google Drive. Its backups stay, and so does any data on it.</p>}
+          <Button look="danger" disabled={isWorking} onClick={() => void onLeaveOut().finally(() => setIsAsking(false))}>{isWorking ? 'Working…' : locked && locked.length > 1 ? 'Leave them out' : 'Leave it out'}</Button>
           <Button look="link" disabled={isWorking} onClick={() => setIsAsking(false)}>Cancel</Button>
         </Dialog>
       )}
