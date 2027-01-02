@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { besideTheAppHere, countRecords, describeCounts, installReasonHere, installStepsHere, isIconApartHere } from '../domain';
 import type { Drive, DriveShowing } from '../services';
-import { Button, Card, Choice, Message, More, Note, Page, Row, Rows, ScreenHeader } from '../ui';
+import { Button, Card, Choice, Message, More, Note, Page, Row, Rows, ScreenHeader, StepPictures } from '../ui';
 import { BackupButton } from './BackupScreen';
 import { ClockWarning } from './ClockWarning';
 import { useDriveList } from './DriveCopies';
@@ -18,6 +18,8 @@ import { TurnOn } from './SyncScreen';
  * The steps, as `setup/<step>`. They are in the address because signing in to Google opens the app afresh. Somebody new
  * goes from `start` to `passphrase`, `words` or `own`, and `drive`. Somebody who has used the app before goes to `where`, `back`
  * or `file`, and `drive`. Each asks one thing.
+ *
+ * Without a passphrase, and with Google Drive, there is nothing to ask: `drive` signs in, and what is there says whether the user is new.
  */
 const STEPS = { icon: IconStep, start: StartStep, where: WhereStep, passphrase: PassphraseStep, words: WordsStep, own: OwnStep, back: BackStep, backups: BackupsStep, file: FileStep, drive: DriveStep };
 type Step = keyof typeof STEPS;
@@ -44,15 +46,28 @@ function useFirstStep(): Step {
   const { backups, real, kinds } = useCore();
   const hasPassphrase = useStore(backups.hasPassphrase);
   const isEmpty = countRecords(useStore(real).data, kinds) === 0;
-  return hasPassphrase ? 'drive' : isEmpty ? 'start' : 'passphrase';
+  const isShort = useIsShort();
+  return isShort || hasPassphrase ? 'drive' : isEmpty ? 'start' : 'passphrase';
 }
 
-function useFinish(): () => void {
+function useFinish(): (screen?: string) => void {
   const { setSetup } = useCore();
-  return () => {
+  return (screen = '') => {
     setSetup('done');
-    goInstead('');
+    goInstead(screen);
   };
+}
+
+const useIsShort = (): boolean => {
+  const { backups, drive } = useCore();
+  return !backups.isEncrypted && drive !== null;
+};
+const SHORT = [{ icon: 'user', name: 'Google' }, { icon: 'flag', name: 'Done' }] as const;
+const WITH_ICON = [{ icon: 'add', name: 'Icon' }, ...SHORT] as const;
+/** Where the user is in the short setup. The longer one has too many ways through it for a picture. */
+function Progress({ now }: { now: (typeof WITH_ICON)[number]['name'] }) {
+  const steps = installStepsHere().length > 0 ? WITH_ICON : SHORT;
+  return useIsShort() && <StepPictures steps={steps} now={steps.findIndex(({ name }) => name === now)} />;
 }
 
 const Title = ({ children }: { children: ReactNode }) => <h2 style={{ fontSize: 24 }}>{children}</h2>;
@@ -66,6 +81,7 @@ function IconStep() {
   if (steps.length === 0) return <><Title>The app has its own icon</Title><Message tone="good">You opened it from its icon, so this step is done.</Message><Button onClick={() => next(afterIcon)}>Next</Button></>;
   return (
     <>
+      <Progress now="Icon" />
       <Title>First, give the app its own icon</Title>
       <IconSteps />
       <Button look={isIconApartHere() ? 'link' : 'raised'} onClick={() => next(afterIcon)}>Skip this and carry on here</Button>
@@ -112,7 +128,7 @@ function PassphraseStep() {
       <Title>Which passphrase would you like?</Title>
       <p>It locks your backups, so only you can open them.</p>
       <PassphraseChoice onChoose={next} />
-      <Button look="link" onClick={finish}>Not now</Button>
+      <Button look="link" onClick={() => finish()}>Not now</Button>
       <Note>Nothing is backed up{drive?.sync && ' or synced'} until you choose one.</Note>
       <Why>
         <p>Your backups leave this device. The passphrase locks them first, so nobody else can read them{drive && ', not even Google'}. {config.appName} doesn’t ask for it every day, only on another device or when you bring data back.</p>
@@ -167,8 +183,8 @@ function BackupsStep() {
 }
 
 function FromBackups({ drive }: { drive: Drive }) {
-  const { email } = useStore(drive.state);
-  const { isOn } = useStore(drive.state);
+  const { email, isOn } = useStore(drive.state);
+  const isShort = useIsShort();
   /** One is open, so the other ways on would be in the way. */
   const [isChosen, setIsChosen] = useState(false);
   return (
@@ -182,7 +198,7 @@ function FromBackups({ drive }: { drive: Drive }) {
             {drive.sync && <Row title="Look again" detail="If it’s on another device, first open the app there, and turn on Syncing in its Settings" onClick={() => goInstead('setup', 'back')} />}
             <Row title="Use another Google account" detail={email ? `You’re signed in as ${email}` : undefined} onClick={() => void drive.disconnect().then(() => goInstead('setup', 'back'))} />
             <Row title="I saved a backup file" onClick={() => next('file')} />
-            <Row title="Start new instead" detail="What is in Google Drive stays there" onClick={() => next('passphrase')} />
+            <Row title="Start new instead" detail="What is in Google Drive stays there" onClick={() => next(isShort ? 'drive' : 'passphrase')} />
           </Rows>
         </>
       )}
@@ -210,6 +226,7 @@ function WithDrive({ drive }: { drive: Drive }) {
   const syncing = useSyncing(drive);
   const finish = useFinish();
   const [isSkipped, setIsSkipped] = useState(false);
+  if (!isOn && !backups.isEncrypted) return <ShortIntro drive={drive} hasUnsaved={hasUnsaved} />;
   if (!isOn) {
     return (
       <>
@@ -217,15 +234,35 @@ function WithDrive({ drive }: { drive: Drive }) {
         <p>{config.appName} then backs up by itself{drive.sync && ', and keeps your other devices the same'}. If you lose this device, you can get everything back.</p>
         <DriveSignIn look="primary" drive={drive} label="Connect Google Drive" />
         {hasUnsaved && <BackupButton look="raised" label="Back up to a file instead" />}
-        <Button look="raised" onClick={finish}>Not now</Button>
+        <Button look="raised" onClick={() => finish()}>Not now</Button>
         <Note>Your data then stays only on this device. To connect later, tap the light at the top.</Note>
-        <Why><p>It costs nothing, and uses a little of the space in your own Google Drive. {backups.isEncrypted && 'Everything is locked with your passphrase before it goes. '}The app can see only the files that Muz’s apps made there.</p></Why>
+        <Why><p>It costs nothing, and uses a little of the space in your own Google Drive. Everything is locked with your passphrase before it goes. The app can see only the files that Muz’s apps made there.</p></Why>
       </>
     );
   }
-  if (pass !== 'ready') return <><Title>Connect Google Drive</Title><DrivePassNeeded drive={drive} pass={pass} why="Reconnect to go on." /><Button look="link" onClick={finish}>Not now</Button></>;
-  if (syncing?.status.isOffered && !isSkipped) return <TurnOn syncing={syncing} setup={{ title: 'Google Drive is connected', onDone: () => undefined, onNothing: () => next('passphrase'), skip: 'Carry on without syncing', onSkip: () => setIsSkipped(true) }} />;
+  if (pass !== 'ready') return <><Progress now="Google" /><Title>Connect Google Drive</Title><DrivePassNeeded drive={drive} pass={pass} why="Reconnect to go on." /><Button look="link" onClick={() => finish()}>Not now</Button></>;
+  if (syncing?.status.isOffered && !isSkipped) return <><Progress now="Google" /><TurnOn syncing={syncing} setup={{ title: 'Google Drive is connected', onDone: () => undefined, onNothing: () => next('passphrase'), skip: 'Carry on without syncing', onSkip: () => setIsSkipped(true) }} /></>;
   return <Connected drive={drive} isSynced={syncing?.isOn ?? false} />;
+}
+
+/** All there is to read before the one thing to do. */
+function ShortIntro({ drive, hasUnsaved }: { drive: Drive; hasUnsaved: boolean }) {
+  const { config } = useCore();
+  const finish = useFinish();
+  const part = (title: string, text: string) => <div><h3 style={{ marginBottom: 3, fontSize: 15, color: 'var(--accent)' }}>{title}</h3><p>{text}</p></div>;
+  return (
+    <>
+      <Progress now="Google" />
+      <Title>Set up your own data</Title>
+      {part('What you’ll do', 'Choose your Google account. If Google asks, tap Approve, Allow or Continue.')}
+      {part('After this', `Your data backs up by itself to your own Google Drive${drive.sync ? ', and stays the same on all your devices. If you’ve used the app before, your data comes back' : ''}.`)}
+      {part('Good to know', `There’s no passphrase, so Google could read what you keep in ${config.appName}. Don’t keep anything private here.`)}
+      <DriveSignIn look="primary" drive={drive} label="Continue with Google" />
+      {hasUnsaved && <BackupButton look="raised" label="Back up to a file instead" />}
+      <Button look="raised" onClick={() => finish()}>Keep data on this device only</Button>
+      <Button look="link" onClick={() => next('file')}>Open a backup file instead</Button>
+    </>
+  );
 }
 
 function Connected({ drive, isSynced }: { drive: Drive; isSynced: boolean }) {
@@ -233,11 +270,14 @@ function Connected({ drive, isSynced }: { drive: Drive; isSynced: boolean }) {
   const { data } = useStore(real);
   const { email } = useStore(drive.state);
   const isEmpty = countRecords(data, kinds) === 0;
+  const isShort = useIsShort();
+  const finish = useFinish();
+  const onOthers = isShort ? 'On your other devices, tap Set up my own data and choose the same Google account. Your data comes by itself.' : 'On your other devices, set the app up with the same Google account and passphrase.';
   return (
-    <AllSet>
+    <AllSet next={isShort && drive.showing && <Button look="raised" onClick={() => finish('people')}>Invite someone to look</Button>}>
       <Card>
         <p style={{ overflowWrap: 'anywhere' }}>{!isEmpty && <><strong>{describeCounts(data, kinds)}</strong> on this device. </>}Each change goes to your Google Drive by itself{email && `. You’re signed in as ${email}`}.</p>
-        {drive.sync && <p style={{ marginTop: 8, color: 'var(--muted)' }}>{isSynced ? 'Syncing is on. On your other devices, set the app up with the same Google account and passphrase.' : 'Syncing is off on this device. You can turn it on in Settings.'}</p>}
+        {drive.sync && <p style={{ marginTop: 8, color: 'var(--muted)' }}>{isSynced ? `Syncing is on. ${onOthers}` : 'Syncing is off on this device. You can turn it on in Settings.'}</p>}
       </Card>
       {isEmpty && <OtherBackups drive={drive} />}
       {drive.showing && <StillLooking showing={drive.showing} />}
@@ -264,6 +304,7 @@ function StillLooking({ showing }: { showing: DriveShowing }) {
   return isStale && <><Message tone="warning"><strong>People you let in don’t see changes from this device yet.</strong> They still see what another device, or the app before you added it again, showed them.</Message><Button look="raised" onClick={() => go('people')}>See who can look</Button></>;
 }
 
-function AllSet({ children }: { children: ReactNode }) {
-  return <><Title>You’re all set</Title>{children}<Button onClick={useFinish()}>Finish</Button></>;
+function AllSet({ children, next: after }: { children: ReactNode; /** What else the user may want now. */ next?: ReactNode }) {
+  const finish = useFinish();
+  return <><Progress now="Done" /><Title>You’re all set</Title>{children}<Button onClick={() => finish()}>{after ? 'Go to my data' : 'Finish'}</Button>{after}</>;
 }

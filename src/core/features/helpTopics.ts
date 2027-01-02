@@ -43,12 +43,13 @@ export function coreTopics({ encrypt, drive, files, sync, showing, isDriveOn, wh
           'Each backup is locked with your passphrase before it leaves this device. A lost passphrase can’t be recovered.',
           'This device knows only the passphrase it uses now. A backup from another device, or from before you changed it, asks for the one it was locked with.',
         ] }] : []),
-        ...(drive ? [{ title: 'After removing the app, or on another device', points: [`Add the app, tap Set up, then Yes, get my data back, then In Google Drive. Sign in with the same Google account${encrypt ? ', and type the passphrase you used before' : ''}.`] }] : []),
+        ...(drive ? [{ title: 'After removing the app, or on another device', points: [encrypt ? 'Add the app, tap Set up, then Yes, get my data back, then In Google Drive. Sign in with the same Google account, and type the passphrase you used before.' : 'Add the app, tap Set up, and continue with the same Google account. Your data comes back by itself.'] }] : []),
+        ...(!encrypt ? [{ title: 'Who could read it', points: [`Nothing locks your data. Anyone who gets a backup file${drive ? ', or into your Google account,' : ''} can read it, so don’t keep anything private in this app.`] }] : []),
         { title: 'An icon of its own', points: [`${whyInstall} You still need backups.`] },
       ],
     },
     ...(drive && sync ? [syncHelp(encrypt, files)] : []),
-    ...(drive && showing ? [showingHelp(files, showing === 'open')] : []),
+    ...(drive && showing ? [showingHelp(files, showing === 'open', encrypt)] : []),
     {
       title: 'Updates',
       simple: [
@@ -90,7 +91,7 @@ const driveHelp = (files: CoreConfig['files'], isLocked: boolean, isSynced: bool
   ) },
 ];
 
-const showingHelp = (files: CoreConfig['files'], isOpen: boolean): HelpTopic => ({
+const showingHelp = (files: CoreConfig['files'], isOpen: boolean, encrypt: boolean): HelpTopic => ({
   title: 'Letting others look',
   simple: [
     'You can let other people see everything you have here. They can’t change any of it.',
@@ -101,7 +102,7 @@ const showingHelp = (files: CoreConfig['files'], isOpen: boolean): HelpTopic => 
     { title: 'If you show yours', points: some(
       'You can let in as many people as you like, up to Google’s limit of 600 email addresses. They all see the same.',
       'Your changes go a few seconds after you make them, while the app is open and online.',
-      isOpen ? 'The copy they see isn’t locked with your passphrase. Google’s sharing protects it, as with any file you share in Google Drive. Your own data, syncing and backups stay locked.'
+      isOpen ? `The copy they see isn’t locked${encrypt ? ' with your passphrase' : ''}. Google’s sharing protects it, as with any file you share in Google Drive.${encrypt ? ' Your own data, syncing and backups stay locked.' : ''}`
         : 'It’s locked with a key of its own, which is in the link. Your passphrase stays yours. Google lets in only the accounts you chose, so the link alone opens nothing.',
       'If you block or remove someone, the app takes your data off their device when it’s next online. It can’t undo what they’ve already seen or saved.',
       'Let back in undoes a block. They may have to choose your file once more, so send them the message it shows.',
@@ -185,8 +186,8 @@ export function coreAnswers({ appName, encrypt, drive, isDriveOn }: HelpFor): He
     ] },
     { id: 'new-device', title: 'I have a new device', points: some(
       'On the old device, check that the backup light is green.',
-      `On the new one, open ${appName} and tap Restore.`,
-      drive ? 'Sign in to the same Google account, or choose the file you saved. Then choose the newest backup.' : 'Choose the file you saved.',
+      `On the new one, open ${appName} and tap Set up${encrypt || !drive ? ', then Yes, get my data back' : ''}.`,
+      !drive ? 'Choose the file you saved.' : encrypt ? 'Sign in to the same Google account, or choose the file you saved.' : 'Continue with the same Google account. Your data comes by itself, or you choose a backup.',
       encrypt && 'Type the passphrase that the old device used.',
       'Keep the old device as it is until everything is on the new one.',
     ) },

@@ -26,7 +26,7 @@ const layerRules = Object.entries(LAYERS).map(([layer, allowed]) => ({
 }));
 
 export default tseslint.config(
-  { ignores: ['dist', 'builds', 'node_modules', 'public', 'test-results'] },
+  { ignores: ['dist', 'dist-locked', 'builds', 'node_modules', 'public', 'test-results'] },
   ...tseslint.configs.strict,
   {
     files: ['src/**/*.{ts,tsx}'],

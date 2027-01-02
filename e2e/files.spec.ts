@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
 import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
 import { pretendSignIn } from './pretendSignIn';
+import { LOCKED_APP } from './googleSteps';
 import { serveGoogle } from './pretendServer';
 import { addItem, choosePassphrase, PASSPHRASE, skipSetup, openRestore } from './steps';
 
-test.use({ serviceWorkers: 'block', bypassCSP: true });
+test.use({ baseURL: LOCKED_APP, serviceWorkers: 'block', bypassCSP: true });
 
 const goTo = (page: Page, screen: string) => page.evaluate((name) => { location.hash = `#/${name}`; }, screen);
 
@@ -35,7 +36,7 @@ test('attaches a file, sends it in parts, and another device gets it back', asyn
   expect(google.in('muz-core', 'file').map(({ bytes }) => bytes.length)).toEqual([contents.length + 3 * 16]);
   expect(google.sessions.size).toBe(1);
 
-  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block', bypassCSP: true })).newPage();
+  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block', bypassCSP: true, baseURL: LOCKED_APP })).newPage();
   await Promise.all([server.use(other), pretendSignIn(other)]);
   await other.goto('./');
   await openRestore(other);

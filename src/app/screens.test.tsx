@@ -36,8 +36,8 @@ afterEach(() => {
   for (const clock of clocks.splice(0)) clearInterval(clock);
 });
 
-const start = (kinds: RecordKinds = records, version = '1.0.0') => startCore({
-  drivePlugin, config: { ...config, repoName }, kinds: Object.assign({}, kinds, ...extras.map((extra) => extra.kinds)), version, updates: createUpdates(repoName, version, () => false), demo, isUnsavedScreen: () => holdsWork(currentRoute().screen),
+const start = (kinds: RecordKinds = records, version = '1.0.0', encrypt = config.encrypt) => startCore({
+  drivePlugin, config: { ...config, repoName, encrypt }, kinds: Object.assign({}, kinds, ...extras.map((extra) => extra.kinds)), version, updates: createUpdates(repoName, version, () => false), demo, isUnsavedScreen: () => holdsWork(currentRoute().screen),
 });
 const show = (core: Core) => act(async () => void render(<CoreContext value={core}><App /></CoreContext>));
 async function started() {
@@ -281,7 +281,7 @@ it('shows old data in a plain list when an update failed, with backup but no edi
   await userEvent.click(screen.getByRole('button', { name: /^Bike service/ }));
   expect(screen.getByText('Amount: 180')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Back up' }));
-  expect(screen.getByRole('button', { name: 'Back up to a file instead' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Back up to a file instead' })).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'More options' }));
   expect(screen.queryByText(/[Rr]estore/)).toBeNull();
 });
@@ -293,7 +293,7 @@ it('shows what can still be read of damaged data, and lets it be kept', async ()
   if (!document) throw new Error('Nothing saved');
   Object.assign(document.records['items']?.['bike'] ?? {}, { amount: Infinity, savedAt: Infinity });
   await database.put('data', document, 'current');
-  await show(await start());
+  await show(await start(records, '1.0.0', true));
   expect(screen.getByRole('alert').textContent).toBe('One item has an amount that can’t be read.');
   await userEvent.click(screen.getByRole('button', { name: /^Bike service/ }));
   expect(screen.getByText(/^Saved at: /)).toBeTruthy();

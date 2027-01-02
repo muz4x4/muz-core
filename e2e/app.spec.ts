@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { config } from '../src/app/config';
 import { addItem, backToList, choosePassphrase, PASSPHRASE, pastTheIcon, skipSetup } from './steps';
 
 /** Fails a test if the page breaks its own security policy, asks another site for anything, or throws. */
@@ -26,11 +27,12 @@ test('a new user sets up, makes a first backup through the share sheet, and the 
   await expect(page.getByText('This is a test app')).toBeVisible();
   await page.getByRole('button', { name: /^Set up/ }).click();
   // It is open from its own icon already, so that isn't asked for.
-  await expect(page.getByRole('heading', { name: 'Have you used Muz Core before?' })).toBeVisible();
-  await page.getByRole('button', { name: /^No, start new/ }).click();
-  await choosePassphrase(page);
-  await expect(page.getByRole('button', { name: 'Connect Google Drive' })).toBeVisible();
-  await page.getByRole('button', { name: 'Not now' }).click();
+  await expect(page.getByRole('heading', { name: /^(Have you used Muz Core before\?|Set up your own data)$/ })).toBeVisible();
+  if (config.encrypt) {
+    await page.getByRole('button', { name: /^No, start new/ }).click();
+    await choosePassphrase(page);
+  }
+  await page.getByRole('button', { name: /^(Not now|Keep data on this device only)$/ }).click();
   await addItem(page, 'Hat', '');
   await expect(light(page)).toHaveAccessibleName('Backup: changes not backed up');
   await light(page).click();
@@ -101,6 +103,14 @@ test('selects several and deletes them, and undo brings them back', async ({ pag
   await expect(page.getByText('Welcome to Muz Core')).toBeVisible();
 });
 
+/** From the first question of setup, whichever one the app starts with. */
+async function toTheFile(page: Page): Promise<void> {
+  if (!config.encrypt && config.drive) return page.getByRole('button', { name: 'Open a backup file instead' }).click();
+  await page.getByRole('button', { name: /^Yes, get my data/ }).click();
+  const inFile = page.getByRole('button', { name: /^In a backup file/ });
+  if (config.drive) await inFile.click();
+}
+
 test('backs up to a file, and restores it over later changes', async ({ page }) => {
   // The share sheet can't be tested here, so the file is downloaded, as on a computer.
   await page.addInitScript(() => Object.defineProperty(navigator, 'canShare', { value: undefined }));
@@ -108,8 +118,10 @@ test('backs up to a file, and restores it over later changes', async ({ page }) 
   await skipSetup(page);
   await addItem(page, 'Hat', '20');
   await light(page).click();
-  await page.getByRole('button', { name: 'Back up to a file instead' }).click();
-  await choosePassphrase(page);
+  if (config.encrypt) {
+    await page.getByRole('button', { name: 'Back up to a file instead' }).click();
+    await choosePassphrase(page);
+  }
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Back up to a file instead' }).click();
   const file = await downloading;
@@ -120,7 +132,7 @@ test('backs up to a file, and restores it over later changes', async ({ page }) 
   await question.getByRole('button', { name: 'Yes, it saved' }).click();
   await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
   const text = readFileSync(await file.path(), 'utf8');
-  expect(text).not.toContain('Hat');
+  if (config.encrypt) expect(text).not.toContain('Hat');
 
   await backToList(page);
   await addItem(page, 'Added later', '5');
@@ -134,18 +146,19 @@ test('backs up to a file, and restores it over later changes', async ({ page }) 
   await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
   await expect(page.getByText('Added later')).toBeHidden();
 
-  // A new device asks for the passphrase.
+  // A new device asks for the passphrase, if there is one.
   await page.evaluate(async () => { for (const { name = '' } of await indexedDB.databases()) indexedDB.deleteDatabase(name); });
   await page.reload();
   await page.getByRole('button', { name: /^Set up/ }).click();
   await pastTheIcon(page);
-  await page.getByRole('button', { name: /^Yes, get my data/ }).click();
-  await page.getByRole('button', { name: /^In a backup file/ }).click();
+  await toTheFile(page);
   await page.getByLabel('Backup file').setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/octet-stream', buffer: Buffer.from(text) });
-  await page.getByLabel('Passphrase for this backup').fill(PASSPHRASE);
-  await page.getByRole('button', { name: 'Unlock and check' }).click();
+  if (config.encrypt) {
+    await page.getByLabel('Passphrase for this backup').fill(PASSPHRASE);
+    await page.getByRole('button', { name: 'Unlock and check' }).click();
+  }
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await page.getByRole('button', { name: 'Not now' }).click();
+  await page.getByRole('button', { name: /^(Not now|Keep data on this device only|Finish)$/ }).click();
   await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
 });
 

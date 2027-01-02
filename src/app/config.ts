@@ -7,9 +7,10 @@ export const config: CoreConfig = {
   description: 'A simple list that stays on your device. A test app for the parts Muz’s apps share.',
   logo: 'icon.svg',
   themeColour: '#15161c',
-  encrypt: true,
+  // Muz chose no passphrase here on 2 January 2027, because nothing in this app is private. An app for money or health keeps it.
+  encrypt: false,
   drive: true,
-  files: 'locked',
+  files: 'open',
   sync: true,
   showing: 'open',
   // Shared with Muz Portfolio and Muz Spend Analyser. Public by design: Google accepts it only from addresses on its list.

@@ -3,6 +3,8 @@ import type { PretendGoogle } from '../src/core/drive/pretendGoogle';
 import { addItem, choosePassphrase, PASSPHRASE, skipSetup } from './steps';
 
 /** Steps for a pretend Google, which several tests share. */
+/** Muz Core built with a passphrase, as most apps with private data have. */
+export const LOCKED_APP = 'http://localhost:4174/muz-core/';
 const HEADERS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
 /** `answers` is what the sign-in page says each time, in order. The last one stays. */
 export async function pretend(page: Page, google: PretendGoogle, answers: Record<string, string>[] = [{ access_token: 'good-pass', expires_in: '3600' }]) {

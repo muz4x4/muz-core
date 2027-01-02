@@ -132,7 +132,8 @@ export async function createBackups(config: CoreConfig, kinds: RecordKinds, sett
       await keepLock(next);
     },
     sealNote: (note) => sealNote(note, lockToUse()),
-    openNote: (note) => openNote(note, config.encrypt ? lock : null),
+    /** An app that no longer locks what it sends still has notes in Drive from when it did. */
+    openNote: async (note) => (config.encrypt ? openNote(note, lock) : ((await openNote(note, null)) ?? (lock && openNote(note, lock)))),
     async prepareRollback({ document, madeAt, toFormats }, files) {
       const used = lockToUse();
       const { formats, records, savedBy } = document;

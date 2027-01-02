@@ -1,10 +1,10 @@
 import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
 import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
-import { connect, goThroughGoogle, light, moreOptions, pretend } from './googleSteps';
+import { connect, goThroughGoogle, light, LOCKED_APP, moreOptions, pretend } from './googleSteps';
 import { addItem, backToList, PASSPHRASE, openRestore } from './steps';
 
 /** A pretend Google, so this is no proof of the real one. The service worker is off, because it would hide requests from the tests. */
-test.use({ serviceWorkers: 'block' });
+test.use({ baseURL: LOCKED_APP, serviceWorkers: 'block' });
 
 const problems = new WeakMap<Page, string[]>();
 test.beforeEach(({ page }) => {
@@ -50,7 +50,7 @@ test('connects, backs up, and a new device restores it with the passphrase', asy
   await expect(page.getByText('Removes', { exact: true })).toBeVisible();
   await expect(page.getByRole('definition').filter({ hasText: /^Scarf$/ })).toBeVisible();
 
-  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
+  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block', baseURL: LOCKED_APP })).newPage();
   await pretend(other, google);
   await other.goto('./');
   await openRestore(other);
@@ -183,7 +183,7 @@ test('says what went wrong, and the screens fit at 320 points', async ({ page })
 
 test('a backup locked with another passphrase asks for it where it can be seen, below a long list', async ({ page, browser }, { project }) => {
   const google = createPretendGoogle();
-  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block' })).newPage();
+  const other = await (await browser.newContext({ ...project.use as BrowserContextOptions, serviceWorkers: 'block', baseURL: LOCKED_APP })).newPage();
   await pretend(other, google);
   await connect(other, 'four quite different words');
   await other.getByRole('button', { name: 'Back up now' }).click();
