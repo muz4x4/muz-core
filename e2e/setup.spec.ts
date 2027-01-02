@@ -50,6 +50,10 @@ test('the app added again gets its data from what the others sync', async ({ pag
   const again = await addAgain(browser, project.use, google);
   await getMyData(again);
   await expect(again.getByText('Your data is in this Google Drive.')).toBeVisible();
+  // In the wrong account, or from a device that is long gone, the passphrase would never be right.
+  await expect(again.getByText(/last shared its data .* in the Google account made-up/)).toBeVisible();
+  await again.getByRole('button', { name: 'Use another Google account' }).click();
+  await goThroughGoogle(again, again.getByRole('button', { name: 'Sign in to Google' }));
   await again.getByLabel(/^The passphrase .* uses$/).fill(PASSPHRASE);
   await again.getByRole('button', { name: 'Unlock and sync' }).click();
   await allSet(again);

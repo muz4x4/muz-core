@@ -63,7 +63,7 @@ export interface SyncStatus {
 /** What turning syncing on came to. `needs` is something only the user can give. */
 export type StartAnswer =
   | { isDone: true }
-  | { needs: 'passphrase'; /** Such as `iPad`. */ device: string; deviceId: string }
+  | { needs: 'passphrase'; /** Such as `iPad`. */ device: string; deviceId: string; /** When it last sent something. An old one may be from before the app was removed. */ sharedAt: Timestamp }
   | { needs: 'choice'; /** What the other devices have. */ counts: Record<string, number> }
   /** This device has no passphrase, and there is nothing from another device that one would open. */
   | { needs: 'new-passphrase' }

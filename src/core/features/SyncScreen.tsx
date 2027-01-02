@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { countsIn, sayCounts } from '../domain';
 import type { Drive, DriveSync, StartAnswer, StartAnswers } from '../services';
-import { Button, Card, Dialog, formatMoment, Icon, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
+import { Button, capitalise, Card, Dialog, formatMoment, Icon, Message, More, Note, Page, plural, Row, Rows, ScreenHeader, SectionTitle } from '../ui';
 import { NotYours } from './BackupScreen';
 import { DriveConnect, DrivePassNeeded, HasOne, useDrivePass } from './DrivePanel';
 import { useCore, useStore, useWorkspace } from './hooks';
@@ -55,7 +55,7 @@ interface InSetup {
 
 /** One question at a time, and only those that this device needs an answer to. */
 export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing; setup?: InSetup }) {
-  const { backups, config, real, kinds } = useCore();
+  const { backups, config, drive, real, kinds } = useCore();
   const hasPassphrase = useStore(backups.hasPassphrase) || !backups.isEncrypted;
   const here = useStore(real).data;
   const [given, setGiven] = useState<StartAnswers>({});
@@ -89,7 +89,7 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
   if (!hasPassphrase && !setup) return <><WhatItDoes /><Note>{config.appName} locks everything it sends. If another device syncs already, use the same passphrase here.</Note><Button onClick={() => go('passphrase')}>Choose a passphrase</Button><HasOne /></>;
   if (asked?.needs === 'passphrase') {
     const whose = asked.device ? `your ${asked.device}` : 'your other device';
-    return <>{setup && <Message tone="good"><strong>Your data is in this Google Drive.</strong> Type the passphrase that {whose} uses to get it. If you removed the app and added it again, that’s the passphrase from before.</Message>}<Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} isWorking={isWorking} onLeaveOut={() => start({ leaveOut: asked.deviceId })} />{cancel}</Unlock></>;
+    return <>{setup && <Message tone="good"><strong>Your data is in this Google Drive.</strong> Type the passphrase that {whose} uses to get it.</Message>}<WhoseLock drive={drive} whose={whose} sharedAt={asked.sharedAt} isWorking={isWorking} /><Unlock label={`The passphrase ${whose} uses`} passphrase={passphrase} problem={problem} isWorking={isWorking} onChange={(next) => { setPassphrase(next); setProblem(undefined); }} onDone={() => void start({ passphrase })}><NoPassphrase whose={whose} isWorking={isWorking} onLeaveOut={() => start({ leaveOut: asked.deviceId })} />{cancel}</Unlock></>;
   }
   if (asked?.needs === 'choice') {
     return (
@@ -137,6 +137,20 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
       {['lost', 'account'].includes(status.stage) && <Button look="link" disabled={isWorking} onClick={() => void sync.stop().then((refusal) => setProblem(refusal ?? undefined))}>Leave syncing off</Button>}
       <Note>Do this on each device, signed in to the same Google account{backups.isEncrypted && ' and with the same passphrase'}. Syncing isn’t a backup, because it copies mistakes too, so backups go on as before.</Note>
     </>
+  );
+}
+
+/** Devices sync only within one account, and an old copy of the app can still have its files there. */
+function WhoseLock({ drive, whose, sharedAt, isWorking }: { drive: Drive | null; whose: string; sharedAt: number; isWorking: boolean }) {
+  const email = drive?.state.get().email;
+  return (
+    <Card>
+      <div style={{ display: 'grid', gap: 10, overflowWrap: 'anywhere' }}>
+        <p><strong>{capitalise(whose)}</strong> last shared its data {formatMoment(sharedAt)}{email && <>, in the Google account <strong>{email}</strong></>}.</p>
+        <p style={{ color: 'var(--muted)' }}>If you’ve removed the app from it since, it needs the passphrase from before. If that’s the wrong account, change it here.</p>
+        <Button look="raised" disabled={isWorking} onClick={() => void drive?.disconnect()}>Use another Google account</Button>
+      </div>
+    </Card>
   );
 }
 

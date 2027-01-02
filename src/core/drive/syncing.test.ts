@@ -147,7 +147,7 @@ describe('turning it on', () => {
   it('asks for the passphrase of the other device, and refuses a wrong one', async () => {
     await (await device({ hat: { name: 'Hat', price: 10 } })).start();
     const b = await device({}, 'words from another device');
-    expect(await b.start()).toMatchObject({ needs: 'passphrase' });
+    expect(await b.start()).toMatchObject({ needs: 'passphrase', sharedAt: Math.max(...syncFiles().map(({ modifiedTime }) => Date.parse(modifiedTime))) });
     expect(await b.start({ passphrase: 'wrong words' })).toMatchObject({ problem: expect.stringContaining('passphrase') });
     expect(b.things).toEqual({});
   });

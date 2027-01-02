@@ -540,18 +540,18 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
   }
 
   /** Reads every other device. One that is damaged is left out, and joined once it has been sent again. */
-  async function openOthers(passphrase?: string): Promise<{ open: Map<string, Read>; locked: { text: string; device: string; deviceId: string } | null }> {
+  async function openOthers(passphrase?: string): Promise<{ open: Map<string, Read>; locked: { text: string; device: string; deviceId: string; sharedAt: Timestamp } | null }> {
     const kept = place();
     const me = kept && kept !== 'lost' ? kept.state.me : null;
     const found = new Map<string, Read>();
-    let newest: { text: string; device: string; deviceId: string; madeAt: Timestamp } | null = null;
+    let newest: { text: string; device: string; deviceId: string; madeAt: Timestamp; sharedAt: Timestamp } | null = null;
     let damaged: UnreadableDataError | null = null;
     for (const [id, pair] of pairsIn(await google.listSync())) {
       if (id === me) continue;
       try {
         const opened = await openPair(id, pair);
         if (opened.is === 'open') found.set(id, opened.read);
-        else if (!newest || opened.madeAt > newest.madeAt) newest = { text: opened.text, madeAt: opened.madeAt, device: pair.device, deviceId: id };
+        else if (!newest || opened.madeAt > newest.madeAt) newest = { text: opened.text, madeAt: opened.madeAt, device: pair.device, deviceId: id, sharedAt: Math.max(pair.whole?.changedAt ?? 0, pair.changes?.changedAt ?? 0) };
       } catch (error) {
         if (error instanceof DriveError && error.reason === 'gone') continue;
         if (!(error instanceof UnreadableDataError) || error instanceof NewerVersionError) throw error;
@@ -586,7 +586,7 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     const unwanted = leaveOut === undefined ? undefined : pairsIn(await google.listSync()).get(leaveOut);
     if (unwanted) await binFiles(unwanted);
     const { open: found, locked } = await openOthers(passphrase);
-    if (locked) return { needs: 'passphrase', device: locked.device, deviceId: locked.deviceId };
+    if (locked) return { needs: 'passphrase', device: locked.device, deviceId: locked.deviceId, sharedAt: locked.sharedAt };
     if (!canLock()) return { needs: 'new-passphrase' };
 
     const { data } = real.get();
