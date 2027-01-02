@@ -25,7 +25,10 @@ One person changes things, on any of their own devices. Anyone they let in can l
 1. It goes 3 seconds after the last change. With syncing on, syncing goes first. A copy over 200 KB goes at most once a minute, because all of it goes each time.
 2. A print of the data, made with the key, is in the file's details. If the print is the same, nothing is sent.
 3. Any of the owner's devices that sync may write it. One that doesn't sync writes it only if it wrote last, because its data may differ. The screen says so when changes made there don't reach anyone.
-4. Two devices may write at the same moment, and an older copy may win. Each looks again when the app comes back, and the newest data is put there.
+4. **After the app is added again** the device has a new name, so it counts as another device. If it syncs, and the old one did, it goes on by itself. If not, **Show what's on this device** (`takeOver`) writes its data to the same file, so nobody has to pick it again. It asks first, because the list here can be shorter.
+   - With a new passphrase, `'open'` still gives the key, which is in the file. With `'locked'` the file gets a new key, so everybody needs the new link, and who was blocked is forgotten.
+   - A device that doesn't sync with this one then stops writing it.
+5. Two devices may write at the same moment, and an older copy may win. Each looks again when the app comes back, and the newest data is put there.
 
 ## 4. Who can look
 1. **Google decides, so the screen asks Google each time.** Invite adds somebody there. Block and Remove both take them off there, so Google refuses them whatever app they use.

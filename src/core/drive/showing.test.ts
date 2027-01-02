@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RecordKinds } from '../domain';
 import { createUpdates, startCore, type Core, type Drive, type DriveLooking, type DrivePlugin, type DriveShowing, type Person } from '../services';
 import { openDatabase, type LookedList } from '../storage';
@@ -243,7 +243,7 @@ it('keeps the same list of people on the owner’s other devices, where nobody e
   other.core.setSetup('done');
   await other.signIn();
   await other.core.backups.setPassphrase('other made up words');
-  await expect(other.core.drive.showing.shownTo()).rejects.toThrow('another passphrase');
+  expect(await other.core.drive.showing.shownTo()).toMatchObject({ canOpen: false, people: [] });
   const [people] = google.in(APP, 'people');
   expect(people?.text).not.toContain(FRIEND);
   expect(people?.viewers).toEqual([]);
@@ -407,7 +407,77 @@ it('leaves the copy alone on another device that doesn’t sync, because its dat
   await b.wait();
   await friend.wait();
   expect(friend.seen).toEqual(['Hat']);
-  expect((await b.core.drive.showing.shownTo().catch((error: Error) => error.message))).toContain('another passphrase');
+  expect(await b.core.drive.showing.shownTo()).toMatchObject({ canOpen: false, isFromHere: false, people: [{ email: FRIEND }] });
+  await expect(b.core.drive.showing.invite(FRIEND)).rejects.toThrow('another passphrase');
+});
+
+describe.each(['open', 'locked'] as const)('after the owner added the app again, with data shown as “%s”', (showing) => {
+  async function again(passphrase: string) {
+    const from = await owner('Hat');
+    from.showing = showing;
+    await from.open();
+    const friend = new Device('friend-pass');
+    friend.showing = showing;
+    const { link } = await from.core.drive.showing.invite(FRIEND);
+    await friend.open();
+    await friend.signIn();
+    pickIt();
+    expect(await friend.core.drive.looking.add(codeOf(link))).toEqual({ isDone: true });
+    friend.core.enterLooking();
+    const now = new Device();
+    now.showing = showing;
+    await now.open();
+    now.core.setSetup('done');
+    await now.core.backups.setPassphrase(passphrase);
+    await now.signIn();
+    await now.put('Scarf');
+    return { from, friend, now };
+  }
+
+  it('shows what is here instead, in the same file and with the same people, and then each change', async () => {
+    const { from, friend, now: here } = await again('a new passphrase here');
+    const [view] = views();
+    await here.wait();
+    await friend.wait();
+    expect(friend.seen).toEqual(['Hat']);
+    expect(await here.core.drive.showing.shownTo()).toMatchObject({ isFromHere: false, canOpen: showing === 'open' });
+
+    const taken = await here.core.drive.showing.takeOver();
+    expect(taken).toMatchObject({ isFromHere: true, canOpen: true, people: [{ email: FRIEND }] });
+    // Since when they could look is kept with the key that opens what was noted.
+    expect(taken.people[0]?.since === null).toBe(showing === 'locked');
+    expect(views().map(({ id }) => id)).toEqual([view?.id]);
+    if (showing === 'locked') expect(await friend.core.drive.looking.add(codeOf(taken.link))).toEqual({ isDone: true });
+    await friend.wait();
+    expect(friend.seen).toEqual(['Scarf']);
+    await here.put('Gloves');
+    await here.wait();
+    await friend.wait();
+    expect(friend.seen.sort()).toEqual(['Gloves', 'Scarf']);
+    // The other device, if there still is one, doesn't write over it.
+    await from.put('Old');
+    await from.wait();
+    expect(await from.core.drive.showing.shownTo()).toMatchObject({ isFromHere: false });
+    await friend.wait();
+    expect(friend.seen.sort()).toEqual(['Gloves', 'Scarf']);
+  });
+});
+
+it('needs no taking over once both sync, as after adding the app again and getting the data back', async () => {
+  const from = await owner('Hat');
+  await from.core.drive.sync?.start();
+  const friend = await friendOf(from);
+  const here = await new Device().open();
+  here.core.setSetup('started');
+  await here.signIn();
+  expect(await here.core.drive.sync?.start()).toMatchObject({ needs: 'passphrase' });
+  expect(await here.core.drive.sync?.start({ passphrase: PASSPHRASE })).toEqual({ isDone: true });
+  expect(await here.core.drive.showing.shownTo()).toMatchObject({ isFromHere: true, canOpen: true });
+  await here.put('Scarf');
+  await here.wait();
+  await here.wait();
+  await friend.wait();
+  expect(friend.seen.sort()).toEqual(['Hat', 'Scarf']);
 });
 
 it('says so if Google won’t share, or the address is the user’s own', async () => {

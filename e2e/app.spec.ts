@@ -25,20 +25,22 @@ test('a new user sets up, makes a first backup through the share sheet, and the 
   await page.goto('./');
   await expect(page.getByText('This is a test app')).toBeVisible();
   await page.getByRole('button', { name: /^Set up/ }).click();
-  await expect(page.getByRole('heading', { name: 'Setup, step 1 of 4' })).toBeVisible();
-  await expect(page.getByText('this step is done')).toBeVisible();
-  await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByRole('heading', { name: 'Setup, step 2 of 4' })).toBeVisible();
+  // It is open from its own icon already, so that isn't asked for.
+  await expect(page.getByRole('heading', { name: 'Have you used Muz Core before?' })).toBeVisible();
+  await page.getByRole('button', { name: /^No, start new/ }).click();
   await choosePassphrase(page);
-  await page.getByLabel('Title', { exact: true }).fill('Hat');
-  await page.getByRole('button', { name: 'Add and go on' }).click();
-  await expect(page.getByRole('heading', { name: 'Make your first backup' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect Google Drive' })).toBeVisible();
+  await page.getByRole('button', { name: 'Not now' }).click();
+  await addItem(page, 'Hat', '');
   await expect(light(page)).toHaveAccessibleName('Backup: changes not backed up');
-  await page.getByRole('button', { name: 'Back up to a file' }).click();
+  await light(page).click();
+  await expect(page.getByRole('button', { name: 'Connect Google Drive' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back up to a file instead' }).click();
   await page.getByRole('button', { name: 'Yes, it saved' }).click();
-  await expect(page.getByText('Your first backup is done')).toBeVisible();
   await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
-  await page.getByRole('button', { name: 'Finish' }).click();
+  // It stays where it can be seen, also for somebody who backs up to files.
+  await expect(page.getByRole('button', { name: 'Connect Google Drive' })).toBeVisible();
+  await backToList(page);
   await page.reload();
   await expect(page.getByRole('button', { name: /^Hat/ })).toBeVisible();
   await expect(light(page)).toHaveAccessibleName('Backup: nothing to back up');
@@ -123,7 +125,7 @@ test('backs up to a file, and restores it over later changes', async ({ page }) 
   await backToList(page);
   await addItem(page, 'Added later', '5');
   await light(page).click();
-  await page.getByRole('button', { name: /^A file you saved/ }).click();
+  await page.getByRole('button', { name: /^Restore a backup/ }).click();
   await page.getByLabel('Backup file').setInputFiles({ name: 'broken.backup', mimeType: 'application/octet-stream', buffer: Buffer.from(text.slice(0, 200)) });
   await expect(page.getByText('isn’t a complete backup')).toBeVisible();
   await page.getByLabel('Backup file').setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/octet-stream', buffer: Buffer.from(text) });
@@ -278,7 +280,7 @@ test('nothing sits under the clock or the bar at the bottom of a phone', async (
   await isClear('Restore');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: /^Set up/ }).click();
-  await isClear('Setup, step 1 of 4');
+  await isClear('Setup');
   for (const [screen, heading] of [['settings', 'Settings'], ['help', 'Help'], ['backup', 'Backup'], ['restore', 'Restore'], ['passphrase', 'Choose a passphrase'], ['add/one', 'New item']] as const) {
     await page.goto(`./#/${screen}`);
     await isClear(heading);

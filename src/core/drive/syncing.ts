@@ -540,18 +540,22 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
   }
 
   /** Reads every other device. One that is damaged is left out, and joined once it has been sent again. */
-  async function openOthers(passphrase?: string): Promise<{ open: Map<string, Read>; locked: { text: string; device: string; deviceId: string } | null }> {
+  async function openOthers(passphrase?: string): Promise<{ open: Map<string, Read>; locked: { text: string; device: string; deviceId: string } | null; allLocked: Locked[] }> {
     const kept = place();
     const me = kept && kept !== 'lost' ? kept.state.me : null;
     const found = new Map<string, Read>();
     let newest: { text: string; device: string; deviceId: string; madeAt: Timestamp } | null = null;
+    const allLocked: Locked[] = [];
     let damaged: UnreadableDataError | null = null;
     for (const [id, pair] of pairsIn(await google.listSync())) {
       if (id === me) continue;
       try {
         const opened = await openPair(id, pair);
         if (opened.is === 'open') found.set(id, opened.read);
-        else if (!newest || opened.madeAt > newest.madeAt) newest = { text: opened.text, madeAt: opened.madeAt, device: pair.device, deviceId: id };
+        else {
+          allLocked.push({ pair, device: pair.device, sharedAt: Math.max(pair.whole?.changedAt ?? 0, pair.changes?.changedAt ?? 0) });
+          if (!newest || opened.madeAt > newest.madeAt) newest = { text: opened.text, madeAt: opened.madeAt, device: pair.device, deviceId: id };
+        }
       } catch (error) {
         if (error instanceof DriveError && error.reason === 'gone') continue;
         if (!(error instanceof UnreadableDataError) || error instanceof NewerVersionError) throw error;
@@ -559,8 +563,8 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       }
     }
     if (damaged && found.size === 0 && !newest) throw damaged;
-    if (!newest || (found.size > 0 && newest.madeAt < backups.lockMadeAt())) return { open: found, locked: null };
-    if (passphrase === undefined) return { open: found, locked: newest };
+    if (!newest || (found.size > 0 && newest.madeAt < backups.lockMadeAt())) return { open: found, locked: null, allLocked };
+    if (passphrase === undefined) return { open: found, locked: newest, allLocked };
     const { text, device: whose } = newest;
     // What the lock says is about a backup, and nobody asked for one here.
     await backups.adopt(text, passphrase).catch((error: unknown) => {
@@ -569,9 +573,12 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
     return openOthers();
   }
 
-  async function begin({ choice, passphrase, isNewAccount, leaveOut }: StartAnswers): Promise<StartAnswer> {
+  async function begin({ choice, passphrase, isNewAccount, leaveOutLocked }: StartAnswers): Promise<StartAnswer> {
     const kept = place();
+    /** A new device has none, and can take the one that the others use. */
+    const canLock = () => !backups.isEncrypted || backups.hasPassphrase.get();
     if (kept && kept !== 'lost') {
+      if (!canLock()) return { problem: 'Choose a backup passphrase first.' };
       if (kept.account === account()) {
         await save((now) => ({ ...now, isOn: true }));
         await run();
@@ -580,10 +587,10 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
       if (!isNewAccount) return { needs: 'account', was: kept.account };
     }
     if (!(await real.isCurrent())) return { problem: OTHER_WINDOW };
-    const unwanted = leaveOut === undefined ? undefined : pairsIn(await google.listSync()).get(leaveOut);
-    if (unwanted) await binFiles(unwanted);
-    const { open: found, locked } = await openOthers(passphrase);
-    if (locked) return { needs: 'passphrase', device: locked.device, deviceId: locked.deviceId };
+    if (leaveOutLocked) for (const { pair } of (await openOthers()).allLocked) await binFiles(pair);
+    const { open: found, locked, allLocked } = await openOthers(passphrase);
+    if (locked) return { needs: 'passphrase', device: locked.device, deviceId: locked.deviceId, locked: allLocked.map(({ device: whose, sharedAt }) => ({ device: whose, sharedAt })).sort((one, other) => other.sharedAt - one.sharedAt) };
+    if (!canLock()) return { needs: 'new-passphrase' };
 
     const { data } = real.get();
     const me = newDeviceName();
@@ -692,6 +699,13 @@ export function createSyncing({ google, real, backups, kinds, version, repoName,
   };
 }
 export type Syncing = ReturnType<typeof createSyncing>;
+
+/** A device whose files are locked with another passphrase. */
+interface Locked {
+  pair: Pair;
+  device: string;
+  sharedAt: Timestamp;
+}
 
 /** This device has just taken a new name, so everything is looked at again. */
 class StartOver extends Error {}

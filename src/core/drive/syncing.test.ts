@@ -147,9 +147,22 @@ describe('turning it on', () => {
   it('asks for the passphrase of the other device, and refuses a wrong one', async () => {
     await (await device({ hat: { name: 'Hat', price: 10 } })).start();
     const b = await device({}, 'words from another device');
-    expect(await b.start()).toMatchObject({ needs: 'passphrase' });
+    expect(await b.start()).toMatchObject({ needs: 'passphrase', locked: [{ sharedAt: Math.max(...syncFiles().map(({ modifiedTime }) => Date.parse(modifiedTime))) }] });
     expect(await b.start({ passphrase: 'wrong words' })).toMatchObject({ problem: expect.stringContaining('passphrase') });
     expect(b.things).toEqual({});
+  });
+
+  it('takes the passphrase of the others on a device that has none, and makes up none if there are no others', async () => {
+    const b = await device({}, null);
+    expect(await b.start()).toEqual({ needs: 'new-passphrase' });
+    expect(b.status).toMatchObject({ stage: 'ready' });
+    expect(syncFiles()).toEqual([]);
+    await (await device({ hat: { name: 'Hat', price: 10 } })).start();
+    expect(await b.start()).toMatchObject({ needs: 'passphrase' });
+    expect(await b.start({ passphrase: 'wrong words' })).toMatchObject({ problem: expect.stringContaining('passphrase') });
+    expect(b.core.backups.hasPassphrase.get()).toBe(false);
+    expect(await b.start({ passphrase: PASSPHRASE })).toEqual({ isDone: true });
+    expect(b.things).toMatchObject({ hat: { name: 'Hat' } });
   });
 
   it.each([['drive', ['hat']], ['together', ['cup', 'hat']]] as const)('asks when both have different data, and makes a backup before “%s”', async (choice, kept) => {
@@ -1041,14 +1054,20 @@ describe('what the screens lean on', () => {
     expect(a.things).toHaveProperty('hat');
   });
 
-  it('turns on without a device whose passphrase is lost', async () => {
+  it('turns on without the devices whose passphrases are lost, and leaves their backups', async () => {
     await devices(1);
+    // Each was left behind when the app was removed, and each had a passphrase of its own.
+    const older = await device({}, 'words of an older install');
+    expect(await older.start({ leaveOutLocked: true })).toEqual({ isDone: true });
+    for (const file of google.files.values()) if (file.appProperties['role'] === 'sync') file.trashed = false;
+    expect(syncFiles()).toHaveLength(4);
+    const backups = google.in(APP, 'backup').length;
     const b = await device({ cup: { name: 'Cup', price: 2 } }, 'new words on the same iPad');
     const answer = await b.start();
-    expect(answer).toMatchObject({ needs: 'passphrase' });
-    if (!('needs' in answer) || answer.needs !== 'passphrase') return;
-    expect(await b.start({ leaveOut: answer.deviceId })).toEqual({ isDone: true });
+    expect(answer).toMatchObject({ needs: 'passphrase', locked: [{}, {}] });
+    expect(await b.start({ leaveOutLocked: true })).toEqual({ isDone: true });
     expect(Object.keys(b.things)).toEqual(['cup']);
+    expect(google.in(APP, 'backup')).toHaveLength(backups);
     await b.look();
     expect(b.status?.stage).toBe('synced');
     expect(syncFiles()).toHaveLength(2);

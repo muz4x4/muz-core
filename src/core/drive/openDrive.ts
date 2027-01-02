@@ -985,7 +985,6 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         return refusal;
       },
       async start(answers = {}) {
-        if (!canLock()) return { problem: 'Choose a backup passphrase first.' };
         const answer = await syncJob(() => syncing.start(answers)).catch((error: unknown) => ({ problem: textOf(error) }));
         if (answer && 'isDone' in answer && !syncing.stop()) [lookedAt, syncedAt] = [now(), now()];
         refresh();

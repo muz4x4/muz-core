@@ -96,14 +96,17 @@ export function DriveConnect({ drive, children }: { drive: Drive; /** Another wa
   return (
     <Card>
       <div style={{ display: 'grid', gap: 12 }}>
-        <h2 style={{ fontSize: 19 }}>Back up by itself</h2>
-        <p>The app keeps a {backups.isEncrypted && 'locked '}copy in your own Google Drive, about 20 seconds after each change. It can see only the files that Muz’s apps made there. {canLock ? 'Now sign in to Google.' : 'You choose a passphrase, then sign in to Google.'}</p>
-        {canLock ? <DriveSignIn look="primary" drive={drive} label="Connect Google Drive" /> : <Button onClick={() => go('passphrase')}>Set up Google Drive</Button>}
+        <h2 style={{ fontSize: 19 }}>Connect Google Drive</h2>
+        <p>The app backs up by itself. It keeps a {backups.isEncrypted && 'locked '}copy in your own Google Drive, about 20 seconds after each change. It can see only the files that Muz’s apps made there. {canLock ? 'Now sign in to Google.' : 'You choose a passphrase, then sign in to Google.'}</p>
+        {canLock ? <DriveSignIn look="primary" drive={drive} label="Connect Google Drive" /> : <><Button onClick={() => go('passphrase')}>Set up Google Drive</Button><HasOne /></>}
         {children}
       </div>
     </Card>
   );
 }
+
+/** Or a second device would be given a passphrase of its own first, and then asked for the other one. */
+export const HasOne = () => <Button look="link" onClick={() => go('setup', 'back')}>I use this app on another device</Button>;
 
 /** A backup to Google Drive now, or whatever is in the way of one. Every warning about Drive shows here, never behind a tap. */
 export function DriveNow({ drive, pass }: { drive: Drive; pass: DrivePass }) {

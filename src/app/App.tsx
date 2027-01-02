@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react';
-import { Frame, SaveProblem, useCore, useRoute, useStore, useWorkspace } from '../core';
+import { Frame, SaveProblem, SetupScreen, useCore, useRoute, useStore, useWorkspace } from '../core';
 import { extras } from './extras';
 import { HelpScreen } from './HelpScreen';
 import { ItemsScreen } from './ItemsScreen';
 import { SettingsScreen } from './SettingsScreen';
-import { SetupScreen } from './SetupScreen';
 import type { ScreenName } from './unsavedScreens';
 import { Welcome } from './Welcome';
 

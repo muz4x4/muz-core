@@ -63,8 +63,10 @@ export interface SyncStatus {
 /** What turning syncing on came to. `needs` is something only the user can give. */
 export type StartAnswer =
   | { isDone: true }
-  | { needs: 'passphrase'; /** Such as `iPad`. */ device: string; deviceId: string }
+  | { needs: 'passphrase'; /** Such as `iPad`. */ device: string; deviceId: string; /** Every device whose files this one can't open, and when each last sent something. An old one may be from before the app was removed. */ locked: { device: string; sharedAt: Timestamp }[] }
   | { needs: 'choice'; /** What the other devices have. */ counts: Record<string, number> }
+  /** This device has no passphrase, and there is nothing from another device that one would open. */
+  | { needs: 'new-passphrase' }
   | { needs: 'account'; /** The one it synced through before. */ was: string }
   | { problem: string };
 export interface StartAnswers {
@@ -73,8 +75,8 @@ export interface StartAnswers {
   passphrase?: string;
   /** Leaves the old account's devices behind. */
   isNewAccount?: boolean;
-  /** Bins the sync files of this device, whose passphrase the user no longer has. */
-  leaveOut?: string;
+  /** Bins the sync files of every device whose passphrase the user no longer has. After several old installs, each can have had its own. */
+  leaveOutLocked?: boolean;
 }
 /** Keeps this device the same as the user's others. */
 export interface DriveSync {
@@ -118,6 +120,8 @@ export interface ShownTo {
   link: string | null;
   /** False if another device keeps the copy up to date, and this one's changes don't reach it. */
   isFromHere: boolean;
+  /** False if this device can't open the copy, because it was made with another passphrase. Then `takeOver` is the only way on. */
+  canOpen: boolean;
 }
 /** Lets other people look at this user's data. Each job throws an error with words for the user. */
 export interface DriveShowing {
@@ -128,6 +132,8 @@ export interface DriveShowing {
   block(person: Person): Promise<ShownTo>;
   /** The same, and they leave the list. */
   remove(person: Person): Promise<ShownTo>;
+  /** Puts this device's data in place of what people see, also if another device made it. Google's list of who can look stays. */
+  takeOver(): Promise<ShownTo>;
 }
 
 export interface LookingState {
