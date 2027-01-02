@@ -16,4 +16,5 @@ export { PassphraseForm } from './PassphraseForm';
 export * from './router';
 export { useIsSyncOn, useSyncing } from './SyncParts';
 export * from './Unsaved';
-export { UpdateDialog } from './TopBar';
+export { HeldUpdate } from './HeldUpdate';
+export { UpdateDialog, VersionButton } from './TopBar';

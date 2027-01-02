@@ -82,6 +82,28 @@ test('an update held by an unsaved item asks, then saves it and updates', async 
   }
 });
 
+test('a new copy updates by itself before anyone sets it up, and shows its version', async ({ page }) => {
+  test.setTimeout(90_000);
+  const site = await openSite(BUILD);
+  try {
+    await page.goto(site.address);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await site.waitForLook(() => page.reload());
+    for (const screen of ['', 'look']) {
+      await page.evaluate((name) => { location.hash = `#/${name}`; }, screen);
+      await expect(page.getByRole('button', { name: /^Version \d/ })).toBeVisible();
+      const opened = page.waitForEvent('load', { timeout: 30_000 });
+      site.release(BUILD);
+      await askBrowser(page);
+      await opened;
+      await expect.poll(() => isWaiting(page).catch(() => true)).toBe(false);
+      await expect(page.getByRole('heading', { name: screen === '' ? 'Welcome to Muz Core' : 'Look at someone’s data' })).toBeVisible();
+    }
+  } finally {
+    site.close();
+  }
+});
+
 test('a screen left open doesn’t hold an update, and one that holds work does', async ({ page }) => {
   test.setTimeout(60_000);
   const site = await openSite(BUILD);
