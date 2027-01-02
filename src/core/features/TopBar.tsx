@@ -64,7 +64,9 @@ const STALE_AFTER = 90_000;
  */
 function LookedSign({ id, drive, looking }: { id: string; drive: Drive; looking: DriveLooking }) {
   const { owner, checkedAt, isOffline, problem } = useStore(looking.state);
-  const { needsUser, hasPass } = useStore(drive.state);
+  const google = useStore(drive.state);
+  const byLink = useStore(looking.lists).some((one) => one.id === id && one.byLink);
+  const [needsUser, hasPass] = [google.needsUser && !byLink, google.hasPass || byLink];
   const now = useNow(10_000);
   const [isAsking, setIsAsking] = useState(false);
   // What is on the device opens before it has been checked, so that can't say it is up to date.

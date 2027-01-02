@@ -20,7 +20,7 @@ export function copyCore(from: string, to: string): string {
 
 /** Only Muz Core has these. The rest of an app works without them. */
 const LEFT_OUT = [
-  'src/test-versions', '.github/workflows/test-version.yml', 'e2e/full/test-versions.spec.ts', 'e2e/full/builds.ts', 'e2e/drive.spec.ts', 'e2e/files.spec.ts', 'e2e/setup.spec.ts', 'e2e/simple.spec.ts', 'e2e/clock.spec.ts', 'e2e/sync.spec.ts', 'e2e/showing.spec.ts', 'e2e/googleSteps.ts', 'e2e/pretendServer.ts', 'e2e/pretendSignIn.ts',
+  'src/test-versions', '.github/workflows/test-version.yml', 'e2e/full/test-versions.spec.ts', 'e2e/full/builds.ts', 'e2e/drive.spec.ts', 'e2e/files.spec.ts', 'e2e/setup.spec.ts', 'e2e/simple.spec.ts', 'e2e/links.spec.ts', 'e2e/clock.spec.ts', 'e2e/sync.spec.ts', 'e2e/showing.spec.ts', 'e2e/googleSteps.ts', 'e2e/pretendServer.ts', 'e2e/pretendSignIn.ts',
   'scripts/newApp.test.ts', 'scripts/copyCore.ts', 'scripts/copy-core.ts', 'scripts/new-app.ts', 'scripts/list-apps.ts', 'docs', 'CHANGELOG.md', 'README.md', 'CLAUDE.md',
   '.git', 'node_modules', 'dist', 'builds', 'test-results', 'playwright-report', '.personal-words',
 ];
@@ -38,7 +38,7 @@ export function startApp(from: string, to: string, repoName: string, appName: st
   }
   // Google accepts only addresses on its list, so Drive starts off, and Muz Core's client ID stays behind.
   const settings = readFileSync(join(to, CONFIG), 'utf8');
-  writeFileSync(join(to, CONFIG), settings.replace(/(?: {2}\/\/.*\n)? {2}encrypt: .*\n/, '  // Turn this off only for an app with nothing private in it.\n  encrypt: true,\n').replace("files: 'open'", "files: 'locked'").replace('  drive: true,', '  drive: false,').replace('  sync: true,', '  sync: false,').replace(/ {2}showing: .*\n/, '').replace(/(?: {2}\/\/.*\n)? {2}googlePickerKey: .*\n/, '').replace(/(?: {2}\/\/.*\n)? {2}googleClientId: .*\n/, ''));
+  writeFileSync(join(to, CONFIG), settings.replace(/(?: {2}\/\/.*\n)? {2}encrypt: .*\n/, '  // Turn this off only for an app with nothing private in it.\n  encrypt: true,\n').replace("files: 'open'", "files: 'locked'").replace('  drive: true,', '  drive: false,').replace('  sync: true,', '  sync: false,').replace(/ {2}showing: .*\n/, '').replace(/(?: {2}\/\/.*\n)? {2}googlePickerKey: .*\n/, '').replace(/(?: {2}\/\/.*\n)? {2}googleLinkKey: .*\n/, '').replace(/(?: {2}\/\/.*\n)? {2}googleClientId: .*\n/, ''));
   const version = packageVersion(from);
   for (const file of ['package.json', 'package-lock.json']) {
     const path = join(to, file);

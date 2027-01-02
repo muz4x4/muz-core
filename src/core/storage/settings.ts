@@ -122,6 +122,18 @@ export interface PersonWish {
   problem?: string;
 }
 /** Another person who shows their data. That is kept apart, as `lookedData:` and the ID, and this stays after they stop, so they can start again. */
+/** As `PersonWish`, for somebody with a private link of their own. */
+export interface LinkWish {
+  /** Of their copy in Drive, and what opens that. */
+  id: string;
+  key: string;
+  who: string;
+  want: 'look' | 'blocked' | 'gone';
+  account: string;
+  askedAt: Timestamp;
+  /** They were blocked, and are let back in. */
+  isBack: boolean;
+}
 export interface LookedList {
   /** Of the file they show. */
   id: string;
@@ -129,7 +141,7 @@ export interface LookedList {
   /** Who shows it, as Google names them, and their address if it says. */
   owner: string;
   email: string | null;
-  /** The user's own Google account that was let in. */
+  /** The user's own Google account that was let in. Empty for a private link, which needs none. */
   account: string;
   /** What the file added up to when it was fetched. Null if its data isn't here. */
   sum: string | null;
@@ -139,7 +151,7 @@ export interface LookedList {
   checkedAt: Timestamp | null;
   /** Its owner no longer shows it, so its data was taken off this device. */
   isGone?: boolean;
-  /** And the user hasn't been told yet. */
+  /** And the user hasn't been told yet. Without `isGone`, it has come back. */
   isNews?: boolean;
 }
 /** How 0.10 kept the one list it could have. */
@@ -172,6 +184,8 @@ interface Settings {
   shownCopy: ShownCopy;
   /** At most one for each address. */
   personWishes: PersonWish[];
+  /** At most one for each link. */
+  linkWishes: LinkWish[];
   /** Only until it has been moved to the two below. */
   lookedAt: LookedAt;
   lookedLists: LookedList[];

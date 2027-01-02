@@ -5,6 +5,7 @@ import { createClearing } from './clearing';
 import { createFileSender } from './fileSender';
 import { createGoogleDrive, DriveError, MOST_AT_ONCE, sha256, shownType, type DriveFile, type GoogleDrive } from './googleDrive';
 import { openGoogleSignIn, type Renewal, type SignInAnswer } from './googleSignIn';
+import { createLinks } from './links';
 import { createLooking } from './looking';
 import { backupsToKeep } from './retention';
 import { createShowing } from './showing';
@@ -84,7 +85,7 @@ const screenNow = () => location.hash.split('/')[1] ?? '';
 export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, { now, leaveFor }: Outside = REAL): Promise<Drive> {
   const { config, kinds, settings, real, backups } = parts;
   const signIn = await openGoogleSignIn({ repoName: config.repoName, clientId: config.googleClientId ?? '', settings, answer, now, leaveFor });
-  const google: GoogleDrive = createGoogleDrive(config.repoName, config.appName, signIn.token);
+  const google: GoogleDrive = createGoogleDrive(config.repoName, config.appName, signIn.token, config.googleLinkKey);
   const device = deviceKindHere();
   const sender = createFileSender({
     repoName: config.repoName, google, store: parts.files, isLocked: config.files === 'locked', device, now, deviceId: () => record.deviceId, account: () => (signIn.email() ?? '').toLowerCase(),
@@ -141,21 +142,31 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     }).catch(async (error: unknown) => {
       if (error instanceof DriveError && error.reason === 'signed-out') await signIn.dropToken().catch(() => undefined);
       refresh();
-      throw error instanceof DriveError ? new JobError(wordsFor(error), { cause: error }) : error instanceof Error && (error instanceof JobError || error.name.endsWith('DataError') || error.name === 'BackupError' || error instanceof StuckSaveError) ? error : new JobError(wordsFor(error));
+      throw inWords(error);
     });
     lastShown = under.catch(() => undefined);
     return under;
   }
-  const shown = config.showing ? await createShowing({
-    google, real, backups, settings, version: parts.version, repoName: config.repoName, appName: config.appName, isOpen: config.showing === 'open', device, deviceId: () => record.deviceId, account,
+  const inWords = (error: unknown) => (error instanceof DriveError ? new JobError(wordsFor(error), { cause: error }) : error instanceof Error && (error instanceof JobError || error.name.endsWith('DataError') || error.name === 'BackupError' || error instanceof StuckSaveError) ? error : new JobError(wordsFor(error)));
+  /** In a line of its own too, as it needs no sign-in and mustn't wait for one. */
+  let lastByLink: Promise<unknown> = Promise.resolve();
+  function linkJob<T>(work: () => Promise<T>): Promise<T> {
+    const under = lastByLink.then(work).catch((error: unknown) => { throw inWords(error); });
+    lastByLink = under.catch(() => undefined);
+    return under;
+  }
+  const showTools = {
+    google, real, backups, settings, version: parts.version, repoName: config.repoName, appName: config.appName, device, deviceId: () => record.deviceId, account,
     folder: async () => google.folder(await google.list()),
     syncing: () => (!isSyncOn() ? 'off' : syncStatus()?.stage === 'synced' ? 'synced' : 'waiting'),
     mayShow: () => parts.mayBackUp() && !real.isViewOnly && canLock(),
     run: shownJob, now,
-  }) : null;
+  } as const;
+  const shown = config.showing ? await createShowing({ ...showTools, isOpen: config.showing === 'open' }) : null;
+  const links = config.googleLinkKey ? await createLinks(showTools) : null;
   const pickNote = `${config.repoName}:picked`;
   const looked = config.showing ? await createLooking({
-    google, settings, kinds, repoName: config.repoName, account, run: shownJob, now,
+    google, settings, kinds, repoName: config.repoName, account, run: shownJob, runByLink: config.googleLinkKey ? linkJob : null, now,
     pick: async (code, fileId, isOtherWay) => {
       const refusal = await pickFile(code, fileId, isOtherWay);
       if (refusal === null) sessionStorage.setItem(pickNote, fileId ?? 'any');
@@ -955,14 +966,22 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
 
   /** Every second or so, but it asks Google only when something is due. */
   async function lookShown(): Promise<void> {
-    if (isShowing || signIn.isLeaving() || document.hidden || !signIn.isOn()) return;
+    if (isShowing || signIn.isLeaving() || document.hidden) return;
+    const byLink = looked?.dueByLink(every.get()) ?? null;
+    if (byLink !== null) {
+      isShowing = true;
+      await looked?.looking.check(byLink).finally(() => { isShowing = false; });
+    }
+    if (!signIn.isOn()) return;
     // Only the one in front of the user is worth a trip to Google's sign-in page.
     const mustWait = now() < shownAfter;
     const due = mustWait ? null : looked?.due(every.get()) ?? (signIn.token() ? looked?.otherDue() ?? null : null);
-    const isShowingDue = !mustWait && (shown?.isDue() ?? false);
+    const shows = [shown, links].filter((one) => one !== null);
+    const showingDue = mustWait ? [] : shows.filter((one) => one.isDue());
     // Somebody who should be blocked can still look, so this is worth a trip too, unless only the user can sign in.
-    const isOwed = (shown?.isOwed() ?? false) && (signIn.token() !== null || (!mustWait && !signIn.needsUser()));
-    if (due === null && !isOwed && !(isShowingDue && signIn.token())) return;
+    const owed = shows.filter((one) => one.isOwed());
+    const isOwed = owed.length > 0 && (signIn.token() !== null || (!mustWait && !signIn.needsUser()));
+    if (due === null && !isOwed && !(showingDue.length > 0 && signIn.token())) return;
     isShowing = true;
     try {
       // Backups renew it too, but somebody who only looks has none.
@@ -970,9 +989,9 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
         if (['offline', 'failed'].includes(await renew(parts.mayLeave))) shownAfter = now() + RETRY_LONGEST;
         return;
       }
-      if (isOwed) await shown?.carryOn();
+      if (isOwed) for (const one of owed) await one.carryOn();
       if (due !== null) await looked?.looking.check(due);
-      if (isShowingDue && shown) await shownJob(shown.look).catch(() => { shownAfter = now() + RETRY_LONGEST; });
+      for (const one of showingDue) await shownJob(one.look).catch(() => { shownAfter = now() + RETRY_LONGEST; });
     } finally {
       isShowing = false;
     }
@@ -982,6 +1001,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     state,
     showing: shown?.showing ?? null,
     looking: looked?.looking ?? null,
+    links: links?.links ?? null,
     isBusy: () => (isBusy && !sending) || (isSyncing && (syncing?.isWaiting() ?? false)),
     sync: syncing && {
       every,
@@ -1132,6 +1152,7 @@ export async function openDrive(parts: DriveParts, answer: SignInAnswer | null, 
     isLookWanted = true;
     shownAfter = 0;
     shown?.lookAgain();
+    links?.lookAgain();
     looked?.lookAgain();
     void drive.look();
   };

@@ -262,7 +262,8 @@ test('the top edge has what iOS needs to leave out its blur, and nobody sees or 
     return under !== part && top === part;
   });
   expect(await isInFront()).toBe(true);
-  await skipSetup(page);
+  // Without opening the page again, which would put the rules back.
+  await page.getByRole('button', { name: /^Try the demo/ }).click();
   await page.getByRole('button', { name: /^Version/ }).click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
   expect(await isInFront()).toBe(true);

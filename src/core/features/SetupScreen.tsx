@@ -7,7 +7,7 @@ import { ClockWarning } from './ClockWarning';
 import { useDriveList } from './DriveCopies';
 import { DrivePassNeeded, DriveSignIn, useDrivePass } from './DrivePanel';
 import { useCore, useStore } from './hooks';
-import { IconSteps } from './IconFirst';
+import { FromIcon, IconSteps, useIsIconOnly } from './IconFirst';
 import { NewWords, OwnPassphrase, PassphraseChoice } from './PassphraseForm';
 import { RestoreSteps } from './RestoreScreen';
 import { go, goBack, goInstead, useRoute } from './router';
@@ -31,7 +31,8 @@ export function SetupScreen() {
   const { id } = useRoute();
   const afterIcon = useFirstStep();
   const [first] = useState<Step>(() => (besideTheAppHere() !== null || isIconApartHere() ? 'icon' : afterIcon));
-  const step = isStep(id) ? id : first;
+  const isIconOnly = useIsIconOnly();
+  const step = isIconOnly ? 'icon' : isStep(id) ? id : first;
   const Shown = STEPS[step];
   return (
     <>
@@ -62,12 +63,10 @@ const useIsShort = (): boolean => {
   const { backups, drive } = useCore();
   return !backups.isEncrypted && drive !== null;
 };
-const SHORT = [{ icon: 'user', name: 'Google' }, { icon: 'flag', name: 'Done' }] as const;
-const WITH_ICON = [{ icon: 'add', name: 'Icon' }, ...SHORT] as const;
+const PICTURES = [{ icon: 'add', name: 'Icon' }, { icon: 'user', name: 'Google' }, { icon: 'flag', name: 'Done' }] as const;
 /** Where the user is in the short setup. The longer one has too many ways through it for a picture. */
-function Progress({ now }: { now: (typeof WITH_ICON)[number]['name'] }) {
-  const steps = installStepsHere().length > 0 ? WITH_ICON : SHORT;
-  return useIsShort() && <StepPictures steps={steps} now={steps.findIndex(({ name }) => name === now)} />;
+function Progress({ now }: { now: (typeof PICTURES)[number]['name'] }) {
+  return useIsShort() && <StepPictures steps={PICTURES} now={PICTURES.findIndex(({ name }) => name === now)} />;
 }
 
 const Title = ({ children }: { children: ReactNode }) => <h2 style={{ fontSize: 24 }}>{children}</h2>;
@@ -75,7 +74,9 @@ const Title = ({ children }: { children: ReactNode }) => <h2 style={{ fontSize: 
 const Why = ({ children }: { children: ReactNode }) => <More name="why" label="Why?" openLabel="Hide why">{children}</More>;
 
 function IconStep() {
+  const { config } = useCore();
   const afterIcon = useFirstStep();
+  const isIconOnly = useIsIconOnly();
   const steps = installStepsHere();
   const { why, intro } = installReasonHere();
   if (steps.length === 0) return <><Title>The app has its own icon</Title><Message tone="good">You opened it from its icon, so this step is done.</Message><Button onClick={() => next(afterIcon)}>Next</Button></>;
@@ -83,8 +84,9 @@ function IconStep() {
     <>
       <Progress now="Icon" />
       <Title>First, give the app its own icon</Title>
+      {isIconOnly && <p>Add {config.appName} to your Home Screen, then open {config.appName} from the icon to set up. If you have the icon already, open the app from there.</p>}
       <IconSteps />
-      <Button look={isIconApartHere() ? 'link' : 'raised'} onClick={() => next(afterIcon)}>Skip this and carry on here</Button>
+      {!isIconOnly && <Button look={isIconApartHere() ? 'link' : 'raised'} onClick={() => next(afterIcon)}>Skip this and carry on here</Button>}
       <Why>
         <p>{why} {intro}</p>
         <Note>You still need backups. An icon doesn’t keep your data safe if you lose the device or remove the app.</Note>
@@ -98,6 +100,7 @@ function StartStep() {
   const { config, drive } = useCore();
   return (
     <>
+      <FromIcon />
       <Title>Have you used {config.appName} before?</Title>
       <Choice title="No, start new" onClick={() => next('passphrase')}>This is your first time. You start with an empty app.</Choice>
       <Choice title="Yes, get my data back" onClick={() => next(drive ? 'where' : 'file')}>It’s on another device, or you removed the app and added it again. Nothing has to be typed in again.</Choice>
@@ -253,10 +256,11 @@ function ShortIntro({ drive, hasUnsaved }: { drive: Drive; hasUnsaved: boolean }
   return (
     <>
       <Progress now="Google" />
+      <FromIcon />
       <Title>Set up your own data</Title>
       {part('What you’ll do', 'Choose your Google account. If Google asks, tap Approve, Allow or Continue.')}
       {part('After this', `Your data backs up by itself to your own Google Drive${drive.sync ? ', and stays the same on all your devices. If you’ve used the app before, your data comes back' : ''}.`)}
-      {part('Good to know', `There’s no passphrase, so Google could read what you keep in ${config.appName}. Don’t keep anything private here.`)}
+      {part('Good to know', `There’s no passphrase, so Google could read what you keep in ${config.appName}. Keep only things here that aren’t private.`)}
       <DriveSignIn look="primary" drive={drive} label="Continue with Google" />
       {hasUnsaved && <BackupButton look="raised" label="Back up to a file instead" />}
       <Button look="raised" onClick={() => finish()}>Keep data on this device only</Button>
@@ -306,5 +310,13 @@ function StillLooking({ showing }: { showing: DriveShowing }) {
 
 function AllSet({ children, next: after }: { children: ReactNode; /** What else the user may want now. */ next?: ReactNode }) {
   const finish = useFinish();
-  return <><Progress now="Done" /><Title>You’re all set</Title>{children}<Button onClick={() => finish()}>{after ? 'Go to my data' : 'Finish'}</Button>{after}</>;
+  return <><Progress now="Done" /><Title>You’re all set</Title>{children}<Button onClick={() => finish()}>{after ? 'Go to my data' : 'Finish'}</Button>{after}<HandyHere /></>;
+}
+
+/** On a computer setup goes on in the browser, so an icon is only for finding the app again. A Mac's Dock was offered first. */
+function HandyHere() {
+  const { config } = useCore();
+  const [step] = installStepsHere();
+  if (!step || besideTheAppHere() !== null || isIconApartHere()) return null;
+  return <Note><strong>To find {config.appName} again,</strong> come back in this same browser, where your data is. {step}. Chrome and Edge may also offer to install {config.appName}, at the end of the address bar.</Note>;
 }

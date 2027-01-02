@@ -24,8 +24,8 @@ const GOES_ON = 308;
 /** The one folder that all of Muz's apps share. Each has its own folder inside. */
 export const SHARED_FOLDER = 'MUZ-APPS';
 
-/** `files` is a folder with one device's attached files, and `file` is one of them. `sync` is what a device tells the others, and `view` the copy that other people look at, and `people` the user's own list of them. */
-export type DriveRole = 'folder' | 'backup' | 'rollback' | 'files' | 'file' | 'sync' | 'view' | 'people';
+/** `files` is a folder with one device's attached files, and `file` is one of them. `sync` is what a device tells the others, and `view` the copy that other people look at, and `people` the user's own list of them. `link` is one person's own copy, which a private link opens. */
+export type DriveRole = 'folder' | 'backup' | 'rollback' | 'files' | 'file' | 'sync' | 'view' | 'people' | 'link';
 export interface DriveFile {
   id: string;
   name: string;
@@ -51,9 +51,12 @@ export interface DriveFile {
   was: string | null;
   /** For a `sync` file, which of a device's two it is, and the name of the whole copy it goes with. */
   part: SyncPart | null;
-  /** For a `view` file: whether it was last sent by a device that syncs. */
+  /** For a `link` file: who it is for, as the user typed it, and since when they can look, or can't. */
+  who: string | null;
+  since: Timestamp | null;
+  /** For a `view` or `link` file: whether it was last sent by a device that syncs. */
   isSynced: boolean;
-  /** For a `view` file: it is empty, because nobody may look just now. */
+  /** For those too: it is empty, because nobody may look just now. */
   isPaused: boolean;
   goesWith: string | null;
   /** Goes up with every change to the file. Only for `sync` files, and null if Google doesn't say. */
@@ -75,7 +78,7 @@ export interface NewFile {
   /** From `newId`. Known before it is sent, so a file whose answer was lost can be found again. */
   id: string;
   name: string;
-  role: 'backup' | 'rollback' | 'file' | 'sync' | 'view' | 'people';
+  role: 'backup' | 'rollback' | 'file' | 'sync' | 'view' | 'people' | 'link';
   deviceId: string;
   device: string;
   /** Such as `application/pdf`, so that Google Drive can show it. Left out for what only the app can open. */
@@ -89,7 +92,10 @@ export interface NewFile {
   part?: SyncPart;
   goesWith?: string;
   isSynced?: boolean;
+  /** Left out for a `link` file, it stays as it is. */
   isPaused?: boolean;
+  who?: string;
+  since?: Timestamp;
 }
 /** How far a file sent in parts has got: all there, how much of it is, or no longer known to Google. */
 export type Upload = 'done' | 'over' | { at: number };
@@ -138,6 +144,14 @@ export interface GoogleDrive {
   /** Only ever to look. Google then refuses them any change. */
   addViewer(fileId: string, email: string): Promise<void>;
   removeViewer(fileId: string, viewerId: string): Promise<void>;
+  /** The copies that private links open. */
+  listLinks(): Promise<DriveFile[]>;
+  /** Lets whoever has its link look, with no sign-in, or ends that. Only ever a `link` file. */
+  openLink(fileId: string): Promise<void>;
+  closeLink(fileId: string): Promise<void>;
+  /** As `lookAtOther` and `readOther`, for a copy that a link opens. They need no sign-in. */
+  lookByLink(fileId: string): Promise<{ sum: string | null } | null>;
+  readByLink(fileId: string): Promise<string>;
   /** A file that another person shows, which is never changed from here. Null if Google doesn't let this user see it. */
   lookAtOther(fileId: string): Promise<{ sum: string | null; isMine: boolean; owner: string; email: string | null } | null>;
   readOther(fileId: string): Promise<string>;
@@ -155,20 +169,20 @@ export interface GoogleDrive {
  * apps share one. So each file says which app it belongs to, and that is checked here before a file is read or binned,
  * and not only asked for in the search.
  */
-export function createGoogleDrive(app: string, appName: string, getToken: () => string | null): GoogleDrive {
+export function createGoogleDrive(app: string, appName: string, getToken: () => string | null, linkKey?: string): GoogleDrive {
   /** Made since the app opened, so perhaps too new for a list. */
   let madeFolder: string | null = null;
   let madeFilesFolder: string | null = null;
 
   /** `stop` cuts it off, and so does taking too long for its size. */
-  async function reach(url: string, { signal: stop, ...options }: RequestInit, size: number): Promise<Response> {
+  async function reach(url: string, { signal: stop, referrerPolicy = 'no-referrer', ...options }: RequestInit, size: number): Promise<Response> {
     const cut = new AbortController();
     const end = () => cut.abort();
     const timer = setTimeout(end, TIMEOUT + Math.ceil(size / SLOWEST));
     stop?.addEventListener('abort', end);
     try {
       if (stop?.aborted) throw new DriveError('unreachable');
-      const response = await fetch(url, { ...options, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: cut.signal });
+      const response = await fetch(url, { ...options, credentials: 'omit', referrerPolicy, cache: 'no-store', signal: cut.signal });
       // Read here, so that a body which stops part way is cut off as well.
       const body = await response.arrayBuffer();
       return new Response(response.status === 204 ? null : body, { status: response.status, headers: response.headers });
@@ -184,6 +198,13 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     const token = getToken();
     if (!token) throw new DriveError('signed-out');
     const response = await reach(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` } }, size);
+    if (response.ok) return response;
+    throw new DriveError(await problemIn(response));
+  }
+
+  /** Google takes the key only from the app's own address, so it has to be told that, and no more than that. */
+  async function askByLink(fileId: string, query: string): Promise<Response> {
+    const response = await reach(`${FILES}/${encodeURIComponent(fileId)}?${query}&key=${encodeURIComponent(linkKey ?? '')}`, { referrerPolicy: 'strict-origin' }, 0);
     if (response.ok) return response;
     throw new DriveError(await problemIn(response));
   }
@@ -266,11 +287,11 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
     return sum.end();
   }
 
-  /** So that nothing but the copy made for it can ever be shown to anyone. */
-  async function checkView(fileId: string): Promise<void> {
+  /** So that nothing but a copy made for it can ever be shown to anyone. */
+  async function checkView(fileId: string, role: DriveRole = 'view'): Promise<void> {
     const file = await lookUp(fileId);
     if (!file) throw new DriveError('gone');
-    if (file.role !== 'view') throw new DriveError('not-ours');
+    if (file.role !== role) throw new DriveError('not-ours');
   }
 
   async function bin(fileId: string): Promise<void> {
@@ -290,12 +311,13 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
 
   const makeFolder = async (name: string, owner: string, parent?: string, more: Record<string, string> = {}) =>
     toFile(await ask(`${FILES}?fields=${FIELDS}`, sendJson('POST', { name, mimeType: FOLDER_TYPE, ...(parent ? { parents: [parent] } : {}), appProperties: { app: owner, role: 'folder', ...more } })));
-  const describe = ({ id, name, role, deviceId, device, type, note, same, uses, waiting, usesSize, was, part, goesWith, isSynced, isPaused }: NewFile, folderId: string | null) => ({
+  const describe = ({ id, name, role, deviceId, device, type, note, same, uses, waiting, usesSize, was, part, goesWith, isSynced, isPaused, who, since }: NewFile, folderId: string | null) => ({
     // Neither can be changed later.
     ...(folderId === null ? {} : { id, parents: [folderId] }), name, mimeType: type ?? 'application/octet-stream',
     appProperties: {
       app, role, device: deviceId, kind: device, ...(note && `note${note}`.length <= LONGEST_PROPERTY ? { note } : {}), ...(same ? { same } : {}),
       ...(uses ? { uses: String(uses) } : {}), ...(usesSize ? { usesSize: String(usesSize) } : {}), ...(waiting ? { waiting: String(waiting) } : {}), ...(was ? { was } : {}), ...(part ? { part } : {}), ...(goesWith ? { goesWith } : {}), ...(role === 'view' ? { synced: isSynced ? 'yes' : 'no', paused: isPaused ? 'yes' : 'no' } : {}),
+      ...(role === 'link' ? { synced: isSynced ? 'yes' : 'no', ...(isPaused === undefined ? {} : { paused: isPaused ? 'yes' : 'no' }), ...(who === undefined ? {} : { who }), ...(since === undefined ? {} : { since: String(since) }) } : {}),
     },
   });
 
@@ -457,6 +479,28 @@ export function createGoogleDrive(app: string, appName: string, getToken: () => 
         if (!(error instanceof DriveError) || error.reason !== 'gone') throw error;
       });
     },
+    listLinks: async () => (await search(app, 'link')).map(toFile),
+    async openLink(fileId) {
+      await checkView(fileId, 'link');
+      await ask(`${FILES}/${encodeURIComponent(fileId)}/permissions?fields=id`, sendJson('POST', { type: 'anyone', role: 'reader', allowFileDiscovery: false }));
+    },
+    async closeLink(fileId) {
+      await checkView(fileId, 'link');
+      await send(`${FILES}/${encodeURIComponent(fileId)}/permissions/anyoneWithLink`, { method: 'DELETE' }).catch((error: unknown) => {
+        if (!(error instanceof DriveError) || error.reason !== 'gone') throw error;
+      });
+    },
+    async lookByLink(fileId) {
+      try {
+        // Without a sign-in Google leaves out the SHA-256.
+        const file = (await (await askByLink(fileId, 'fields=md5Checksum,trashed')).json()) as Record<string, unknown>;
+        return file['trashed'] === true ? null : { sum: typeof file['md5Checksum'] === 'string' ? file['md5Checksum'] : null };
+      } catch (error) {
+        if (error instanceof DriveError && error.reason === 'gone') return null;
+        throw error;
+      }
+    },
+    readByLink: async (fileId) => (await askByLink(fileId, 'alt=media')).text(),
     async lookAtOther(fileId) {
       try {
         const file = await ask(`${FILES}/${encodeURIComponent(fileId)}?fields=sha256Checksum,trashed,ownedByMe,owners(displayName,emailAddress)`);
@@ -509,12 +553,12 @@ const ownerOf = (file: unknown): string | undefined => propertiesOf(file)['app']
 
 function toFile(file: unknown): DriveFile {
   const { id, name, size, createdTime, modifiedTime, sha256Checksum } = file as Record<string, unknown>;
-  const { role, device, kind, note, same, uses, waiting, usesSize, was, part, goesWith, synced, paused } = propertiesOf(file);
+  const { role, device, kind, note, same, uses, waiting, usesSize, was, part, goesWith, synced, paused, who, since } = propertiesOf(file);
   return {
     id: String(id), name: String(name), role: role as DriveRole, deviceId: device ?? null, device: kind ?? '',
     size: Number(size) || 0, createdAt: Date.parse(String(createdTime)) || 0, note: note ?? null, same: same ?? null,
     sum: typeof sha256Checksum === 'string' ? sha256Checksum : null, uses: Number(uses) || 0, waiting: Number(waiting) || 0, usesSize: Number(usesSize) || null, was: was ?? null,
-    changedAt: Date.parse(String(modifiedTime)) || 0, part: part === 'whole' || part === 'changes' ? part : null, goesWith: goesWith ?? null, version: versionOf(file), isSynced: synced === 'yes', isPaused: paused === 'yes',
+    changedAt: Date.parse(String(modifiedTime)) || 0, part: part === 'whole' || part === 'changes' ? part : null, goesWith: goesWith ?? null, version: versionOf(file), isSynced: synced === 'yes', isPaused: paused === 'yes', who: who ?? null, since: Number(since) || null,
   };
 }
 
@@ -528,5 +572,5 @@ async function problemIn(response: Response): Promise<DriveProblem> {
   if (response.status === 404 || response.status === 410) return 'gone';
   const why = await response.text().catch(() => '');
   if (why.includes('storageQuotaExceeded')) return 'full';
-  return response.status === 429 || response.status >= 500 || /rateLimitExceeded/i.test(why) ? 'busy' : 'refused';
+  return response.status === 429 || response.status >= 500 || /rateLimitExceeded|automated queries/i.test(why) ? 'busy' : 'refused';
 }

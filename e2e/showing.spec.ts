@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from '@playwright/test';
 import { createPretendGoogle } from '../src/core/drive/pretendGoogle';
 import { connect, goThroughGoogle, LOCKED_APP, pretend } from './googleSteps';
-import { addItem, backToList, skipSetup } from './steps';
+import { addItem, backToList, fromTheIcon, skipSetup } from './steps';
 
 /** Two people with an account each, and a pretend Google. So this is no proof that the real one lets the file be picked. */
 test.use({ baseURL: LOCKED_APP, serviceWorkers: 'block' });
@@ -305,7 +305,7 @@ test('on a phone or tablet, somebody invited is told about the icon first, and c
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => { document.title = text; return Promise.resolve(); } } }));
   const code = `file-1.${'A'.repeat(43)}`;
   await page.goto(`./#/look/${code}`);
-  await expect(page.getByText(/^Don’t start here and then add the icon/)).toBeVisible();
+  await expect(page.getByText(/^Start from the new icon/)).toBeVisible();
   await expect(page.getByText(/^Tap Share\s*\. It may be/)).toBeVisible();
   await page.getByRole('button', { name: 'Copy the invitation' }).click();
   await expect.poll(() => page.title()).toContain(`#/look/${code}`);
@@ -317,6 +317,14 @@ test('on a phone or tablet, somebody invited is told about the icon first, and c
   await page.goto('about:blank');
   await page.goto('./#/');
   await page.getByRole('button', { name: /^Set up/ }).click();
-  await expect(page.getByText(/^Don’t start here and then add the icon/)).toBeVisible();
+  await expect(page.getByText(/^Start from the new icon/)).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Have you used/ })).toHaveCount(0);
+  // There is no way on from here, also with an address that leads past it.
+  await expect(page.getByRole('button', { name: 'Skip this and carry on here' })).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/setup/drive'; });
+  await expect(page.getByText(/from the icon to set up/)).toBeVisible();
+  await fromTheIcon(page);
+  await page.evaluate(() => { location.hash = '#/setup/start'; });
+  await expect(page.getByText('Opened from your icon')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Have you used/ })).toBeVisible();
 });

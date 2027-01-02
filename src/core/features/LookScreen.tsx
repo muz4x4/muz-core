@@ -4,6 +4,7 @@ import { Button, Card, Dialog, Field, formatMoment, Message, Note, Page, Row, Ro
 import { DriveProblem, DriveSignIn, useDrivePass } from './DrivePanel';
 import { useCore, useStore } from './hooks';
 import { IconFirst, useIconFirst } from './IconFirst';
+import { linkFor, ON_ICON, OpenLink, PutOnIcon } from './LookByLink';
 import { goBack, goInstead, nameInstead, useRoute } from './router';
 
 export function LookScreen() {
@@ -15,7 +16,7 @@ const ADD = 'add';
 
 /**
  * Sign in, choose the file once, and look. An app that shows data `locked` needs the owner's link first. What was pasted
- * is in the address, so that Google sends the user back to it.
+ * is in the address, so that Google sends the user back to it. A private link needs none of that (`LookByLink.tsx`).
  */
 export function LookSteps() {
   const { drive } = useCore();
@@ -31,7 +32,8 @@ function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
   const [code, setCode] = useState(() => (id === null ? null : looking.codeIn(id)));
   const [pasted, setPasted] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const isOpen = config.showing === 'open';
+  const byLink = config.googleLinkKey !== undefined;
+  const isOpen = config.showing === 'open' && !byLink;
   const [isAdding, setIsAdding] = useState(id === ADD);
   const [hasLink, setHasLink] = useState(!isOpen);
   const icon = useIconFirst();
@@ -42,16 +44,20 @@ function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
 
   function read(text: string): void {
     const found = looking.codeIn(text);
-    if (!found) return setProblem('There’s no link in that. Copy the whole message they sent you, then paste it here.');
+    if (!found) return setProblem('There’s no link in that. Copy the whole message they sent you, then paste the message here.');
     setProblem(null);
     setPasted('');
     nameInstead('look', found);
     setCode(found);
   }
+  const paste = byLink ? 'Paste the link' : 'Paste the invitation';
   const byCode = lists.find((one) => one.code === code);
   const close = () => { nameInstead('look'); setCode(null); setPicked(null); setIsAdding(false); };
+  const first = lists.find((one) => one.byLink && one.isHere);
+  if (id === ON_ICON && first) return <PutOnIcon person={lists.find((one) => one.id === looking.state.get().id) ?? first} />;
+  if (code && byLink && (byCode?.byLink ?? true)) return <OpenLink key={code} looking={looking} code={code} known={byCode} onOpen={open} onCancel={close} />;
   // Somebody who looks at one already is where they want to be.
-  if (icon.isNeeded && lists.length === 0) {
+  if (icon.isNeeded && lists.length === 0 && !byLink) {
     return (
       <IconFirst onStay={icon.stay} last={<>Tap <strong>Look at someone’s data</strong>{code ? <>{isOpen && <>, then <strong>They sent me a link</strong></>}, then <strong>Paste the invitation</strong></> : ' there, and sign in'}</>}>
         {code && <CopyInvitation code={code} />}
@@ -68,9 +74,9 @@ function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
   };
   const form = (
     <form onSubmit={(event: FormEvent) => { event.preventDefault(); read(pasted); }} style={{ display: 'grid', gap: 14 }}>
-      <Note>Somebody who uses {config.appName} can let you see theirs. {isOpen ? 'If they sent you a link, paste it here.' : 'They send you a link.'} You can look, but not change anything.</Note>
-      {'readText' in (navigator.clipboard ?? {}) && <Button look="raised" onClick={() => void navigator.clipboard.readText().then(read, () => setProblem('The browser didn’t let the app paste. Hold your finger on the box, then tap Paste.'))}>Paste the invitation</Button>}
-      <Field label="Or paste their link or message here" autoComplete="off" autoCapitalize="none" value={pasted} problem={problem ?? undefined} onChange={(event) => { setPasted(event.target.value); setProblem(null); }} />
+      <Note>Somebody who uses {config.appName} can let you see theirs. {byLink ? 'Copy the link they sent you, then paste the link here.' : isOpen ? 'If they sent you a link, paste it here.' : 'They send you a link.'} You can look, but not change anything.</Note>
+      {'readText' in (navigator.clipboard ?? {}) && <Button look="raised" onClick={() => void navigator.clipboard.readText().then(read, () => setProblem('The browser didn’t let the app paste. Hold your finger on the box, then tap Paste.'))}>{paste}</Button>}
+      <Field label={byLink ? 'Or paste the link here' : 'Or paste their link or message here'} autoComplete="off" autoCapitalize="none" value={pasted} problem={problem ?? undefined} onChange={(event) => { setPasted(event.target.value); setProblem(null); }} />
       <Button type="submit" disabled={pasted.trim() === ''}>Next</Button>
     </form>
   );
@@ -88,13 +94,13 @@ function Steps({ drive, looking }: { drive: Drive; looking: DriveLooking }) {
 }
 
 /** Their address as well, because two people can have the same name. */
-export const sayPerson = ({ email, isHere, isGone, changedAt }: LookedPerson): string =>
-  [email, isGone ? 'No longer shown to you. Let in again? Tap here' : !isHere ? 'Not on this device yet' : changedAt === null ? 'Nothing in it yet' : `Changed ${formatMoment(changedAt)}`].filter(Boolean).join(' · ');
+export const sayPerson = ({ email, isHere, isGone, byLink, changedAt }: LookedPerson): string =>
+  [email, isGone ? (byLink ? 'Not shown to you just now' : 'No longer shown to you. Let in again? Tap here') : !isHere ? 'Not on this device yet' : changedAt === null ? 'Nothing in it yet' : `Changed ${formatMoment(changedAt)}`].filter(Boolean).join(' · ');
 
 /** The invitation goes along, because an iPhone's or iPad's browser shares nothing with the icon. */
 function CopyInvitation({ code }: { code: string }) {
   const [isCopied, setIsCopied] = useState<boolean | null>(null);
-  const link = `${location.origin}${location.pathname.replace(/index\.html$/, '')}#/look/${code}`;
+  const link = linkFor(code);
   return (
     <>
       <Button onClick={() => void navigator.clipboard.writeText(link).then(() => setIsCopied(true), () => setIsCopied(false))}>{isCopied ? 'Copied' : 'Copy the invitation'}</Button>
@@ -256,7 +262,7 @@ function OpenOne({ drive, looking, code, known, onOpen }: { drive: Drive; lookin
   );
 }
 
-function Looking({ looking, person: { id, owner, email, changedAt, checkedAt }, onOpen, onClose }: { looking: DriveLooking; person: LookedPerson; onOpen(): void; onClose(): void }) {
+function Looking({ looking, person: { id, owner, email, changedAt, checkedAt, byLink }, onOpen, onClose }: { looking: DriveLooking; person: LookedPerson; onOpen(): void; onClose(): void }) {
   const isOpen = useCore().config.showing === 'open';
   const [isAsking, setIsAsking] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -273,7 +279,7 @@ function Looking({ looking, person: { id, owner, email, changedAt, checkedAt }, 
       <Button look="link" onClick={() => setIsAsking(true)}>Stop looking</Button>
       {isAsking && (
         <Dialog label={`Stop looking at what ${owner} shows?`}>
-          <p>It goes from this device. To see it again, {isOpen ? 'add it here' : 'you need their link'}.</p>
+          <p>It goes from this device. To see it again, {isOpen && !byLink ? 'add it here' : 'you need their link'}.</p>
           <Button look="danger" onClick={() => void looking.end(id).then((said) => { setIsAsking(false); setRefusal(said); if (said === null) onClose(); })}>Stop looking</Button>
           <Button look="link" onClick={() => setIsAsking(false)}>Cancel</Button>
         </Dialog>

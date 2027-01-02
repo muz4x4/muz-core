@@ -18,12 +18,12 @@ export interface HelpAnswer {
 }
 
 /** What this app has, and whether the user has connected Google Drive. */
-export type HelpFor = Pick<CoreConfig, 'appName' | 'encrypt' | 'drive' | 'files' | 'sync' | 'showing'> & { isDriveOn: boolean; /** Why the app wants an icon of its own. */ whyInstall: string };
+export type HelpFor = Pick<CoreConfig, 'appName' | 'encrypt' | 'drive' | 'files' | 'sync' | 'showing' | 'googleLinkKey'> & { isDriveOn: boolean; /** Why the app wants an icon of its own. */ whyInstall: string };
 
 const some = (...points: (string | false | undefined)[]): string[] => points.filter((point): point is string => Boolean(point));
 
 /** The words every app shares. Say only what the core really does. */
-export function coreTopics({ encrypt, drive, files, sync, showing, isDriveOn, whyInstall }: HelpFor): HelpTopic[] {
+export function coreTopics({ encrypt, drive, files, sync, showing, googleLinkKey, isDriveOn, whyInstall }: HelpFor): HelpTopic[] {
   return [
     {
       title: 'Backups',
@@ -49,7 +49,7 @@ export function coreTopics({ encrypt, drive, files, sync, showing, isDriveOn, wh
       ],
     },
     ...(drive && sync ? [syncHelp(encrypt, files)] : []),
-    ...(drive && showing ? [showingHelp(files, showing === 'open', encrypt)] : []),
+    ...(drive && showing ? [googleLinkKey ? linkHelp(files) : showingHelp(files, showing === 'open', encrypt)] : []),
     {
       title: 'Updates',
       simple: [
@@ -90,6 +90,33 @@ const driveHelp = (files: CoreConfig['files'], isLocked: boolean, isSynced: bool
     isSynced ? 'Backups and syncing are separate. Syncing keeps your devices the same, mistakes too. Only a backup lets you go back.' : 'This is backup, not syncing. Each device still has its own data.',
   ) },
 ];
+
+const linkHelp = (files: CoreConfig['files']): HelpTopic => ({
+  title: 'Letting others look',
+  simple: [
+    'You can let other people see everything you have here. They can look, and only you can change things.',
+    'Open Settings, then People who can look, then Invite someone. Type a name, then send them their link.',
+    'They tap the link and see your data. They don’t sign in.',
+    'Each person has a link of their own. Anyone who gets a link can look, until you block that link.',
+  ],
+  more: [
+    { title: 'If you show yours', points: some(
+      'Your changes go a few seconds after you make them, while the app is open and online. Each person has a copy of their own in your Google Drive.',
+      'Block stops one person’s link, and your data goes from their device when it’s next online. Let back in starts the same link again, with nothing to send.',
+      'Remove stops the link for good. Neither can undo what somebody has already seen or saved.',
+      'Somebody with a link could also find out your Google name and email.',
+      'If you leave the app before a block is finished, it carries on when you come back. Until it’s done, every screen says that they may still be able to look.',
+      files && 'They see the names of attached files, but can’t open them.',
+    ) },
+    { title: 'If you look at someone else’s', points: [
+      'To see their data again, tap the same link.',
+      'An iPhone or iPad opens links in its browser, never in the icon. To have their data behind the icon, copy the link once. Then open the app from its icon, tap Look at someone’s data, then Paste the link.',
+      'The app checks for changes every 30 seconds while it’s open, and downloads only when something has changed. Offline, you see the last copy.',
+      'If they block you and later let you back in, their data comes back by itself.',
+      'The bar at the top says whose data is open. Your own data stays apart: tap My data to go to it.',
+    ] },
+  ],
+});
 
 const showingHelp = (files: CoreConfig['files'], isOpen: boolean, encrypt: boolean): HelpTopic => ({
   title: 'Letting others look',

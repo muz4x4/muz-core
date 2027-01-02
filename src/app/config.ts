@@ -15,4 +15,6 @@ export const config: CoreConfig = {
   showing: 'open',
   // Shared with Muz Portfolio and Muz Spend Analyser. Public by design: Google accepts it only from addresses on its list.
   googleClientId: '143859906877-jutrdhuapac5icq971h96i8s9rpmcoi8.apps.googleusercontent.com',
+  // Public by design too: Google accepts it only from `muz4x4.github.io`, and only for Google Drive.
+  googleLinkKey: 'AIzaSyAMXGhKSqpmc3UWO_6mG3h-uYY7pegz8rQ',
 };

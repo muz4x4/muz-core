@@ -60,7 +60,7 @@ const withPassphrase = (): Plugin => ({
   name: 'with-passphrase',
   // Before the compiler, which changes the quotes.
   enforce: 'pre',
-  transform: (code, id) => (process.env['WITH_PASSPHRASE'] === 'yes' && id.endsWith('/src/app/config.ts') ? code.replace('encrypt: false', 'encrypt: true').replace("files: 'open'", "files: 'locked'") : undefined),
+  transform: (code, id) => (process.env['WITH_PASSPHRASE'] === 'yes' && id.endsWith('/src/app/config.ts') ? code.replace('encrypt: false', 'encrypt: true').replace("files: 'open'", "files: 'locked'").replace(/ {2}googleLinkKey: .*\n/, '') : undefined),
 });
 
 let outDir = 'dist';

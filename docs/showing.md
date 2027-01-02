@@ -6,6 +6,8 @@ One person changes things, on any of their own devices. Anyone they let in can l
 1. **`'locked'`**: the shown copy is locked, and the link that the owner sends opens it. Private data, such as money, needs this.
 2. **`'open'`**: no link is needed, and only Google's sharing protects the shown copy. Muz Core uses it (Muz, 2 January 2027). Google could read that copy, and so could anyone who gets into the account of somebody who looks, or any app that person lets into all of their Drive. The owner's own data, sync files and backups stay locked either way.
 
+**Private links** came in 0.17.0, and Muz Core now invites with them alone (Muz, 2 January 2027). `googleLinkKey` in `config.ts` turns them on, with `showing`. They are in section 9. Sections 1 to 8 are about inviting Google accounts, which an app with private data keeps.
+
 ## 1. Words
 1. **Showing** is the owner's side: `src/core/drive/showing.ts`, and the screen People who can look.
 2. **Looking** is the other side: `src/core/drive/looking.ts`, and the screen Look at someone's data.
@@ -77,3 +79,19 @@ One person changes things, on any of their own devices. Anyone they let in can l
 1. The rest of the trial with two real Google accounts. On 2 January 2027 a real iPad chose another person's file in Google's list and showed their data. Limiting Google's list to the app's own type, and finding the file on a second device, are still to be seen. Blocking, swapping both ways and letting back in worked, the last once the file was picked again.
 2. Attached files. They are shown by name only. Sharing them must change the clean-up in `clearing.ts` first ([big-backups.md](big-backups.md), section 4).
 3. Choosing what each person sees. Everyone sees everything.
+
+## 9. Private links
+The owner types a name, and gets a link for that person. Whoever opens it sees the owner's data, with no account and no sign-in.
+
+1. **Who can look.** Anyone who has a link, until it is blocked. So `configProblem` refuses links where `encrypt` is on. Google also gives whoever has a link the owner's Google name and email, if they know how to ask.
+2. **The owner's side** is `src/core/drive/links.ts` and `LinkedPeople.tsx`. Each person has a file of their own, of role `link`, shared with anyone who has the link. One file for everybody could block nobody without a new link for all the others.
+3. **Everything about a person is in their file's details:** the name, the key, whether they are blocked and since when. So the owner's other devices need nothing else. Google doesn't give those details to somebody with only a link ([its page](https://developers.google.com/workspace/drive/api/guides/properties)).
+4. **The key in the link** opens the file. Google has it too, in the details, so it isn't protection from Google. It means that a file's ID alone opens nothing.
+5. **Block** empties the file, and leaves the sharing. Their app sees the empty file at its next check, takes the data off and says so. **Let back in** fills it again, and the same link works.
+6. **Remove** empties the file, ends the sharing and moves the file to the bin, in that order. Google still gives a file in the bin to whoever has its link (tried for real, 2 January 2027). Somebody who may only look can't get at older contents ([Google's page](https://developers.google.com/workspace/drive/api/guides/manage-revisions)).
+7. **What was asked for is kept on the device** (`linkWishes`), as in section 4. A plain change never says anything about a block. If the answer to one says that the copy is blocked, it is emptied again at once, and a device that has just blocked somebody looks once more 90 seconds later.
+8. **The other side** is `looking.ts` and `LookByLink.tsx`. It asks Google with `googleLinkKey`, and never with a sign-in. Google takes the key only from the app's own address, so those requests, and no others, say which site they come from. Google leaves out the SHA-256 there, so the MD5 says whether anything has changed.
+9. **Coming back.** A blocked link is asked about once a minute while the app is open, so the data comes back by itself.
+10. **An iPhone or iPad opens links in its browser,** and shares nothing with the icon. So the link has to be pasted in the icon once.
+11. **Cost.** Every copy is sent again after a change, so ten people take ten uploads. Google Drive charges nothing for that. Over 200 KB in all, they go at most once a minute.
+12. **Still to see on real devices:** opening a link on an iPhone, sharing it through Messages, blocking, letting back in, and whether Google ever refuses many people who share one address.

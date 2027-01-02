@@ -37,7 +37,8 @@ afterEach(() => {
 });
 
 const start = (kinds: RecordKinds = records, version = '1.0.0', encrypt = config.encrypt) => startCore({
-  drivePlugin, config: { ...config, repoName, encrypt }, kinds: Object.assign({}, kinds, ...extras.map((extra) => extra.kinds)), version, updates: createUpdates(repoName, version, () => false), demo, isUnsavedScreen: () => holdsWork(currentRoute().screen),
+  // Private links go only with no passphrase.
+  drivePlugin, config: { ...config, repoName, encrypt, ...(encrypt ? { googleLinkKey: '' } : {}) }, kinds: Object.assign({}, kinds, ...extras.map((extra) => extra.kinds)), version, updates: createUpdates(repoName, version, () => false), demo, isUnsavedScreen: () => holdsWork(currentRoute().screen),
 });
 const show = (core: Core) => act(async () => void render(<CoreContext value={core}><App /></CoreContext>));
 async function started() {

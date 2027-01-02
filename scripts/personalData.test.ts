@@ -35,9 +35,9 @@ describe('findPersonalData', () => {
     expect(kinds(`ghp${'_'}${'Ab1'.repeat(12)}`)).toEqual(['1 possible key']);
   });
 
-  it('allows the public key for Google’s file list, and only in its own line', () => {
+  it('allows the public keys for Google’s file list and private links, and only in their own lines', () => {
     const key = `AIza${'Ab1_-'.repeat(7)}`;
-    expect(kinds(`  googlePickerKey: '${key}',`)).toEqual([]);
+    for (const name of ['googlePickerKey', 'googleLinkKey']) for (const start of ['', '+']) expect(kinds(`${start}  ${name}: '${key}',`)).toEqual([]);
     expect(kinds(`  otherKey: '${key}',`)).toEqual(['1 possible key']);
     expect(kinds(`  googlePickerKey: '', // ${key}`)).toEqual(['1 possible key']);
   });

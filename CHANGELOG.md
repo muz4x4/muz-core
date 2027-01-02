@@ -2,6 +2,16 @@
 
 The number is the version of the app and of the core. An app takes a new core version as a major release of its own.
 
+## 0.17.0
+- **Let someone look with a private link,** in Muz Core. Type their name and send them the link. They tap the link and see your data, with no Google sign-in and no file to find.
+- **Each person has a link and a copy of their own.** Block empties one person's copy and nobody else's. **Let back in** makes the same link work again, with nothing to send. Their data comes back by itself, and their app tells them.
+- **Good to know:** anyone who gets a link can look until you block that link. They could also find out your Google name and email.
+- **Anyone you invited before with a Google account can go on looking.** They are at the end of People who can look. To move them, give them a link, then remove them there.
+- **An iPhone or iPad opens links in Safari, never in the icon.** The app offers to put the data on the Home Screen, and the icon asks for the link once.
+- **On an iPhone or iPad, setup starts only from the icon,** and the app says **Opened from your icon**. In the browser, the setup screen shows how to add the icon. Safari can clear what you start there after a week without a visit, and that limit doesn't apply to an icon. The demo and links still work in the browser, and so does data that is there already.
+- It hasn't been tried on a real iPhone or iPad yet.
+- For apps: links need `googleLinkKey`, and are refused where `encrypt` is on. Every other app keeps inviting by Google account.
+
 ## 0.16.0
 - **Setup needs only Google, and no passphrase,** in Muz Core. Tap **Set up my own data**, then **Continue with Google**. If you have used the app before, your data comes back by itself.
 - **Each setup screen shows how far you are,** as pictures: Icon, Google, Done. Before Google opens, it says what you'll do, what happens after, and what is good to know.

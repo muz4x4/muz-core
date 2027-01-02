@@ -5,6 +5,7 @@ import { Button, Card, Dialog, Field, formatMoment, Message, Note, Page, ScreenH
 import { NotYours } from './BackupScreen';
 import { DriveConnect, DrivePassNeeded, useDrivePass } from './DrivePanel';
 import { useCore, useStore, useWorkspace } from './hooks';
+import { LinkedPeople } from './LinkedPeople';
 import { go, goBack } from './router';
 
 /** Who may look at the user's data, each with a Google account of their own. They can't change anything. */
@@ -23,10 +24,10 @@ export function PeopleScreen() {
   );
 }
 
-const WhatItDoes = () => (
+const WhatItDoes = ({ isByLink = false }: { isByLink?: boolean }) => (
   <Card>
     <h2 style={{ fontSize: 19 }}>Let others look</h2>
-    <p style={{ marginTop: 8, color: 'var(--muted)' }}>They see everything you have here, in this app, and can’t change any of it. Each person uses their own Google account. You can let in as many as you like.</p>
+    <p style={{ marginTop: 8, color: 'var(--muted)' }}>They see everything you have here, in this app, and can’t change any of it. {isByLink ? 'Each person gets a private link of their own, and doesn’t sign in.' : 'Each person uses their own Google account.'} You can let in as many as you like.</p>
   </Card>
 );
 
@@ -36,11 +37,12 @@ function WithDrive({ drive, showing }: { drive: Drive; showing: DriveShowing }) 
   const unfinished = useStore(showing.unfinished);
   const canLock = useStore(backups.hasPassphrase) || !backups.isEncrypted;
   const pass = useDrivePass(drive);
+  const isByLink = drive.links !== null;
   const waiting = <Unfinished all={unfinished} account={email} />;
-  if (!isOn) return <>{waiting}<WhatItDoes /><DriveConnect drive={drive} /></>;
-  if (!canLock) return <>{waiting}<WhatItDoes /><Button onClick={() => go('passphrase')}>Choose a passphrase</Button></>;
-  if (pass !== 'ready') return <>{waiting}<WhatItDoes /><DrivePassNeeded drive={drive} pass={pass} why="Reconnect to see who can look." /></>;
-  return <People showing={showing} />;
+  if (!isOn) return <>{waiting}<WhatItDoes isByLink={isByLink} /><DriveConnect drive={drive} /></>;
+  if (!canLock) return <>{waiting}<WhatItDoes isByLink={isByLink} /><Button onClick={() => go('passphrase')}>Choose a passphrase</Button></>;
+  if (pass !== 'ready') return <>{waiting}<WhatItDoes isByLink={isByLink} /><DrivePassNeeded drive={drive} pass={pass} why="Reconnect to see who can look." /></>;
+  return drive.links ? <>{waiting}<LinkedPeople links={drive.links} showing={showing} /></> : <People showing={showing} />;
 }
 
 /** What they can do until Google has done what was asked. */

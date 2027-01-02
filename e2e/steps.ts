@@ -18,12 +18,21 @@ export async function startNew(page: Page): Promise<void> {
   await pastTheIcon(page);
   await page.getByRole('button', { name: /^No, start new/ }).click();
 }
-/** The step for the icon isn't there once the app is open from it. */
+/** On an iPhone or iPad setup goes on only from the icon. Elsewhere the step can be skipped. */
 export async function pastTheIcon(page: Page): Promise<void> {
   const skip = page.getByRole('button', { name: 'Skip this and carry on here' });
-  const question = page.getByRole('heading', { name: /^(Have you used|Set up your own data)/ });
-  await expect(skip.or(question)).toBeVisible();
-  if (await skip.isVisible()) await skip.click();
+  const onlyThere = page.getByText(/^Add .* from the icon to set up/);
+  const question = page.getByRole('heading', { name: /^(Have you used|Set up your own data|Keep a copy in your Google Drive)/ });
+  await expect(skip.or(onlyThere).or(question)).toBeVisible();
+  if (await onlyThere.isVisible()) {
+    await fromTheIcon(page);
+    await expect(question).toBeVisible();
+  } else if (await skip.isVisible()) await skip.click();
+}
+/** As if it were opened from its icon from now on. Here the icon has what the browser had, which a real one doesn't. */
+export async function fromTheIcon(page: Page): Promise<void> {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }));
+  await page.reload();
 }
 
 /** The Restore screen, on a device that has nothing yet. */
