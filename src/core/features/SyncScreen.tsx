@@ -66,11 +66,19 @@ export function TurnOn({ syncing: { sync, status }, setup }: { syncing: Syncing;
   const [problem, setProblem] = useState<string>();
   const [isWorking, setIsWorking] = useState(false);
 
+  const isShown = useRef(true);
+  useEffect(() => {
+    isShown.current = true;
+    return () => { isShown.current = false; };
+  }, []);
+
   async function start(more: StartAnswers = {}): Promise<void> {
     const answers = { ...given, ...more };
     setIsWorking(true);
     setProblem(undefined);
     const answer = await sync.start(answers);
+    // What it saved can take the user on before it ends, and then it must not bring them back.
+    if (!isShown.current) return;
     setIsWorking(false);
     if ('problem' in answer) return setProblem(answer.problem);
     // A passphrase is kept only once it has opened something, so that a wrong one can be typed again.

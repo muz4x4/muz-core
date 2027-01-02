@@ -58,10 +58,14 @@ test('the app added again gets its data from what the others sync', async ({ pag
   await again.getByRole('button', { name: 'Use another Google account' }).click();
   await goThroughGoogle(again, again.getByRole('button', { name: 'Sign in to Google' }));
   await again.getByLabel(/^The passphrase .* uses$/).fill(PASSPHRASE);
+  // Sending takes a while on a real connection. Somebody who finishes before it is done must not be brought back.
+  await again.route(/\/upload\//, async (route) => { await new Promise((done) => setTimeout(done, 1000)); await route.fallback(); });
   await again.getByRole('button', { name: 'Get my data', exact: true }).click();
   await allSet(again);
   await expect(again.getByText('1 item')).toBeVisible();
   await finish(again);
+  await expect(again.getByRole('button', { name: /^Hat/ })).toBeVisible();
+  await expect(sign(again)).toHaveAccessibleName('Syncing: synced');
   await expect(again.getByRole('button', { name: /^Hat/ })).toBeVisible();
 
   // Somebody who says that they're new finds out as well.
