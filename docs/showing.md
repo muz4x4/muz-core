@@ -59,7 +59,7 @@ One person changes things, on any of their own devices. Anyone they let in can l
 1. Each person's data is in a place of its own, `lookedData:<id>`, apart from the others' and from the user's own. `lookedLists` says who they are. Only the one that is open is in memory.
 2. **The switcher** is under the top bar on every screen once somebody has let the user look, and not before. It has the name of whoever's data is open. A tap opens the list, My data first. Another person's also has its own colour, the words "View only" and a **My data** button (Muz, 2 January 2027).
 3. What is on the device opens at once, offline too, and is then checked. In place of the user's own backup and sync signs, one with an eye says **Up to date**, **Checking…**, **Not connected** or **Can't check**, and checks when tapped (Muz, 2 January 2027). It says up to date only if a check got through in the last minute and a half, or within two of the user's own checking times.
-4. **The app opens on whatever was open last** (`lookingAt`).
+4. **The app opens on whatever was open last** (`lookingAt`). Leaving the demo goes back there too, also if the app was closed or updated meanwhile, and to the user's own data if that person has stopped showing it (Muz, 2 January 2027).
 5. The one list that 0.10 could keep, `lookedAt`, is moved to the new places when 0.11 first opens. It is taken out only once it is safe there.
 
 ## 7. In the app's screens

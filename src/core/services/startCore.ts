@@ -108,8 +108,12 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   const realWorkspace: Workspace = { mode: 'real', data: real, draft: createDrafts(canEdit ? (await settings.get('draft')) ?? null : null, (draft) => (draft ? settings.set('draft', draft) : settings.remove('draft'))) };
   const workspace = createStore(realWorkspace);
   let looking: DriveLooking | null = null;
+  /** Another person's data was open before the demo, so that is where leaving it goes. */
+  let isLookingAside = false;
   const enterDemo = () => {
-    looking?.setOpen(false);
+    // The demo can also start afresh from inside itself.
+    if (workspace.get().mode !== 'demo') isLookingAside = workspace.get().mode === 'looking';
+    looking?.setOpen(isLookingAside && 'aside');
     session.put('demo');
     const data = { ...emptyData(kinds), records: { ...emptyData(kinds).records, ...parts.demo() } };
     workspace.set({ mode: 'demo', data: createDataStore(forgetful, { data, backup: NEVER_CHANGED }, { kinds, check: (next) => checkAll(next, kinds) }), draft: createDrafts() });
@@ -161,6 +165,10 @@ export async function startCore(parts: CoreParts): Promise<Core> {
   const wasLooking = session.take('looking') || looking?.wasOpen === true;
   // Somebody with no data of their own here came only to look.
   if (damage.get() === null && workspace.get().mode === 'real' && (wasLooking || setup.get() === 'new')) enterLooking();
+  else if (workspace.get().mode === 'demo' && wasLooking) {
+    isLookingAside = true;
+    looking?.setOpen('aside');
+  }
   const hold = () => inTheWay() ?? (drive?.isBusy() ? 'moment' : null);
 
   return {
@@ -174,6 +182,9 @@ export async function startCore(parts: CoreParts): Promise<Core> {
     leaveLooking,
     leaveDemo() {
       session.take('demo');
+      // They may have stopped showing it meanwhile.
+      if (isLookingAside && looking?.state.get().data) return enterLooking();
+      looking?.setOpen(false);
       workspace.set(realWorkspace);
     },
     failure: opened.stage === 'view-only' ? opened.failure : null,

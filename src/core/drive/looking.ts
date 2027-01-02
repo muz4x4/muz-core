@@ -39,6 +39,7 @@ export async function createLooking({ google, settings, kinds, repoName, account
   /** The one in `state`. */
   let openId: string | null = null;
   let isOpen = false;
+  let isAside = false;
   /** Grows with every tap, so that a slow one can't take the place of a later one. */
   let turn = 0;
   const triedAt = new Map<string, Timestamp>();
@@ -85,7 +86,7 @@ export async function createLooking({ google, settings, kinds, repoName, account
   }
   /** So that the app opens with the same one again. */
   function note(): void {
-    void (isOpen && openId !== null ? settings.set('lookingAt', openId) : settings.remove('lookingAt')).catch(() => undefined);
+    void ((isOpen || isAside) && openId !== null ? settings.set('lookingAt', openId) : settings.remove('lookingAt')).catch(() => undefined);
   }
 
   // The one list of 0.10. It goes only once it is safe in its new place, so an update that is cut off starts this again.
@@ -232,8 +233,9 @@ export async function createLooking({ google, settings, kinds, repoName, account
     dismiss: (id) => change((saved) => saved.map((list) => (list.id === id ? { ...list, isNews: false } : list))).catch(() => undefined),
     wasOpen: last !== undefined && last === openId,
     setOpen(next) {
-      if (next && !isOpen && openId) triedAt.delete(openId);
-      isOpen = next;
+      if (next === true && !isOpen && openId) triedAt.delete(openId);
+      isOpen = next === true;
+      isAside = next === 'aside';
       note();
     },
     async end(id) {

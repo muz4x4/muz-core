@@ -192,8 +192,8 @@ export interface DriveLooking {
   dismiss(id: string): Promise<void>;
   /** Whether it was in front of the user when the app closed. */
   wasOpen: boolean;
-  /** Checks run often only while it is open in front of the user. */
-  setOpen(isOpen: boolean): void;
+  /** Checks run often only while it is open in front of the user. `aside`: the demo is, and the user comes back to this. */
+  setOpen(isOpen: boolean | 'aside'): void;
   /** Takes one off this device, and off the list. */
   end(id: string): Promise<string | null>;
 }
